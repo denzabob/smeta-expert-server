@@ -472,12 +472,22 @@
                 density="comfortable"
                 :loading="materialSearchLoading.plate"
                 no-filter
-                no-data-text="Введите минимум 2 символа для поиска"
+                :no-data-text="materialNoDataText('plate')"
                 @update:search="onMaterialSearch('plate', $event)"
                 @update:model-value="(v) => updatePositionField(selectedPosition!, 'material_id', v)"
                 class="mb-2"
               />
-            </template>
+              <v-alert
+                v-if="hasMissingMainMaterialPrice(selectedPosition) || hasMissingMainMaterialSheetSize(selectedPosition)"
+                type="warning"
+                variant="tonal"
+                density="compact"
+                class="mb-2"
+              >
+                {{ hasMissingMainMaterialPrice(selectedPosition) ? 'Цена материала не найдена' : 'У материала не указан формат листа' }}
+                — без этого расчёт позиции неполный. Проверьте материал в каталоге.
+              </v-alert>
+</template>
 
             <!-- Facade-specific fields -->
             <template v-if="selectedPosition.kind === 'facade'">
@@ -487,8 +497,9 @@
                 item-title="name"
                 item-value="id"
                 label="Спецификация фасада"
+                no-data-text="Ничего не найдено. Спецификации фасадов ведутся в разделе «Готовые изделия»"
                 density="comfortable"
-                :loading="loadingFacades"
+:loading="loadingFacades"
                 @update:search="onFacadeSearch"
                 @update:model-value="(v) => updatePositionField(selectedPosition!, 'finished_product_specification_id', v)"
                 no-filter
@@ -565,6 +576,7 @@
                   :label="selectedPosition.kind === 'facade' ? 'Ширина, мм' : 'Ширина, мм'"
                   density="comfortable"
                   @input="sanitizeDimensionExpressionInput"
+                  :error-messages="dimensionErrorMessages(drawerDimensionCalc.width)"
                   @keyup.enter="(e: any) => handleDimensionInput(selectedPosition!, 'width', (e.target as HTMLInputElement).value)"
                   @blur="(e: any) => handleDimensionInput(selectedPosition!, 'width', (e.target as HTMLInputElement).value)"
                 />
@@ -572,11 +584,10 @@
                   <div class="dimension-help text-caption text-medium-emphasis">
                     Допустимо: 600, 600-32, 2400/2
                   </div>
-                  <div v-if="drawerDimensionCalc.width.expr" class="dimension-calc-line text-caption">
+                  <div v-if="drawerDimensionCalc.width.expr && !drawerDimensionCalc.width.error" class="dimension-calc-line text-caption">
                     <span class="text-medium-emphasis">Введено:</span>
                     <span class="font-weight-medium">{{ drawerDimensionCalc.width.expr }}</span>
-                    <span v-if="drawerDimensionCalc.width.error" class="text-error">→ {{ drawerDimensionCalc.width.error }}</span>
-                    <span v-else class="text-primary">→ {{ drawerDimensionCalc.width.result }} мм</span>
+                    <span class="text-primary">→ {{ drawerDimensionCalc.width.result }} мм</span>
                   </div>
                 </div>
                 </div>
@@ -599,6 +610,7 @@
                   :label="selectedPosition.kind === 'facade' ? 'Высота, мм' : 'Длина, мм'"
                   density="comfortable"
                   @input="sanitizeDimensionExpressionInput"
+                  :error-messages="dimensionErrorMessages(drawerDimensionCalc.length)"
                   @keyup.enter="(e: any) => handleDimensionInput(selectedPosition!, 'length', (e.target as HTMLInputElement).value)"
                   @blur="(e: any) => handleDimensionInput(selectedPosition!, 'length', (e.target as HTMLInputElement).value)"
                 />
@@ -606,11 +618,10 @@
                   <div class="dimension-help text-caption text-medium-emphasis">
                     Допустимо: 600, 600-32, 2400/2
                   </div>
-                  <div v-if="drawerDimensionCalc.length.expr" class="dimension-calc-line text-caption">
+                  <div v-if="drawerDimensionCalc.length.expr && !drawerDimensionCalc.length.error" class="dimension-calc-line text-caption">
                     <span class="text-medium-emphasis">Введено:</span>
                     <span class="font-weight-medium">{{ drawerDimensionCalc.length.expr }}</span>
-                    <span v-if="drawerDimensionCalc.length.error" class="text-error">→ {{ drawerDimensionCalc.length.error }}</span>
-                    <span v-else class="text-primary">→ {{ drawerDimensionCalc.length.result }} мм</span>
+                    <span class="text-primary">→ {{ drawerDimensionCalc.length.result }} мм</span>
                   </div>
                 </div>
                 </div>
@@ -680,25 +691,14 @@
                 density="comfortable"
                 :loading="materialSearchLoading.edge"
                 no-filter
-                no-data-text="Введите минимум 2 символа для поиска"
+                :no-data-text="materialNoDataText('edge')"
                 @update:search="onMaterialSearch('edge', $event)"
                 @update:model-value="(v) => updatePositionField(selectedPosition!, 'edge_material_id', v)"
               />
               </section>
             </template>
 
-            <section class="position-form-section position-form-section--muted">
-              <div class="position-form-section__header">
-                <div class="position-form-section__title">История</div>
-                <div class="position-form-section__text">Технический блок для будущего журнала изменений.</div>
-              </div>
-            <v-divider class="my-4" />
-            <div class="text-subtitle-2 mb-2">История изменений</div>
-            <v-alert type="info" variant="tonal" density="compact">
-              История изменений пока недоступна.
-            </v-alert>
-            </section>
-            </div>
+</div>
           </v-container>
           <v-container v-else class="pa-4">
             <v-alert type="info" variant="tonal">Выберите позицию в таблице.</v-alert>
@@ -2242,7 +2242,7 @@
           height="3"
         />
         <v-card-text class="position-sheet-content position-sheet-content--editor">
-          <v-form ref="positionForm" class="position-form-stack position-form-stack--editor">
+          <v-form ref="positionForm" :validate-on="positionFormSubmitAttempted ? 'input' : 'submit'" class="position-form-stack position-form-stack--editor">
             <div class="position-dialog-grid">
               <div class="position-dialog-column">
                 <template v-if="positionFormModel.kind === 'panel'">
@@ -2258,7 +2258,8 @@
                         item-title="name"
                         item-value="id"
                         aria-label="Тип детали"
-                        clearable
+                        no-data-text="Типов деталей пока нет"
+clearable
                         density="compact"
                         hide-details="auto"
                         @update:model-value="onDetailTypeChange"
@@ -2304,7 +2305,7 @@
                         hide-details="auto"
                         :loading="positionDialogOpening || materialSearchLoading.plate"
                         no-filter
-                        no-data-text="Введите минимум 2 символа для поиска"
+                        :no-data-text="materialNoDataText('plate')"
                         @update:search="onMaterialSearch('plate', $event)"
                         @update:model-value="onPositionMaterialChange"
                       >
@@ -2336,7 +2337,8 @@
                         item-title="name"
                         item-value="id"
                         aria-label="Спецификация фасада"
-                        :rules="[v => !!v || 'Выберите фасад']"
+                        no-data-text="Ничего не найдено. Спецификации фасадов ведутся в разделе «Готовые изделия»"
+:rules="[v => !!v || 'Выберите фасад']"
                         density="compact"
                         hide-details="auto"
                         :loading="loadingFacades"
@@ -2396,15 +2398,15 @@
                           density="compact"
                           hide-details="auto"
                           @input="handleDialogDimensionTyped('width', $event)"
+                          :error-messages="dimensionErrorMessages(dialogDimensionCalc.width)"
                           @keyup.enter="handleDialogDimensionInput('width', ($event.target as HTMLInputElement).value)"
                           @blur="handleDialogDimensionInput('width', ($event.target as HTMLInputElement).value)"
                         />
                         <div class="dimension-feedback-slot dimension-feedback-slot--compact">
-                          <div v-if="dialogDimensionCalc.width.expr" class="dimension-calc-line dimension-calc-line--compact text-caption">
+                          <div v-if="dialogDimensionCalc.width.expr && !dialogDimensionCalc.width.error" class="dimension-calc-line dimension-calc-line--compact text-caption">
                             <span class="text-medium-emphasis">Введено:</span>
                             <span class="font-weight-medium">{{ dialogDimensionCalc.width.expr }}</span>
-                            <span v-if="dialogDimensionCalc.width.error" class="text-error">→ {{ dialogDimensionCalc.width.error }}</span>
-                            <span v-else class="dimension-result">→ {{ dialogDimensionCalc.width.result }} мм</span>
+                            <span class="dimension-result">→ {{ dialogDimensionCalc.width.result }} мм</span>
                           </div>
                         </div>
                       </div>
@@ -2422,15 +2424,15 @@
                           density="compact"
                           hide-details="auto"
                           @input="handleDialogDimensionTyped('length', $event)"
+                          :error-messages="dimensionErrorMessages(dialogDimensionCalc.length)"
                           @keyup.enter="handleDialogDimensionInput('length', ($event.target as HTMLInputElement).value)"
                           @blur="handleDialogDimensionInput('length', ($event.target as HTMLInputElement).value)"
                         />
                         <div class="dimension-feedback-slot dimension-feedback-slot--compact">
-                          <div v-if="dialogDimensionCalc.length.expr" class="dimension-calc-line dimension-calc-line--compact text-caption">
+                          <div v-if="dialogDimensionCalc.length.expr && !dialogDimensionCalc.length.error" class="dimension-calc-line dimension-calc-line--compact text-caption">
                             <span class="text-medium-emphasis">Введено:</span>
                             <span class="font-weight-medium">{{ dialogDimensionCalc.length.expr }}</span>
-                            <span v-if="dialogDimensionCalc.length.error" class="text-error">→ {{ dialogDimensionCalc.length.error }}</span>
-                            <span v-else class="dimension-result">→ {{ dialogDimensionCalc.length.result }} мм</span>
+                            <span class="dimension-result">→ {{ dialogDimensionCalc.length.result }} мм</span>
                           </div>
                         </div>
                       </div>
@@ -2495,11 +2497,13 @@
                         item-value="value"
                         aria-label="Обработка торцов"
                         :disabled="!!positionFormModel.detail_type_id"
+                        :hint="positionFormModel.detail_type_id ? 'Задаётся выбранным типом детали. Чтобы выбрать вручную, очистите тип детали.' : undefined"
+                        persistent-hint
                         density="compact"
                         hide-details="auto"
                         class="mb-2"
                         @update:model-value="onPositionEdgeSchemeChange"
-                      >
+>
                         <template #selection="{ item }">
                           <v-chip size="small">
                             <v-icon start size="16">{{ item.raw.icon }}</v-icon>
@@ -2557,7 +2561,7 @@
                         hide-details="auto"
                         :loading="positionDialogOpening || materialSearchLoading.edge"
                         no-filter
-                        no-data-text="Введите минимум 2 символа для поиска"
+                        :no-data-text="materialNoDataText('edge')"
                         @update:search="onMaterialSearch('edge', $event)"
                         @update:model-value="onPositionEdgeMaterialChange"
                       />
@@ -2637,6 +2641,9 @@
           </v-form>
         </v-card-text>
         <v-card-actions class="position-sheet-actions">
+          <div v-if="facadeSaveBlockedReason" class="text-caption text-medium-emphasis position-sheet-actions__hint">
+            {{ facadeSaveBlockedReason }}
+          </div>
           <v-spacer />
           <v-btn variant="text" @click="closePositionDialog" :disabled="positionSaving">Отмена</v-btn>
           <v-btn
@@ -2644,8 +2651,8 @@
             variant="flat"
             @click="savePosition"
             :loading="positionSaving"
-            :disabled="isProjectReadOnly || positionSaving || (positionFormModel.kind === 'facade' && (!positionFormModel.finished_product_specification_id || !(Number(positionFormModel.price_per_m2) > 0)))"
-          >Сохранить</v-btn>
+            :disabled="isProjectReadOnly || positionSaving || !!facadeSaveBlockedReason"
+>Сохранить</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -3530,6 +3537,7 @@
 
 <script setup lang="ts">
 import { useDialogGuard } from '@/composables/useUnsavedGuard'
+import { confirmAction } from '@/composables/useConfirm'
 import {
   buildPositionPayload,
   detailExceedsSheet,
@@ -4025,6 +4033,12 @@ const selectedPositionsRaw = ref<number[]>([])
 const selectedPositionIds = computed(() => selectedPositionsRaw.value)
 type DimensionCalcState = { expr: string; result: number | null; error: string | null }
 const emptyDimensionCalcState = (): DimensionCalcState => ({ expr: '', result: null, error: null })
+// Сообщение об ошибке выражения — прямо у поля размера
+const dimensionErrorMessages = (state: DimensionCalcState): string[] => {
+  if (state.error === 'Ошибка выражения') return ['Не удалось вычислить. Пример: 600-32 или 2400/2']
+  if (state.error === 'Отрицательное значение') return ['Результат меньше нуля — подставлен 0']
+  return []
+}
 const dialogDimensionCalc = ref<{ width: DimensionCalcState; length: DimensionCalcState }>({
   width: emptyDimensionCalcState(),
   length: emptyDimensionCalcState(),
@@ -4415,14 +4429,12 @@ const handleDimensionInput = (item: Position, field: 'width' | 'length', inputVa
   if (result === null) {
     // Если не удалось вычислить, оставляем как было
     drawerDimensionCalc.value[field] = { expr: trimmed, result: null, error: 'Ошибка выражения' }
-    showNotification(`Ошибка в выражении: "${trimmed}". Используйте числа и операции (+, -, *, /), без начального 0`, 'warning')
     return
   }
   
   if (result < 0) {
     // Если результат отрицательный
     drawerDimensionCalc.value[field] = { expr: trimmed, result: 0, error: 'Отрицательное значение' }
-    showNotification(`Результат выражения "${trimmed}" = ${result}. Установлено значение 0`, 'warning')
     item[field] = 0
     updatePositionField(item, field, 0)
     return
@@ -4460,14 +4472,12 @@ const handleDialogDimensionInput = (field: 'width' | 'length', inputValue: any) 
     // Если не удалось вычислить, оставляем как было
     dialogDimensionCalc.value[field] = { expr: strValue, result: null, error: 'Ошибка выражения' }
     dialogDimensionInputDirty.value[field] = false
-    showNotification(`Ошибка в выражении: "${strValue}". Используйте числа и операции (+, -, *, /), без начального 0`, 'warning')
     return
   }
   
   if (result < 0) {
     // Если результат отрицательный
     dialogDimensionCalc.value[field] = { expr: strValue, result: 0, error: 'Отрицательное значение' }
-    showNotification(`Результат выражения "${strValue}" = ${result}. Установлено значение 0`, 'warning')
     positionFormModel.value[field] = 0
     dialogDimensionInputDirty.value[field] = false
     return
@@ -5151,7 +5161,22 @@ watch(() => positionFormModel.value.kind, (kind) => {
   }
 })
 
-// Защита окна позиции от случайного закрытия (клик мимо, Escape, «Отмена») с введёнными данными.
+// До первой попытки сохранить поля не ругаются на пустые значения при простом проходе фокуса;
+// после неё проверяются на лету, и ошибка снимается сразу после исправления.
+const positionFormSubmitAttempted = ref(false)
+watch(positionDialog, (opened) => {
+  if (opened) positionFormSubmitAttempted.value = false
+})
+
+// Почему нельзя сохранить фасад — показываем рядом с кнопкой «Сохранить»
+const facadeSaveBlockedReason = computed(() => {
+  if (positionFormModel.value.kind !== 'facade') return ''
+  if (!positionFormModel.value.finished_product_specification_id) return 'Выберите спецификацию фасада'
+  if (!(Number(positionFormModel.value.price_per_m2) > 0)) return 'У выбранной спецификации нет цены за м²'
+  return ''
+})
+
+// Защита окна позиции от случайного закрытия(клик мимо, Escape, «Отмена») с введёнными данными.
 // Учитываем и недописанный текст в полях размеров, который попадает в модель только при потере фокуса.
 const { dialogProps: positionDialogProps, requestClose: closePositionDialog } = useDialogGuard(
   positionDialog,
@@ -5910,8 +5935,16 @@ const searchMaterialOptions = async (type: 'plate' | 'edge', searchRaw: string) 
   }
 }
 
+const materialSearchQuery = ref<{ plate: string; edge: string }>({ plate: '', edge: '' })
+const materialNoDataText = (type: 'plate' | 'edge') => (
+  (materialSearchQuery.value[type] || '').trim().length < 2
+    ? 'Введите минимум 2 символа для поиска'
+    : 'Ничего не найдено. Проверьте название или переключите «Мои / Системные»'
+)
+
 const onMaterialSearch = (type: 'plate' | 'edge', value: string) => {
-  if (materialSearchTimeouts[type]) {
+  materialSearchQuery.value[type] = value || ''
+if (materialSearchTimeouts[type]) {
     clearTimeout(materialSearchTimeouts[type])
   }
 
@@ -6203,8 +6236,11 @@ const savePosition = async () => {
 
   positionSaving.value = true
 
+  positionFormSubmitAttempted.value = true
   const { valid } = await positionForm.value.validate()
-  if (!valid) {
+  const dimensionExpressionInvalid = (['width', 'length'] as const)
+    .some((field) => dialogDimensionCalc.value[field].error === 'Ошибка выражения')
+  if (!valid || dimensionExpressionInvalid) {
     positionSaving.value = false
     return
   }
@@ -6247,9 +6283,12 @@ const savePosition = async () => {
         const detailExceedsBounds = detailExceedsSheet(detailWidth, detailLength, materialWidth, materialLength)
 
         if (detailExceedsBounds && material.width_mm && material.length_mm) {
-          const confirmed = confirm(
-            `⚠️ ВНИМАНИЕ!\n\nРазмер детали (${detailWidth}×${detailLength} мм) превышает размер листа материала (${materialWidth}×${materialLength} мм).\n\nПроверьте корректность введённых данных.\n\nПродолжить сохранение?`
-          )
+          const confirmed = await confirmAction({
+            title: 'Деталь больше листа',
+            text: `Размер детали ${detailWidth}×${detailLength} мм больше листа материала ${materialWidth}×${materialLength} мм. Проверьте размеры.`,
+            confirmText: 'Сохранить всё равно',
+            cancelText: 'Исправить размеры',
+          })
           if (!confirmed) {
             console.log('Сохранение отменено пользователем из-за превышения размера')
             return
