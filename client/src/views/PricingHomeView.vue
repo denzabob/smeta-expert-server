@@ -132,18 +132,11 @@
       @created="handlePriceCreated"
     />
 
-    <v-snackbar
-      v-model="feedback.show"
-      color="success"
-      timeout="3200"
-      location="bottom right"
-    >
-      {{ feedback.message }}
-    </v-snackbar>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import EvidenceCreateModal from '@/components/evidence/EvidenceCreateModal.vue'
@@ -170,10 +163,6 @@ const showTypeSelector = ref(false)
 const showOperationPicker = ref(false)
 const showCreatePriceModal = ref(false)
 const selectedOperation = ref<OperationRow | null>(null)
-const feedback = ref({
-  show: false,
-  message: '',
-})
 
 const sections = [
   {
@@ -266,10 +255,7 @@ function handlePriceCreated() {
 
   if (!selectedOperation.value) return
 
-  feedback.value = {
-    show: true,
-    message: `Цена добавлена для операции ${selectedOperation.value.name}`,
-  }
+  notifyByColor(`Цена добавлена для операции ${selectedOperation.value.name}`, 'success')
 }
 </script>
 

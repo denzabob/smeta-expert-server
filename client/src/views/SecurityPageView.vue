@@ -132,22 +132,10 @@
     @cancelled="disablePinDialog = false"
   />
 
-  <!-- Global feedback snackbar -->
-  <v-snackbar
-    v-model="snack.show"
-    :color="snack.color"
-    :timeout="snack.timeout"
-    location="bottom right"
-    variant="tonal"
-  >
-    {{ snack.message }}
-    <template v-if="snack.action" #actions>
-      <v-btn variant="text" size="small" @click="snack.show = false">OK</v-btn>
-    </template>
-  </v-snackbar>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSecurityStore } from '@/stores/security'
@@ -173,18 +161,8 @@ const bootstrapPhoneDialog = ref(false)
 const setPinDialog = ref(false)
 const disablePinDialog = ref(false)
 
-// ── Snackbar ──────────────────────────────────────────────────────────────
-
-const snack = ref({
-  show: false,
-  message: '',
-  color: 'success' as 'success' | 'error' | 'warning' | 'info',
-  timeout: 4000,
-  action: false,
-})
-
-function notify(message: string, color: typeof snack.value.color = 'success', timeout = 4000) {
-  snack.value = { show: true, message, color, timeout, action: false }
+function notify(message: string, color: 'success' | 'error' | 'warning' | 'info' = 'success', timeout = 4000) {
+  notifyByColor(message, color, { timeout })
 }
 
 // ── Load ──────────────────────────────────────────────────────────────────

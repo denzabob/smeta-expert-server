@@ -85,14 +85,11 @@
       </v-card>
     </v-dialog>
 
-    <!-- Snackbar -->
-    <v-snackbar v-model="snack.show" :timeout="3000" :color="snack.color" location="bottom right">
-      {{ snack.message }}
-    </v-snackbar>
   </div>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { ref, computed, onMounted } from 'vue'
 import { authApi, type SessionInfo } from '@/api/auth'
 
@@ -103,9 +100,8 @@ const others = ref<SessionInfo[]>([])
 const terminating = ref(false)
 const showConfirm = ref(false)
 
-const snack = ref({ show: false, message: '', color: 'info' })
 function notify(message: string, color = 'info') {
-  snack.value = { show: true, message, color }
+  notifyByColor(message, color)
 }
 
 const hasOthers = computed(() => others.value.length > 0)

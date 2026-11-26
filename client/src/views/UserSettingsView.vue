@@ -753,13 +753,11 @@
       </div>
     </SectionCard>
 
-    <v-snackbar v-model="snackbar.show" :timeout="snackbar.timeout" :color="snackbar.color" location="bottom right">
-      {{ snackbar.message }}
-    </v-snackbar>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import api from '@/api/axios'
@@ -1080,17 +1078,11 @@ const form = ref<UserSettings>({
 
 const original = ref<string>('')
 
-const snackbar = ref({
-  show: false,
-  message: '',
-  color: 'info',
-  timeout: 3000
-})
 
 const fieldErrors = ref<Record<string, string[]>>({})
 
 const showNotification = (message: string, color: string = 'info', timeout: number = 3000) => {
-  snackbar.value = { show: true, message, color, timeout }
+  notifyByColor(message, color, { timeout })
 }
 
 const plateMaterials = computed(() => materials.value.filter(m => m.type === 'plate'))

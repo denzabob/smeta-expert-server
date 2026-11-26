@@ -22,9 +22,6 @@
       </v-card-text>
     </v-card>
 
-    <v-snackbar v-model="snack.show" :timeout="3000" :color="snack.color" location="bottom right">
-      {{ snack.message }}
-    </v-snackbar>
 
     <!-- PIN-код -->
     <v-card variant="outlined" class="content-card mb-4">
@@ -184,6 +181,7 @@
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { confirmAction } from '@/composables/useConfirm'
 import { ref, onMounted } from 'vue'
 import { pinApi, type TrustedDevice } from '@/api/pin'
@@ -206,9 +204,8 @@ const disableError = ref('')
 // Change PIN dialog
 const showChangePinDialog = ref(false)
 
-const snack = ref({ show: false, message: '', color: 'info' })
 const notify = (message: string, color = 'info') => {
-  snack.value = { show: true, message, color }
+  notifyByColor(message, color)
 }
 
 const loadStatus = async () => {

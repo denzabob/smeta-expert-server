@@ -261,13 +261,11 @@
       </v-card>
     </v-dialog>
 
-    <v-snackbar v-model="snackbar.show" :color="snackbar.color">
-      {{ snackbar.message }}
-    </v-snackbar>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import AppActionFooter from '@/components/layout/AppActionFooter.vue'
@@ -310,11 +308,6 @@ const collectDialog = ref({
   loading: false
 })
 
-const snackbar = ref({
-  show: false,
-  message: '',
-  color: 'success'
-})
 
 let refreshInterval: number | null = null
 
@@ -575,9 +568,7 @@ function goToSettings(supplier: string) {
 }
 
 function showSnackbar(message: string, color: string = 'success') {
-  if (!isUnmounted) {
-    snackbar.value = { show: true, message, color }
-  }
+  if (!isUnmounted) notifyByColor(message, color)
 }
 </script>
 

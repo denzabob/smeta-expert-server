@@ -533,10 +533,6 @@
       </div>
     </template>
 
-    <!-- Snackbar -->
-    <v-snackbar v-model="snackbar.show" :timeout="3000" :color="snackbar.color" location="bottom right">
-      {{ snackbar.message }}
-    </v-snackbar>
   </div>
 
   <!-- PIN setup dialog (canonical step-up flow) -->
@@ -544,6 +540,7 @@
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { authApi, type AuthMethodsResponse } from '@/api/auth'
@@ -584,10 +581,8 @@ const pinSubtitle = computed(() =>
   pinEnabled.value ? 'PIN-код включён' : 'PIN-код не установлен'
 )
 
-// ─── Snackbar ───
-const snackbar = ref({ show: false, message: '', color: 'info' })
 function notify(message: string, color = 'info') {
-  snackbar.value = { show: true, message, color }
+  notifyByColor(message, color)
 }
 
 // ─── Auth methods ───

@@ -85,19 +85,11 @@
       </div>
     </SectionCard>
 
-    <v-snackbar
-      v-model="snackbar.show"
-      :timeout="snackbar.timeout"
-      :color="snackbar.color"
-      location="bottom right"
-      class="project-defaults-snackbar"
-    >
-      {{ snackbar.message }}
-    </v-snackbar>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import api from '@/api/axios'
@@ -152,15 +144,9 @@ const form = ref<ProjectDefaultsData>({
 
 const original = ref<string>('')
 
-const snackbar = ref({
-  show: false,
-  message: '',
-  color: 'info',
-  timeout: 3000,
-})
 
 const showNotification = (message: string, color: string = 'info', timeout: number = 3000) => {
-  snackbar.value = { show: true, message, color, timeout }
+  notifyByColor(message, color, { timeout })
 }
 
 const serializeForDirty = (): string => {

@@ -701,14 +701,11 @@
       </v-card>
     </v-dialog>
 
-    <!-- Snackbar -->
-    <v-snackbar v-model="snackbar" :color="snackbarColor" :timeout="4000" location="bottom right">
-      {{ snackbarText }}
-    </v-snackbar>
   </div>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api/axios'
@@ -867,10 +864,6 @@ const assignPlanForm = ref({
   reason: '',
 })
 
-// Snackbar
-const snackbar = ref(false)
-const snackbarText = ref('')
-const snackbarColor = ref('success')
 
 // ----- Options -----
 const statusOptions = [
@@ -950,9 +943,7 @@ const billingDetailPlanName = computed(() => {
 
 // ----- Methods -----
 function notify(text: string, color = 'success') {
-  snackbarText.value = text
-  snackbarColor.value = color
-  snackbar.value = true
+  notifyByColor(text, color)
 }
 
 function formatDate(date: string | null): string {

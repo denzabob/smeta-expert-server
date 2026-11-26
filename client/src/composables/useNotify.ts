@@ -64,6 +64,24 @@ export const notify = {
   dismiss: dismissNotification,
 }
 
+const COLOR_TONES: Record<string, NotifyTone> = {
+  success: 'success',
+  green: 'success',
+  error: 'error',
+  red: 'error',
+  warning: 'warning',
+  orange: 'warning',
+  amber: 'warning',
+}
+
+/**
+ * Переходник для старых экранов, где уведомление задавалось цветом Vuetify-снэкбара
+ * (`'success' | 'error' | 'warning' | 'info' | …`). Неизвестный цвет — нейтральное `info`.
+ */
+export function notifyByColor(text: string, color?: string | null, options?: NotifyOptions) {
+  return push(COLOR_TONES[color ?? ''] ?? 'info', text, options)
+}
+
 export const notificationState = readonly(state)
 
 /**

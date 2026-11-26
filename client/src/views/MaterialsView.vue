@@ -597,13 +597,11 @@
       @imported="fetchMaterials"
     />
 
-    <v-snackbar v-model="snackbar.show" :color="snackbar.color" timeout="3000">
-      {{ snackbar.message }}
-    </v-snackbar>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import api from '@/api/axios'
@@ -912,12 +910,6 @@ function resetFacadeSpec() {
   facadeSpec.film_article = ''
 }
 
-const snackbar = reactive({
-  show: false,
-  message: '',
-  color: 'success',
-})
-
 const historyDialog = ref(false)
 const historyMaterial = ref<Material | null>(null)
 const priceHistory = ref<any[]>([])
@@ -1033,9 +1025,7 @@ const fetchMaterials = async () => {
       : (res.data || []).filter((item: Material) => item.type !== 'facade')
   } catch (error) {
     console.error(error)
-    snackbar.message = 'Ошибка загрузки материалов'
-    snackbar.color = 'error'
-    snackbar.show = true
+    notifyByColor('Ошибка загрузки материалов', 'error')
   } finally {
     loading.value = false
   }
@@ -1107,9 +1097,7 @@ const closeDialog = () => {
 
 const prefillFromUrl = async () => {
   if (!form.source_url) {
-    snackbar.message = 'Сначала введите ссылку'
-    snackbar.color = 'warning'
-    snackbar.show = true
+    notifyByColor('Сначала введите ссылку', 'warning')
     return
   }
 
@@ -1132,9 +1120,7 @@ const prefillFromUrl = async () => {
         version: data.material.version ?? form.version,
       })
 
-      snackbar.message = 'Данные подставлены из базы'
-      snackbar.color = 'success'
-      snackbar.show = true
+      notifyByColor('Данные подставлены из базы', 'success')
       return
     }
 
@@ -1158,20 +1144,14 @@ const prefillFromUrl = async () => {
         snackbarColor = 'warning'
       }
 
-      snackbar.message = data.message || 'Данные получены со страницы'
-      snackbar.color = snackbarColor
-      snackbar.show = true
+      notifyByColor(data.message || 'Данные получены со страницы', snackbarColor)
       return
     }
 
-    snackbar.message = 'Не удалось получить данные по ссылке'
-    snackbar.color = 'warning'
-    snackbar.show = true
+    notifyByColor('Не удалось получить данные по ссылке', 'warning')
   } catch (error) {
     console.error(error)
-    snackbar.message = 'Ошибка при запросе ссылки'
-    snackbar.color = 'error'
-    snackbar.show = true
+    notifyByColor('Ошибка при запросе ссылки', 'error')
   } finally {
     fetchingByUrl.value = false
   }
@@ -1199,14 +1179,10 @@ const saveMaterial = async () => {
 
     await fetchMaterials()
     closeDialog()
-    snackbar.message = editingId.value ? 'Материал обновлён' : 'Материал создан'
-    snackbar.color = 'success'
-    snackbar.show = true
+    notifyByColor(editingId.value ? 'Материал обновлён' : 'Материал создан', 'success')
   } catch (error: any) {
     console.error('Error saving material:', error)
-    snackbar.message = error.response?.data?.message || error.message || 'Ошибка при сохранении'
-    snackbar.color = 'error'
-    snackbar.show = true
+    notifyByColor(error.response?.data?.message || error.message || 'Ошибка при сохранении', 'error')
   } finally {
     saving.value = false
   }

@@ -57,11 +57,11 @@
       </v-card>
     </v-dialog>
 
-    <v-snackbar v-model="snackbarOpen">{{ snackbarText }}</v-snackbar>
   </div>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { confirmAction } from '@/composables/useConfirm'
 import { computed, reactive, ref, watch } from 'vue'
 import ExpertFindingDrawer from '../components/research/ExpertFindingDrawer.vue'
@@ -80,8 +80,6 @@ const editingFinding = ref<ExpertFinding | null>(null)
 const saving = ref(false)
 const deleting = ref(false)
 const formError = ref('')
-const snackbarOpen = ref(false)
-const snackbarText = ref('')
 let loadSequence = 0
 const tabs = expertResearchTabs
 const findingTypes: { label: string; value: ExpertFindingType }[] = expertResearchTabs
@@ -233,8 +231,7 @@ function findingStatusColor(status: ExpertFinding['status']) {
   return 'warning'
 }
 function notify(action: string) {
-  snackbarText.value = action + ': скоро будет доступно.'
-  snackbarOpen.value = true
+  notifyByColor(action + ': скоро будет доступно.')
 }
 
 watch(() => props.project.id, loadFindings, { immediate: true })

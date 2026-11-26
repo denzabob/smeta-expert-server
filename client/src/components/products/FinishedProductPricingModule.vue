@@ -308,13 +308,11 @@
       @changed="handleEvidenceChanged"
     />
 
-    <v-snackbar v-model="snackbar.visible" :color="snackbar.color" timeout="3000">
-      {{ snackbar.text }}
-    </v-snackbar>
   </v-container>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -363,11 +361,6 @@ const sourceDetails = ref<FinishedProductPriceSourceDetails | null>(null)
 const detailsLoading = ref(false)
 const detailsError = ref<string | null>(null)
 const actionLoadingId = ref<number | null>(null)
-const snackbar = ref({
-  visible: false,
-  text: '',
-  color: 'success',
-})
 
 const breakdown = reactive({
   summary: {
@@ -452,11 +445,7 @@ const breakdownStatusLabel = computed(() => {
 })
 
 function showSnack(text: string, color = 'success') {
-  snackbar.value = {
-    visible: true,
-    text,
-    color,
-  }
+  notifyByColor(text, color)
 }
 
 function syncProfileForm() {

@@ -291,17 +291,11 @@
       </v-card>
     </v-dialog>
 
-    <!-- Snackbar -->
-    <v-snackbar v-model="snackbar.show" :color="snackbar.color" timeout="3000">
-      {{ snackbar.message }}
-      <template v-slot:actions>
-        <v-btn variant="text" @click="snackbar.show = false">Закрыть</v-btn>
-      </template>
-    </v-snackbar>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { confirmAction } from '@/composables/useConfirm'
 import { ref, computed, onMounted, watch } from 'vue'
 import { suppliersApi, type Supplier, type SupplierCreatePayload } from '@/api/suppliers'
@@ -339,11 +333,6 @@ const formData = ref<SupplierCreatePayload>({
   is_active: true
 })
 
-const snackbar = ref({
-  show: false,
-  message: '',
-  color: 'success'
-})
 
 // Table headers
 const headers = [
@@ -506,7 +495,7 @@ const formatDate = (date: string) => {
 }
 
 const showSnackbar = (message: string, color: string = 'success') => {
-  snackbar.value = { show: true, message, color }
+  notifyByColor(message, color)
 }
 
 // Lifecycle

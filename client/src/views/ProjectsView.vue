@@ -177,10 +177,6 @@
       </AppDataTableShell>
     </SectionCard>
 
-    <!-- Snackbar ─────────────────────────────────────────────────────────── -->
-    <v-snackbar v-model="snackbar.show" :color="snackbar.color" timeout="3000" location="bottom right">
-      {{ snackbar.message }}
-    </v-snackbar>
 
     <!-- Project summary dialog ───────────────────────────────────────────── -->
     <v-dialog v-model="summaryDialog" max-width="880" scrollable>
@@ -443,6 +439,8 @@
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
+import { confirmAction } from '@/composables/useConfirm'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api/axios'
@@ -480,11 +478,10 @@ const DELETE_CONFIRM_PHRASE = 'УДАЛИТЬ'
 const searchQuery = ref('')
 const statusFilter = ref<string | null>(null)
 
-const snackbar = ref({ show: false, message: '', color: 'warning' })
 const projectLimit = ref<{ used: number, limit: number | null } | null>(null)
 
 const showNotification = (message: string, color = 'warning') => {
-  snackbar.value = { show: true, message, color }
+  notifyByColor(message, color)
 }
 
 // ── Header subtitle with live count ────────────────────────────────────────
@@ -919,6 +916,13 @@ const deleteProject = async (item: any) => {
     deleteConfirmDialog.value = true
     return
   }
+  const confirmed = await confirmAction({
+    title: item?.number ? `Архивировать проект «${item.number}»?` : 'Архивировать проект?',
+    text: 'Проект пропадёт из списка проектов.',
+    confirmText: 'Архивировать',
+    tone: 'danger',
+  })
+  if (!confirmed) return
   await deleteProjectRequest(item)
 }
 
@@ -932,7 +936,7 @@ const deleteProjectRequest = async (item: any, confirmDelete?: string) => {
     await Promise.all([fetchProjects(), fetchProjectLimitStatus()])
   } catch (e) {
     console.error('Ошибка удаления:', e)
-    alert('Не удалось архивировать проект')
+    notifyByColor('Не удалось архивировать проект', 'error')
   } finally {
     deleting.value = false
   }

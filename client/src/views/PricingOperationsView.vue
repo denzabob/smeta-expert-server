@@ -529,13 +529,11 @@
       </v-card>
     </v-dialog>
 
-    <v-snackbar v-model="snackbar.show" :color="snackbar.color" timeout="3000">
-      {{ snackbar.message }}
-    </v-snackbar>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import type { AxiosError } from 'axios'
 import api from '@/api/axios'
@@ -703,11 +701,6 @@ const preview = ref<{
   row: null,
   loading: false,
   error: null,
-})
-const snackbar = ref({
-  show: false,
-  message: '',
-  color: 'success',
 })
 const priceSourceCreateState = ref({
   saving: false,
@@ -1651,11 +1644,7 @@ async function createPriceSource(payload: {
 }
 
 function showSnackbar(message: string, color = 'success') {
-  snackbar.value = {
-    show: true,
-    message,
-    color,
-  }
+  notifyByColor(message, color)
 }
 
 async function saveApplicationRule(payload: {

@@ -392,14 +392,11 @@
       </v-card>
     </v-dialog>
 
-    <!-- Snackbar -->
-    <v-snackbar v-model="snackbar.show" :color="snackbar.color">
-      {{ snackbar.message }}
-    </v-snackbar>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { parserApi } from '@/api/parser'
 import PageContainer from '@/components/layout/PageContainer.vue'
@@ -441,11 +438,6 @@ const regenerateTokenDialog = ref(false)
 const clearAllLogsDialog = ref(false)
 const clearLogsConfirmation = ref('')
 
-const snackbar = ref({
-  show: false,
-  message: '',
-  color: 'success'
-})
 
 // Computed
 const maskedToken = computed(() => {
@@ -640,9 +632,7 @@ async function clearAllLogs() {
 }
 
 function showSnackbar(message: string, color: string = 'success') {
-  if (!isUnmounted) {
-    snackbar.value = { show: true, message, color }
-  }
+  if (!isUnmounted) notifyByColor(message, color)
 }
 </script>
 

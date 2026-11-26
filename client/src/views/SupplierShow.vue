@@ -402,16 +402,11 @@
       </v-card>
     </v-dialog>
 
-    <v-snackbar v-model="snackbar.show" :color="snackbar.color" timeout="3000">
-      {{ snackbar.message }}
-      <template #actions>
-        <v-btn variant="text" @click="snackbar.show = false">Закрыть</v-btn>
-      </template>
-    </v-snackbar>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { confirmAction } from '@/composables/useConfirm'
 import { computed, ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -504,7 +499,6 @@ const priceListFormData = ref<PriceListCreatePayload>({
   is_active: true,
 })
 
-const snackbar = ref({ show: false, message: '', color: 'success' })
 
 const loadingAll = computed(() => loadingSupplier.value || loadingPriceLists.value || loadingDocs.value)
 
@@ -983,7 +977,7 @@ function formatDateOnly(date: string) {
 }
 
 function showSnackbar(message: string, color: string = 'success') {
-  snackbar.value = { show: true, message, color }
+  notifyByColor(message, color)
 }
 
 function resetFilters() {

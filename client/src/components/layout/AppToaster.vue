@@ -8,13 +8,13 @@
     location="bottom center"
     variant="flat"
     class="app-toaster"
-    role="status"
-    :aria-live="current.tone === 'error' ? 'assertive' : 'polite'"
     @update:model-value="(open: boolean) => !open && close()"
   >
+    <!-- Vuetify сам делает содержимое областью role="status" aria-live="polite";
+         ошибки дополнительно помечаем role="alert", чтобы их зачитывали сразу. -->
     <div class="app-toaster__body">
       <v-icon :icon="toneIcon[current.tone]" size="20" aria-hidden="true" />
-      <span>{{ current.text }}</span>
+      <span :role="current.tone === 'error' ? 'alert' : undefined">{{ current.text }}</span>
     </div>
 
     <template #actions>

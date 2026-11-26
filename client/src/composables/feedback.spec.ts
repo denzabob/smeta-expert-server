@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { confirmAction, confirmState, settleConfirm } from './useConfirm'
-import { notificationState, notify, resetNotificationsForTests } from './useNotify'
+import { notificationState, notify, notifyByColor, resetNotificationsForTests } from './useNotify'
 
 describe('useNotify', () => {
   beforeEach(() => resetNotificationsForTests())
@@ -20,6 +20,15 @@ describe('useNotify', () => {
     notify.info('Готово')
     notify.info('Готово')
     expect(notificationState.queue).toHaveLength(1)
+  })
+
+  it('переводит цвет старого снэкбара в тон уведомления', () => {
+    notifyByColor('a', 'success')
+    notifyByColor('b', 'red')
+    notifyByColor('c', 'warning')
+    notifyByColor('d', 'primary')
+    notifyByColor('e')
+    expect(notificationState.queue.map((item) => item.tone)).toEqual(['success', 'error', 'warning', 'info', 'info'])
   })
 
   it('закрывает уведомление по id', () => {

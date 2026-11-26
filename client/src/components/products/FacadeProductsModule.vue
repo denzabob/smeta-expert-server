@@ -229,14 +229,11 @@
       </v-card>
     </v-dialog>
 
-    <!-- Snackbar -->
-    <v-snackbar v-model="snackbar" :color="snackbarColor" timeout="3000">
-      {{ snackbarText }}
-    </v-snackbar>
   </v-container>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { ref, computed, onMounted } from 'vue'
 import { useFinishedProductsStore } from '@/stores/finishedProducts'
 import FacadeEditDialog from '@/components/FacadeEditDialog.vue'
@@ -272,10 +269,6 @@ const editingFacade = ref<Facade | null>(null)
 const showDeleteDialog = ref(false)
 const deletingFacade = ref<Facade | null>(null)
 
-// Snackbar
-const snackbar = ref(false)
-const snackbarText = ref('')
-const snackbarColor = ref('success')
 
 // DMS Upload state
 const showDmsUpload = ref(false)
@@ -428,9 +421,7 @@ async function doDelete() {
 }
 
 function showSnack(text: string, color = 'success') {
-  snackbarText.value = text
-  snackbarColor.value = color
-  snackbar.value = true
+  notifyByColor(text, color)
 }
 
 async function loadDmsSuppliers() {

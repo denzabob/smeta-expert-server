@@ -394,14 +394,11 @@
       @saved="onMaterialEdited"
     />
 
-    <!-- Snackbar -->
-    <v-snackbar v-model="snackbar" :color="snackbarColor" :timeout="3000">
-      {{ snackbarText }}
-    </v-snackbar>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMaterialCatalogStore } from '@/stores/materialCatalog'
@@ -462,10 +459,6 @@ const selectedMaterialId = ref<number | null>(null)
 const selectedMaterialName = ref('')
 const editMaterial = ref<MaterialDetail | null>(null)
 
-// Snackbar
-const snackbar = ref(false)
-const snackbarText = ref('')
-const snackbarColor = ref('success')
 
 // ===== Filter bindings =====
 const currentMode = computed({
@@ -836,9 +829,7 @@ function visibilityLabel(v: string): string {
 }
 
 function showSnack(text: string, color = 'success') {
-  snackbarText.value = text
-  snackbarColor.value = color
-  snackbar.value = true
+  notifyByColor(text, color)
 }
 
 // ===== Init =====

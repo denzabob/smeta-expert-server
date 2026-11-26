@@ -200,13 +200,11 @@
       </v-card>
     </v-dialog>
 
-    <v-snackbar v-model="snackbar.visible" :color="snackbar.color" timeout="3000">
-      {{ snackbar.text }}
-    </v-snackbar>
   </v-container>
 </template>
 
 <script setup lang="ts">
+import { notifyByColor } from '@/composables/useNotify'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppActionFooter from '@/components/layout/AppActionFooter.vue'
@@ -248,11 +246,6 @@ const showDialog = ref(false)
 const showDeleteDialog = ref(false)
 const editingItem = ref<FinishedProductSpecification | null>(null)
 const deletingItem = ref<FinishedProductSpecification | null>(null)
-const snackbar = ref({
-  visible: false,
-  text: '',
-  color: 'success',
-})
 
 const activeFilterItems = [
   { value: 'all', label: 'Все' },
@@ -331,11 +324,7 @@ function showPricingPlaceholder(item: FinishedProductSpecification) {
 }
 
 function showSnack(text: string, color = 'success') {
-  snackbar.value = {
-    visible: true,
-    text,
-    color,
-  }
+  notifyByColor(text, color)
 }
 
 function applyFilters() {
