@@ -32,7 +32,7 @@
 
     <ExpertFindingDrawer v-if="projectMode === 'demo'" v-model="drawerOpen" :finding="selectedFinding" :project="project" @action="notify" />
 
-    <v-dialog v-if="projectMode === 'real'" v-model="formOpen" max-width="680" scrollable>
+    <v-dialog v-if="projectMode === 'real'" v-model="formOpen" max-width="680" scrollable v-bind="findingDialogProps">
       <v-card>
         <v-card-title>{{ editingFinding ? 'Редактировать результат' : 'Новый результат исследования' }}</v-card-title>
         <v-card-text>
@@ -51,7 +51,7 @@
         <v-card-actions>
           <v-btn v-if="editingFinding" color="error" variant="text" :loading="deleting" @click="deleteFinding">Удалить</v-btn>
           <v-spacer />
-          <v-btn :disabled="saving || deleting" @click="formOpen = false">Отмена</v-btn>
+          <v-btn :disabled="saving || deleting" @click="closeFindingDialog">Отмена</v-btn>
           <v-btn color="primary" :loading="saving" @click="saveFinding">Сохранить</v-btn>
         </v-card-actions>
       </v-card>
@@ -61,6 +61,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDialogGuard } from '@/composables/useUnsavedGuard'
 import { notifyByColor } from '@/composables/useNotify'
 import { confirmAction } from '@/composables/useConfirm'
 import { computed, reactive, ref, watch } from 'vue'
@@ -108,6 +109,7 @@ const draft = reactive<{
   researchObjectId: null,
   materialIds: [],
 })
+const { dialogProps: findingDialogProps, requestClose: closeFindingDialog } = useDialogGuard(formOpen, () => draft)
 
 const visibleFindings = computed(() => tab.value === 'all'
   ? props.project.findings

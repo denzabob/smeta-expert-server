@@ -29,7 +29,7 @@
     </div>
     <p v-else class="expert-parties__empty">Участники дела пока не добавлены.</p>
 
-    <v-dialog v-model="dialogOpen" max-width="560">
+    <v-dialog v-model="dialogOpen" max-width="560" v-bind="partyDialogProps">
       <v-card>
         <v-card-title>{{ editingParty ? 'Редактировать участника' : 'Новый участник' }}</v-card-title>
         <v-card-text>
@@ -43,7 +43,7 @@
         </v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn :disabled="saving" @click="dialogOpen = false">Отмена</v-btn>
+          <v-btn :disabled="saving" @click="closePartyDialog">Отмена</v-btn>
           <v-btn color="primary" :loading="saving" @click="saveParty">Сохранить</v-btn>
         </v-card-actions>
       </v-card>
@@ -52,6 +52,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDialogGuard } from '@/composables/useUnsavedGuard'
 import { reactive, ref, watch } from 'vue'
 import { expertApi, mapExpertApiError } from '../api'
 import type { ExpertParty, ExpertPartyContacts, ExpertPartyRole } from '../types'
@@ -83,6 +84,7 @@ const draft = reactive({
   email: '',
   address: '',
 })
+const { dialogProps: partyDialogProps, requestClose: closePartyDialog } = useDialogGuard(dialogOpen, () => draft)
 
 function openForm(party?: ExpertParty) {
   editingParty.value = party

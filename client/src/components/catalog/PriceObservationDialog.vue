@@ -1,5 +1,5 @@
 <template>
-  <v-dialog v-model="dialog" max-width="550">
+  <v-dialog v-model="dialog" max-width="550" v-bind="dialogProps">
     <v-card>
       <v-card-title class="d-flex align-center">
         <v-icon class="mr-2">mdi-currency-rub</v-icon>
@@ -66,7 +66,7 @@
 
       <v-card-actions class="pa-4">
         <v-spacer />
-        <v-btn variant="text" @click="close">Отмена</v-btn>
+        <v-btn variant="text" @click="cancel">Отмена</v-btn>
         <v-btn
           color="primary"
           :loading="saving"
@@ -82,6 +82,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDialogGuard } from '@/composables/useUnsavedGuard'
 import { ref, reactive, computed, watch } from 'vue'
 import { useMaterialCatalogStore } from '@/stores/materialCatalog'
 import type { AddObservationPayload } from '@/api/materialCatalog'
@@ -154,6 +155,14 @@ async function save() {
   } finally {
     saving.value = false
   }
+}
+
+// Защита формы от случайного закрытия с несохранёнными изменениями
+const { dialogProps, requestClose } = useDialogGuard(dialog, () => form)
+
+async function cancel() {
+  if (!(await requestClose())) return
+  close()
 }
 
 function close() {

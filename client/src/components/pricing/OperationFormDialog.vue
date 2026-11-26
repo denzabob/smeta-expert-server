@@ -2,6 +2,7 @@
   <v-dialog
     :model-value="modelValue"
     max-width="720"
+    v-bind="dialogProps"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <v-card>
@@ -86,7 +87,7 @@
 
       <v-card-actions>
         <v-spacer />
-        <v-btn variant="text" :disabled="loading" @click="emit('update:modelValue', false)">
+        <v-btn variant="text" :disabled="loading" @click="requestClose">
           Отмена
         </v-btn>
         <v-btn color="primary" variant="flat" :loading="loading" @click="submit">
@@ -98,6 +99,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDialogGuard } from '@/composables/useUnsavedGuard'
 import { computed, reactive, ref, watch } from 'vue'
 
 type OperationKind = 'cutting' | 'edging' | 'drilling' | 'other'
@@ -154,6 +156,13 @@ const form = reactive<OperationFormPayload>({
 })
 
 const submitted = ref(false)
+
+// Защита формы от случайного закрытия с несохранёнными изменениями
+const dialogOpen = computed({
+  get: () => props.modelValue,
+  set: (value: boolean) => emit('update:modelValue', value),
+})
+const { dialogProps, requestClose } = useDialogGuard(dialogOpen, () => form)
 
 function resetForm() {
   form.name = props.operation?.name ?? ''
