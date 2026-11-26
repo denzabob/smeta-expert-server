@@ -33,6 +33,7 @@
           v-if="mobile"
           class="header-btn close-btn"
           title="Закрыть меню"
+          aria-label="Закрыть меню"
           @click="emit('update:modelValue', false)"
         >
           <v-icon icon="mdi-close" size="20" />
@@ -44,6 +45,7 @@
           class="header-btn toggle-btn"
           :class="{ 'toggle-btn--rail': isRail }"
           :title="isRail ? 'Развернуть меню' : 'Свернуть меню'"
+          :aria-label="isRail ? 'Развернуть меню' : 'Свернуть меню'"
           @click="toggleMode"
         >
           <v-icon :icon="isRail ? 'mdi-chevron-right' : 'mdi-chevron-left'" size="20" />
@@ -67,36 +69,41 @@
               v-if="shouldShowItem(item)"
               :to="{ name: item.routeName }"
               custom
-              v-slot="{ isActive, isExactActive, navigate }"
+              v-slot="{ href, isActive, isExactActive, navigate }"
             >
               <v-tooltip v-if="isRail" location="end">
         <template #activator="{ props: tooltipProps }">
-                  <button
+                  <a
                     v-bind="tooltipProps"
+                    :href="href"
                     class="nav-item"
                     :class="{ 
                       'nav-item--active': isItemActive(item, isActive, isExactActive),
                       'nav-item--rail': isRail
                     }"
-                    @click="handleNavClick(navigate)"
+                    :aria-label="item.title"
+                    :aria-current="isItemActive(item, isActive, isExactActive) ? 'page' : undefined"
+                    @click="handleNavClick(navigate, $event)"
                   >
                     <v-icon :icon="item.icon" size="20" class="nav-item-icon" />
-                  </button>
+                  </a>
                 </template>
                 {{ item.title }}
               </v-tooltip>
-              <button
+              <a
                 v-else
+                :href="href"
                 class="nav-item"
                 :class="{ 
                   'nav-item--active': isItemActive(item, isActive, isExactActive),
                   'nav-item--rail': isRail
                 }"
-                @click="handleNavClick(navigate)"
+                :aria-current="isItemActive(item, isActive, isExactActive) ? 'page' : undefined"
+                @click="handleNavClick(navigate, $event)"
               >
                 <v-icon :icon="item.icon" size="20" class="nav-item-icon" />
                 <span class="nav-item-text">{{ item.title }}</span>
-              </button>
+              </a>
             </router-link>
           </template>
         </template>
@@ -112,6 +119,9 @@
               v-bind="tooltipProps"
               class="account-btn"
               :class="{ 'account-btn--rail': isRail }"
+              aria-label="Аккаунт и настройки"
+              aria-haspopup="dialog"
+              :aria-expanded="accountDrawerOpen"
               @click="accountDrawerOpen = true"
             >
               <div class="account-avatar">
@@ -125,6 +135,8 @@
           v-else
           class="account-btn"
           :class="{ 'account-btn--rail': isRail }"
+          aria-haspopup="dialog"
+          :aria-expanded="accountDrawerOpen"
           @click="accountDrawerOpen = true"
         >
           <div class="account-avatar">
@@ -161,7 +173,7 @@
   >
     <v-card class="notifications-screen" flat>
       <v-toolbar color="surface" flat border="b">
-        <v-btn icon="mdi-arrow-left" variant="text" @click="notificationsPanelOpen = false" />
+        <v-btn icon="mdi-arrow-left" variant="text" aria-label="Закрыть уведомления" @click="notificationsPanelOpen = false" />
         <v-toolbar-title>Уведомления</v-toolbar-title>
       </v-toolbar>
       <div class="notifications-screen__body">
@@ -286,8 +298,10 @@ function handleSidebarClick(event: MouseEvent) {
 }
 
 // Закрыть мобильный drawer при навигации
-function handleNavClick(navigate: () => void) {
-  navigate()
+function handleNavClick(navigate: (event?: MouseEvent) => unknown, event: MouseEvent) {
+  // Ctrl/⌘/Shift/средняя кнопка — браузер откроет ссылку в новой вкладке сам.
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+  navigate(event)
   if (mobile.value) {
     emit('update:modelValue', false)
   }
@@ -550,6 +564,7 @@ watch(() => authStore.isAuthenticated, (authed) => {
   font-size: 0.92rem;
   font-weight: 500;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
   position: relative;
@@ -557,6 +572,13 @@ watch(() => authStore.isAuthenticated, (authed) => {
 
 .nav-item:hover {
   background: var(--sidebar-hover);
+}
+
+.nav-item:focus-visible,
+.account-btn:focus-visible,
+.header-btn:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
 }
 
 .nav-item--active {

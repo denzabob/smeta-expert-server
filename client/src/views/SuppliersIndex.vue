@@ -302,6 +302,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '@/composables/useConfirm'
 import { ref, computed, onMounted, watch } from 'vue'
 import { suppliersApi, type Supplier, type SupplierCreatePayload } from '@/api/suppliers'
 import { format } from 'date-fns'
@@ -461,7 +462,7 @@ const saveSupplier = async () => {
 }
 
 const archiveSupplier = async (supplier: Supplier) => {
-  if (!confirm(`Архивировать поставщика "${supplier.name}"?`)) return
+  if (!(await confirmAction({ title: `Архивировать поставщика «${supplier.name}»?`, text: 'Поставщика можно будет восстановить из архива.', confirmText: 'В архив' }))) return
   
   try {
     await suppliersApi.archive(supplier.id)
@@ -483,14 +484,13 @@ const restoreSupplier = async (supplier: Supplier) => {
 }
 
 const deleteSupplier = async (supplier: Supplier) => {
-  const message = `Удалить поставщика "${supplier.name}"?\n\n` +
-    `⚠️ ВНИМАНИЕ: Это удалит:\n` +
-    `• Все прайс-листы (${supplier.price_lists_count || 0} шт.)\n` +
-    `• Все версии прайс-листов\n` +
-    `• Все позиции во всех версиях\n\n` +
-    `Это действие НЕОБРАТИМО!`
-  
-  if (!confirm(message)) return
+  const confirmed = await confirmAction({
+    title: `Удалить поставщика «${supplier.name}»?`,
+    text: `Будут удалены все прайс-листы (${supplier.price_lists_count || 0}), их версии и позиции во всех версиях.\nЭто действие нельзя отменить.`,
+    confirmText: 'Удалить поставщика',
+    tone: 'danger',
+  })
+  if (!confirmed) return
   
   try {
     await suppliersApi.delete(supplier.id)

@@ -37,7 +37,7 @@
 
     <SectionCard
       class="supplier-sources-card"
-      subtitle="Источники цен, версии и действия по поставщику в общем MD3-паттерне разделов и состояний."
+      subtitle="Источники цен, версии прайс-листов и действия по поставщику."
     >
       <AppDataTableShell>
         <template #toolbar>
@@ -415,6 +415,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '@/composables/useConfirm'
 import { computed, ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ButtonGroup from '@/components/layout/ButtonGroup.vue'
@@ -847,7 +848,7 @@ async function savePriceList() {
 }
 
 async function deletePriceList(priceList: PriceList) {
-  if (!confirm(`Удалить табличный прайс "${priceList.name || priceList.title}"?`)) return
+  if (!(await confirmAction({ title: `Удалить прайс «${priceList.name || priceList.title}»?`, text: 'Это действие нельзя отменить.', confirmText: 'Удалить прайс', tone: 'danger' }))) return
 
   try {
     await priceListsApi.delete(priceList.id)
@@ -921,7 +922,7 @@ async function archiveDoc(doc: PriceDocumentRow) {
 
 async function bulkActivateSelected() {
   if (!supplier.value || selectedCanActivateCount.value === 0) return
-  if (!confirm(`Активировать выбранные документы (${selectedCanActivateCount.value})?`)) return
+  if (!(await confirmAction({ title: `Активировать выбранные документы (${selectedCanActivateCount.value})?`, confirmText: 'Активировать' }))) return
   bulkLoading.value = true
   bulkAction.value = 'activate'
   try {
@@ -947,7 +948,7 @@ async function bulkActivateSelected() {
 
 async function bulkArchiveSelected() {
   if (!supplier.value || selectedCanArchiveCount.value === 0) return
-  if (!confirm(`Отправить в архив выбранные документы (${selectedCanArchiveCount.value})?`)) return
+  if (!(await confirmAction({ title: `Отправить в архив выбранные документы (${selectedCanArchiveCount.value})?`, confirmText: 'В архив' }))) return
   bulkLoading.value = true
   bulkAction.value = 'archive'
   try {

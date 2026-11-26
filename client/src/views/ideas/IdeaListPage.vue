@@ -69,7 +69,7 @@
       </aside>
 
       <section class="ideas-content md3-content-stack">
-        <SectionCard class="ideas-toolbar-card" subtitle="Поиск и сортировка предложений в общем MD3-паттерне.">
+        <SectionCard class="ideas-toolbar-card" subtitle="Поиск и сортировка предложений.">
           <template #title>Лента идей</template>
 
           <TableToolbar>

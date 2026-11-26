@@ -4,6 +4,7 @@ import App from './App.vue'
 import router from './router'
 import axiosInstance, { setupAxiosInterceptors } from './api/axios.ts'
 import { useAuthStore } from '@/stores/auth'
+import '@fontsource-variable/manrope/wght.css'
 import '@mdi/font/css/materialdesignicons.css'
 import vuetify from '@/plugins/vuetify' // ← должен существовать
 import '@/styles/design-system.scss'

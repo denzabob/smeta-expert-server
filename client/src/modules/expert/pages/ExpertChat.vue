@@ -1234,7 +1234,7 @@ async function scrollToLatest(behavior: ScrollBehavior) {
 }
 
 function notify(action: string) {
-  snackbarText.value = action + ': функция доступна только в демонстрационном режиме.'
+  snackbarText.value = action + ': скоро будет доступно.'
   snackbarOpen.value = true
 }
 function handleAttachment(action: string) {

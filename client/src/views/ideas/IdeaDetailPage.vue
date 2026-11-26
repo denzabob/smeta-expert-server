@@ -2,7 +2,7 @@
   <PageContainer>
     <PageHeader
       title="Детали идеи"
-      subtitle="Обсуждение предложения, голосование и статус внедрения в едином MD3-контуре."
+      subtitle="Обсуждение, голосование и статус внедрения."
     >
       <template #actions>
         <div class="idea-detail-header-actions">

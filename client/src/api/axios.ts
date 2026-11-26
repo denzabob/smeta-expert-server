@@ -1,6 +1,10 @@
 import axios from 'axios';
 import type { Router } from 'vue-router'
 import { getDevVisualApiMock, isDevVisualAuthEnabled } from '@/dev/visualAcceptance'
+import { isTechnicalMessage, messageForStatus } from './userMessage'
+
+// Диагностические логи запросов — только в режиме разработки.
+const debugLog: (...args: unknown[]) => void = import.meta.env.DEV ? console.log.bind(console) : () => {}
 
 // All repository API calls already use absolute '/api/...' paths.
 // Keep axios rooted at '/' so '/api' is not duplicated when VITE_API_URL='/api'.
@@ -11,9 +15,9 @@ const normalizedBaseURL =
     : configuredBaseURL
 const baseURL = normalizedBaseURL;
 
-console.log('[AXIOS] Initializing with baseURL:', baseURL);
-console.log('[AXIOS] Current origin:', window.location.origin);
-console.log('[AXIOS] Current href:', window.location.href);
+debugLog('[AXIOS] Initializing with baseURL:', baseURL);
+debugLog('[AXIOS] Current origin:', window.location.origin);
+debugLog('[AXIOS] Current href:', window.location.href);
 
 const api = axios.create({
   baseURL: baseURL,
@@ -39,10 +43,10 @@ export function ensureCsrfCookie(timeout = 5000) {
 }
 
 // Инициализируем CSRF токен при запуске
-console.log('[AXIOS] Initializing CSRF token...');
+debugLog('[AXIOS] Initializing CSRF token...');
 ensureCsrfCookie()
   .then(() => {
-    console.log('[AXIOS] ✅ CSRF token initialized successfully');
+    debugLog('[AXIOS] ✅ CSRF token initialized successfully');
   })
   .catch(err => {
     console.warn('[AXIOS] ⚠️ CSRF cookie initialization warning:', err.message);
@@ -70,14 +74,13 @@ export function setupAxiosInterceptors(options: AxiosAuthInterceptorOptions) {
         .find(row => row.startsWith('XSRF-TOKEN='))
         ?.split('=')[1];
       
-      console.log('[AXIOS REQUEST]', {
+      debugLog('[AXIOS REQUEST]', {
         method: config.method?.toUpperCase(),
         url: config.url,
         baseURL: config.baseURL,
         fullURL: (config.baseURL || '') + (config.url || ''),
         withCredentials: config.withCredentials,
         hasCsrfToken: !!csrfToken,
-        cookies: document.cookie
       });
       
       return config;
@@ -90,7 +93,7 @@ export function setupAxiosInterceptors(options: AxiosAuthInterceptorOptions) {
 
   api.interceptors.response.use(
     response => {
-      console.log('[AXIOS RESPONSE]', {
+      debugLog('[AXIOS RESPONSE]', {
         status: response.status,
         url: response.config.url,
         headers: response.headers
@@ -98,6 +101,8 @@ export function setupAxiosInterceptors(options: AxiosAuthInterceptorOptions) {
       return response;
     },
     async (error) => {
+      sanitizeErrorResponseMessage(error)
+
       // Логируем сетевые ошибки
       if (error.code === 'ERR_NETWORK' || error.message === 'Network Error') {
         console.error('❌ Network error:', {
@@ -163,7 +168,7 @@ export function setupAxiosInterceptors(options: AxiosAuthInterceptorOptions) {
           const reason = error.response?.data?.reason
           const sessionTerminated = reason === 'session_terminated'
 
-          console.log('[AXIOS] 401 Unauthorized, redirecting to login',
+          debugLog('[AXIOS] 401 Unauthorized, redirecting to login',
             sessionTerminated ? '(session terminated by another device)' : ''
           );
 
@@ -180,13 +185,29 @@ export function setupAxiosInterceptors(options: AxiosAuthInterceptorOptions) {
             await router.replace({ name: 'login', query })
           }
         } else {
-          console.log('[AXIOS] 401 on auth endpoint or /api/me, not redirecting');
+          debugLog('[AXIOS] 401 on auth endpoint or /api/me, not redirecting');
         }
       }
 
       return Promise.reject(error)
     }
   )
+}
+
+/**
+ * Подменяет технический текст ошибки сервера (SQL, пути, классы исключений)
+ * на безопасное сообщение до того, как его прочитает любой экран.
+ * Исходный текст доступен в DEV-консоли.
+ */
+function sanitizeErrorResponseMessage(error: { response?: { status?: number; data?: unknown } }) {
+  const data = error?.response?.data
+  if (!data || typeof data !== 'object') return
+  const payload = data as { message?: unknown }
+  if (!isTechnicalMessage(payload.message)) return
+  if (import.meta.env.DEV) {
+    console.warn('[AXIOS] Технический текст ошибки скрыт от пользователя:', payload.message)
+  }
+  payload.message = messageForStatus(error.response?.status)
 }
 
 export default api;

@@ -61,5 +61,34 @@ const resolvedColor = computed(() => {
   return statusColorMap[key] ?? 'grey'
 })
 
-const resolvedLabel = computed(() => props.label ?? props.status ?? '—')
+// Подписи по умолчанию, чтобы в интерфейс не попадали технические ключи статусов.
+// Явно переданный `label` и содержимое слота имеют приоритет.
+const statusLabelMap: Record<string, string> = {
+  active: 'Активен',
+  enabled: 'Включён',
+  success: 'Успешно',
+  completed: 'Завершено',
+  published: 'Опубликовано',
+  manual_verified: 'Проверено вручную',
+  auto_verified: 'Проверено автоматически',
+  warning: 'Требует внимания',
+  stale: 'Устарело',
+  pending: 'Ожидает',
+  processing: 'Обрабатывается',
+  running: 'Выполняется',
+  failed: 'Ошибка',
+  error: 'Ошибка',
+  rejected: 'Отклонено',
+  disabled: 'Отключён',
+  inactive: 'Неактивен',
+  draft: 'Черновик',
+  archived: 'В архиве',
+  none: 'Нет',
+}
+
+const resolvedLabel = computed(() => {
+  if (props.label) return props.label
+  if (!props.status) return '—'
+  return statusLabelMap[String(props.status).toLowerCase()] ?? props.status
+})
 </script>

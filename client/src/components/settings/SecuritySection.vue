@@ -184,6 +184,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '@/composables/useConfirm'
 import { ref, onMounted } from 'vue'
 import { pinApi, type TrustedDevice } from '@/api/pin'
 import PinSetupDialog from '@/components/auth/PinSetupDialog.vue'
@@ -271,7 +272,7 @@ const onPinChanged = async () => {
 }
 
 const revokeDevice = async (device: TrustedDevice) => {
-  if (!confirm(`Отозвать устройство «${device.device_label}»?`)) return
+  if (!(await confirmAction({ title: `Отозвать устройство «${device.device_label}»?`, text: 'На этом устройстве потребуется войти заново.', confirmText: 'Отозвать', tone: 'danger' }))) return
 
   revokingDeviceId.value = device.id
   try {
@@ -286,7 +287,7 @@ const revokeDevice = async (device: TrustedDevice) => {
 }
 
 const terminateSessions = async () => {
-  if (!confirm('Завершить все сеансы кроме текущего?')) return
+  if (!(await confirmAction({ title: 'Завершить все сеансы, кроме текущего?', text: 'На других устройствах потребуется войти заново.', confirmText: 'Завершить сеансы', tone: 'danger' }))) return
 
   terminateLoading.value = true
   try {

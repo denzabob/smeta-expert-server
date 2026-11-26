@@ -58,6 +58,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '@/composables/useConfirm'
 import { computed, reactive, ref } from 'vue'
 import { expertApi, mapExpertApiError, type ExpertVolumeInput } from '../../api'
 import type { ExpertProjectMaterial, ExpertVolume } from '../../types'
@@ -158,10 +159,16 @@ async function saveVolume() {
 
 async function removeVolume(volume: ExpertVolume) {
   const materialCount = props.materials.filter((material) => material.volumeId === volume.id).length
-  const warning = materialCount
-    ? `В томе «${volume.title}» ${materialCount} файлов. После удаления они останутся в библиотеке без тома. Продолжить?`
-    : `Удалить том «${volume.title}»?`
-  if (!window.confirm(warning) || saving.value) return
+  if (saving.value) return
+  const confirmed = await confirmAction({
+    title: `Удалить том «${volume.title}»?`,
+    text: materialCount
+      ? `В томе ${materialCount} файлов. После удаления они останутся в библиотеке без тома.`
+      : undefined,
+    confirmText: 'Удалить том',
+    tone: 'danger',
+  })
+  if (!confirmed || saving.value) return
 
   saving.value = true
   error.value = ''

@@ -488,6 +488,8 @@
 </template>
 
 <script setup lang="ts">
+import { notify } from '@/composables/useNotify'
+import { confirmAction } from '@/composables/useConfirm'
 import { ref, onMounted, nextTick, computed, defineComponent, h } from 'vue'
 import type { PropType } from 'vue'
 import api from '@/api/axios'
@@ -689,7 +691,7 @@ const fetchAll = async () => {
     allOperations.value = opsRes.data
   } catch (e) {
     console.error(e)
-    alert('Не удалось загрузить шаблоны деталей')
+    notify.error('Не удалось загрузить шаблоны деталей')
   } finally {
     loading.value = false
   }
@@ -885,7 +887,7 @@ const save = async () => {
 
   const invalidComponent = form.value.components.find((comp) => !comp.id || !(Number(comp.quantity) > 0))
   if (invalidComponent) {
-    alert('Для каждой типовой операции выберите операцию и укажите количество больше нуля')
+    notify.warning('Для каждой типовой операции выберите операцию и укажите количество больше нуля')
     return
   }
 
@@ -900,7 +902,7 @@ const save = async () => {
     await fetchAll()
   } catch (e) {
     console.error(e)
-    alert('Не удалось сохранить шаблон')
+    notify.error('Не удалось сохранить шаблон')
   }
 }
 
@@ -919,7 +921,7 @@ const copyTemplate = async (item: DetailTemplate) => {
     await fetchAll()
   } catch (e) {
     console.error(e)
-    alert('Не удалось скопировать шаблон')
+    notify.error('Не удалось скопировать шаблон')
   } finally {
     copyingId.value = null
   }
@@ -928,16 +930,21 @@ const copyTemplate = async (item: DetailTemplate) => {
 const remove = async (item: DetailTemplate) => {
   if (!isEditable(item)) return
   const usage = Number(item.positions_count || 0)
-  const message = usage > 0
-    ? `Шаблон используется в ${formatPositionsCount(usage)}. Удалить?`
-    : 'Удалить шаблон детали?'
-  if (!confirm(message)) return
+  const confirmed = await confirmAction({
+    title: `Удалить шаблон «${item.name}»?`,
+    text: usage > 0
+      ? `Шаблон используется в ${formatPositionsCount(usage)}. Это действие нельзя отменить.`
+      : 'Это действие нельзя отменить.',
+    confirmText: 'Удалить шаблон',
+    tone: 'danger',
+  })
+  if (!confirmed) return
 
   try {
     await api.delete(`/api/detail-types/${item.id}`)
     await fetchAll()
   } catch (e) {
-    alert('Ошибка при удалении шаблона')
+    notify.error('Не удалось удалить шаблон')
   }
 }
 
@@ -947,10 +954,18 @@ const applyBulkAction = async () => {
   const items = selectedEditableItems.value
   if (items.length === 0) return
 
-  const confirmed = confirm(
+  const confirmed = await confirmAction(
     bulkAction.value === 'delete'
-      ? `Удалить ${items.length} выбранных пользовательских шаблонов?`
-      : `Изменить кромление для ${items.length} выбранных пользовательских шаблонов?`
+      ? {
+          title: `Удалить выбранные шаблоны (${items.length})?`,
+          text: 'Будут удалены только пользовательские шаблоны. Это действие нельзя отменить.',
+          confirmText: 'Удалить',
+          tone: 'danger',
+        }
+      : {
+          title: `Изменить кромление у выбранных шаблонов (${items.length})?`,
+          confirmText: 'Изменить',
+        }
   )
   if (!confirmed) return
 
@@ -973,10 +988,10 @@ const applyBulkAction = async () => {
     selectedDetailTypeIds.value = []
     bulkAction.value = null
     await fetchAll()
-    alert(`Готово: ${done}`)
+    notify.success(`Готово: обработано шаблонов — ${done}`)
   } catch (e) {
     console.error(e)
-    alert('Массовая операция завершилась с ошибкой')
+    notify.error('Массовая операция завершилась с ошибкой. Часть шаблонов могла не обработаться.')
     await fetchAll()
   } finally {
     bulkProcessing.value = false

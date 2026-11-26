@@ -323,6 +323,8 @@
 </template>
 
 <script setup lang="ts">
+import { notify } from '@/composables/useNotify'
+import { confirmAction } from '@/composables/useConfirm'
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { parserApi, type ParsingSession, type ParsingLog, type QueueStats } from '@/api/parser'
@@ -521,7 +523,7 @@ async function loadLogs() {
 async function forceStop() {
   if (isUnmounted || !session.value) return
   
-  if (!confirm('Are you sure you want to force stop this session?')) return
+  if (!(await confirmAction({ title: 'Остановить сессию парсинга?', text: 'Текущая обработка будет прервана.', confirmText: 'Остановить', tone: 'danger' }))) return
   
   try {
     stopping.value = true
@@ -533,9 +535,9 @@ async function forceStop() {
   } catch (err: any) {
     if (!isUnmounted) {
       // Extract error message from API response
-      const errorMessage = err?.response?.data?.message || 'Failed to stop session'
+      const errorMessage = err?.response?.data?.message || 'Не удалось остановить сессию'
       console.error('Failed to stop session:', err)
-      alert(errorMessage)
+      notify.error(errorMessage)
     }
   } finally {
     if (!isUnmounted) {
@@ -573,13 +575,13 @@ async function resetStaleUrls() {
     const result = await parserApi.resetStaleUrls()
     
     if (!isUnmounted) {
-      alert(`Reset ${result.reset_count} stale URLs`)
+      notify.success(`Сброшено зависших URL: ${result.reset_count}`)
       await loadQueueStats()
     }
   } catch (err) {
     if (!isUnmounted) {
       console.error('Failed to reset stale URLs:', err)
-      alert('Failed to reset stale URLs')
+      notify.error('Не удалось сбросить зависшие URL')
     }
   } finally {
     if (!isUnmounted) {
@@ -591,20 +593,20 @@ async function resetStaleUrls() {
 async function resetFailedUrls() {
   if (isUnmounted || !session.value) return
   
-  if (!confirm('Reset all failed URLs back to pending? This will retry them.')) return
+  if (!(await confirmAction({ title: 'Повторить URL с ошибками?', text: 'Все URL с ошибкой вернутся в очередь и будут обработаны заново.', confirmText: 'Повторить' }))) return
   
   try {
     loading.value.resetFailed = true
     const result = await parserApi.resetFailedUrls(session.value.supplier)
     
     if (!isUnmounted) {
-      alert(`Reset ${result.reset_count} failed URLs`)
+      notify.success(`Возвращено в очередь URL: ${result.reset_count}`)
       await loadQueueStats()
     }
   } catch (err) {
     if (!isUnmounted) {
       console.error('Failed to reset failed URLs:', err)
-      alert('Failed to reset failed URLs')
+      notify.error('Не удалось вернуть URL в очередь')
     }
   } finally {
     if (!isUnmounted) {

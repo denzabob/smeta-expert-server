@@ -9,6 +9,8 @@ class ExpertDeadlineHistory extends Model
 {
     use HasPublicUuid;
 
+    protected $table = 'expert_deadline_history';
+
     protected $fillable = ['expert_project_id', 'old_deadline', 'new_deadline', 'basis_material_id'];
 
     protected $casts = ['old_deadline' => 'date', 'new_deadline' => 'date'];

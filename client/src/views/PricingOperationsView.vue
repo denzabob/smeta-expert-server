@@ -60,7 +60,7 @@
 
     <SectionCard
       class="pricing-operations-card"
-      subtitle="Список операций, текущие цены и быстрый переход к настройке правил и источников в едином MD3-паттерне."
+      subtitle="Операции, текущие цены, правила и источники."
     >
       <template #title>Операции</template>
 

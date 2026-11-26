@@ -14,7 +14,7 @@
 
     <SectionCard
       class="settings-shell project-defaults-card"
-      subtitle="Единая MD3-оболочка для настроек новых проектов, материалов, коэффициентов и текстовых блоков."
+      subtitle="Значения по умолчанию для новых проектов: материалы, коэффициенты и текстовые блоки."
     >
       <TableToolbar class="settings-topbar">
         <template #search>

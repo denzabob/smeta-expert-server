@@ -62,6 +62,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '@/composables/useConfirm'
 import { computed, reactive, ref, watch } from 'vue'
 import ExpertFindingDrawer from '../components/research/ExpertFindingDrawer.vue'
 import { expertResearchTabs } from '../presentation'
@@ -203,7 +204,7 @@ async function saveFinding() {
 }
 
 async function deleteFinding() {
-  if (!editingFinding.value || !window.confirm('Удалить результат «' + editingFinding.value.title + '»?')) return
+  if (!editingFinding.value || !(await confirmAction({ title: 'Удалить результат «' + editingFinding.value.title + '»?', text: 'Это действие нельзя отменить.', confirmText: 'Удалить результат', tone: 'danger' }))) return
   deleting.value = true
   formError.value = ''
   try {
@@ -232,7 +233,7 @@ function findingStatusColor(status: ExpertFinding['status']) {
   return 'warning'
 }
 function notify(action: string) {
-  snackbarText.value = action + ': функция доступна только в демонстрационном режиме.'
+  snackbarText.value = action + ': скоро будет доступно.'
   snackbarOpen.value = true
 }
 

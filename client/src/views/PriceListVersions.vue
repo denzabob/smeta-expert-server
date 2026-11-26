@@ -27,7 +27,7 @@
 
     <SectionCard
       class="price-list-versions-card"
-      subtitle="Список версий прайс-листа, их статусов, источников и связанных обоснований в общем MD3-паттерне."
+      subtitle="Версии прайс-листа: статусы, источники и связанные обоснования."
     >
       <AppDataTableShell>
       <v-data-table
@@ -197,6 +197,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '@/composables/useConfirm'
 import { ref, onMounted, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { priceListsApi, type PriceList, type PriceListVersion } from '@/api/priceLists'
@@ -285,7 +286,7 @@ const fetchVersions = async () => {
 }
 
 const activateVersion = async (version: PriceListVersion) => {
-  if (!confirm(`Активировать версию от ${formatDate(version.effective_date || version.created_at)}?`)) return
+  if (!(await confirmAction({ title: `Активировать версию от ${formatDate(version.effective_date || version.created_at)}?`, confirmText: 'Активировать' }))) return
   
   actionLoading[version.id] = true
   try {
@@ -301,7 +302,7 @@ const activateVersion = async (version: PriceListVersion) => {
 }
 
 const archiveVersion = async (version: PriceListVersion) => {
-  if (!confirm(`Архивировать версию от ${formatDate(version.effective_date || version.created_at)}?`)) return
+  if (!(await confirmAction({ title: `Архивировать версию от ${formatDate(version.effective_date || version.created_at)}?`, confirmText: 'В архив' }))) return
   
   actionLoading[version.id] = true
   try {

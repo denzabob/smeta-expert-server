@@ -82,7 +82,7 @@ const router = createRouter({
           path: 'products/:id/pricing',
           name: 'finished-product-pricing',
           component: () => import('@/views/FinishedProductPricingView.vue'),
-          meta: { title: 'Управление pricing фасада' }
+          meta: { title: 'Цены фасада' }
         },
         {
           path: 'facades',
@@ -100,7 +100,7 @@ const router = createRouter({
           path: 'ideas',
           name: 'ideas',
           component: () => import('@/views/IdeaList.vue'),
-          meta: { title: 'Ideas Board' }
+          meta: { title: 'Идеи и предложения' }
         },
         {
           path: 'ideas/create',

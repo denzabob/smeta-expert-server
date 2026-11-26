@@ -2,8 +2,13 @@
   <div class="expert-section-page">
     <div class="expert-section-page__header">
       <div><span>Материалы</span><h1>Библиотека проекта</h1><p>Приватные документы, изображения и таблицы проекта.</p></div>
-      <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="requestUpload">Добавить материалы</v-btn>
+      <div class="expert-materials__header-actions">
+        <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="requestUpload">Добавить материалы</v-btn>
+        <v-btn variant="tonal" prepend-icon="mdi-folder-zip-outline" @click="openBatchImport">Папка или ZIP</v-btn>
+      </div>
       <input ref="fileInput" hidden type="file" multiple accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png,.webp" @change="uploadFiles" />
+      <input ref="folderInput" hidden type="file" multiple webkitdirectory directory accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png,.webp" @change="uploadFolder" />
+      <input ref="zipInput" hidden type="file" accept=".zip,application/zip" @change="uploadZip" />
     </div>
 
     <v-progress-linear v-if="loading" indeterminate color="primary" class="mb-3" />
@@ -88,6 +93,35 @@
       @image-error="selectedMaterial && markImagePreviewError(selectedMaterial.id)"
     />
 
+    <v-dialog v-model="batchImportOpen" max-width="560" :persistent="batchImportLoading">
+      <v-card>
+        <v-card-title>Пакетная загрузка материалов</v-card-title>
+        <v-card-text>
+          <p class="expert-materials__batch-description">Выберите папку или ZIP-архив. Поддерживаются PDF, DOCX, XLSX, JPG, JPEG, PNG и WEBP. Файлы загрузятся через обычную очередь с проверкой дубликатов. Размер одного материала — до 50 МБ.</p>
+          <v-alert v-if="batchImportError" type="error" variant="tonal" density="compact" class="mb-3">{{ batchImportError }}</v-alert>
+          <v-text-field
+            v-model="volumeFilenamePattern"
+            label="Шаблон имени тома"
+            variant="outlined"
+            placeholder="Том_{n}.*"
+            maxlength="255"
+            :error-messages="batchPatternError"
+            @update:model-value="batchPatternError = ''"
+          />
+          <p class="expert-materials__batch-hint">Укажите один маркер <code>{n}</code> на месте номера; <code>*</code> означает любой текст. Совпавшие файлы будут назначены томам автоматически, остальные останутся без тома. Например: <code>Том_{n}.pdf</code> или <code>Том_{n}.*</code>.</p>
+          <p class="expert-materials__batch-hint">Лимиты ZIP: 128 МБ, до 500 записей и до 256 МБ распакованных данных.</p>
+          <v-progress-linear v-if="batchImportLoading" indeterminate color="primary" class="mt-3" />
+          <p v-if="batchImportLoading" class="expert-materials__batch-hint">Распаковываем архив и проверяем файлы…</p>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" :disabled="batchImportLoading" @click="batchImportOpen = false">Отмена</v-btn>
+          <v-btn variant="tonal" prepend-icon="mdi-folder-multiple-outline" :disabled="batchImportLoading" @click="chooseImportFolder">Выбрать папку</v-btn>
+          <v-btn color="primary" variant="flat" prepend-icon="mdi-folder-zip-outline" :disabled="batchImportLoading" @click="chooseImportZip">Выбрать ZIP</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
     <v-dialog v-model="deleteDialogOpen" max-width="480" :persistent="Boolean(deletingMaterialId)">
       <v-card>
         <v-card-title>Удалить материал?</v-card-title>
@@ -113,6 +147,7 @@ import ExpertVolumesPanel from '../components/materials/ExpertVolumesPanel.vue'
 import ExpertFileBrowser from '../components/files/ExpertFileBrowser.vue'
 import { useExpertMaterialTransfers, type ExpertMaterialUploadItem } from '../composables/useExpertMaterialTransfers'
 import { expertApi, mapExpertApiError } from '../api'
+import { extractZipMaterialFiles, filterBatchMaterialFiles, isVolumeFilenamePatternValid, volumeNumberFromFilename } from '../materialBatchImport'
 import type { ExpertProject, ExpertProjectMaterial, ExpertProjectMode, ExpertVolume } from '../types'
 
 const props = defineProps<{ project: ExpertProject; projectMode: ExpertProjectMode }>()
@@ -124,6 +159,13 @@ const errorMessage = ref('')
 const volumeError = ref('')
 const volumes = ref<ExpertVolume[]>([])
 const fileInput = ref<HTMLInputElement | null>(null)
+const folderInput = ref<HTMLInputElement | null>(null)
+const zipInput = ref<HTMLInputElement | null>(null)
+const batchImportOpen = ref(false)
+const batchImportLoading = ref(false)
+const batchImportError = ref('')
+const volumeFilenamePattern = ref('Том_{n}.*')
+const batchPatternError = ref('')
 const snackbarOpen = ref(false)
 const snackbarText = ref('')
 const snackbarColor = ref<string | undefined>()
@@ -174,6 +216,164 @@ function requestUpload() {
     return
   }
   fileInput.value?.click()
+}
+
+function openBatchImport() {
+  if (props.projectMode === 'demo') {
+    showSnackbar('Загрузка недоступна в демонстрационном проекте.')
+    return
+  }
+  batchPatternError.value = ''
+  batchImportError.value = ''
+  batchImportOpen.value = true
+}
+
+function validatedBatchPattern(): string | null {
+  const pattern = volumeFilenamePattern.value.trim()
+  if (!isVolumeFilenamePatternValid(pattern)) {
+    batchPatternError.value = 'В шаблоне должен быть ровно один маркер {n}.'
+    return null
+  }
+  batchPatternError.value = ''
+  return pattern
+}
+
+function chooseImportFolder() {
+  if (!validatedBatchPattern()) return
+  folderInput.value?.click()
+}
+
+function chooseImportZip() {
+  if (!validatedBatchPattern()) return
+  zipInput.value?.click()
+}
+
+function uploadFolder(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (!files.length) return
+
+  const pattern = validatedBatchPattern()
+  if (!pattern) return
+  batchImportOpen.value = false
+  const filtered = filterBatchMaterialFiles(files)
+  queueBatchFiles(filtered.files, pattern, filtered.skippedCount)
+}
+
+async function uploadZip(event: Event) {
+  const input = event.target as HTMLInputElement
+  const archive = input.files?.[0]
+  input.value = ''
+  if (!archive) return
+
+  const pattern = validatedBatchPattern()
+  if (!pattern) return
+
+  batchImportLoading.value = true
+  batchImportError.value = ''
+  try {
+    const result = await extractZipMaterialFiles(archive)
+    batchImportOpen.value = false
+    queueBatchFiles(result.files, pattern, result.skippedCount)
+  } catch (error) {
+    batchImportError.value = error instanceof Error ? error.message : 'Не удалось обработать ZIP-архив.'
+  } finally {
+    batchImportLoading.value = false
+  }
+}
+
+function queueBatchFiles(files: File[], pattern: string, skippedCount: number) {
+  if (!files.length) {
+    showSnackbar(skippedCount ? `Подходящих материалов нет. Пропущено файлов: ${skippedCount}.` : 'В выбранной папке или архиве нет файлов поддерживаемого формата.')
+    return
+  }
+
+  const targetProject = props.project
+  const projectId = targetProject.id
+  const knownVolumes = new Map<number, ExpertVolume>(volumes.value.map((volume): [number, ExpertVolume] => [volume.number, volume]))
+  const volumeTasks = new Map<number, Promise<ExpertVolume>>()
+  const queued = transfers.queueUploads(projectId, files, (material) => {
+    if (!targetProject.materials.some((item) => item.id === material.id)) {
+      targetProject.materials.unshift(material)
+      targetProject.counts && (targetProject.counts.materials = targetProject.materials.length)
+      void transfers.loadImageThumbnail(material)
+    }
+
+    const number = volumeNumberFromFilename(material.name, pattern)
+    if (number === null) return
+
+    void ensureBatchVolume(number)
+      .then((volume) => expertApi.updateMaterialVolume(material.id, volume.id))
+      .then((updated) => {
+        const index = targetProject.materials.findIndex((item) => item.id === updated.id)
+        if (index >= 0) targetProject.materials.splice(index, 1, updated)
+        if (props.project.id === projectId) refreshVolumeMaterialCounts()
+      })
+      .catch((error) => {
+        showSnackbar(`Файл «${material.name}» загружен, но не назначен тому: ${mapExpertApiError(error).message}`, 'warning')
+      })
+  })
+
+  async function ensureBatchVolume(number: number): Promise<ExpertVolume> {
+    const known = knownVolumes.get(number)
+    if (known) return known
+
+    const pending = volumeTasks.get(number)
+    if (pending) return pending
+
+    const task = (async () => {
+      try {
+        const volume = await expertApi.createVolume(projectId, {
+          number,
+          title: 'Материалы',
+          sheetFrom: null,
+          sheetTo: null,
+        })
+        knownVolumes.set(number, volume)
+        if (props.project.id === projectId) {
+          volumes.value = [...volumes.value.filter((item) => item.id !== volume.id), volume].sort((a, b) => a.number - b.number)
+        }
+        return volume
+      } catch (error) {
+        // Another tab or import may have created this number after the list was loaded.
+        let latestVolumes: ExpertVolume[]
+        try {
+          latestVolumes = await expertApi.listVolumes(projectId)
+        } catch {
+          throw error
+        }
+        const existing = latestVolumes.find((item) => item.number === number)
+        if (!existing) throw error
+        knownVolumes.set(number, existing)
+        if (props.project.id === projectId) volumes.value = latestVolumes
+        return existing
+      }
+    })()
+    volumeTasks.set(number, task)
+    try {
+      return await task
+    } finally {
+      volumeTasks.delete(number)
+    }
+  }
+
+  if (!queued.length) {
+    showSnackbar('Выбранные файлы уже есть в очереди загрузки.')
+    return
+  }
+
+  const matchedCount = queued.filter((item) => volumeNumberFromFilename(item.file.name, pattern) !== null).length
+  const unassignedCount = queued.length - matchedCount
+  const skippedMessage = skippedCount ? ` Пропущено неподдерживаемых или слишком больших файлов: ${skippedCount}.` : ''
+  showSnackbar(`В очередь добавлено ${queued.length} ${pluralizeFiles(queued.length)}. По шаблону распознаны тома для ${matchedCount}, без тома останутся ${unassignedCount}.${skippedMessage}`)
+}
+
+function refreshVolumeMaterialCounts() {
+  volumes.value = volumes.value.map((volume) => ({
+    ...volume,
+    materialsCount: props.project.materials.filter((material) => material.volumeId === volume.id).length,
+  }))
 }
 
 function uploadFiles(event: Event) {
@@ -341,6 +541,7 @@ onBeforeUnmount(() => transfers.dispose())
 <style scoped>
 .expert-section-page { padding: 26px; }
 .expert-section-page__header { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
+.expert-materials__header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .expert-section-page__header > div > span { color: rgb(var(--v-theme-primary)); font-size: .68rem; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }
 .expert-section-page h1 { margin: 4px 0; font-size: 1.55rem; }
 .expert-section-page__header p { margin: 0; color: rgba(var(--v-theme-on-surface-variant), .75); font-size: .8rem; }
@@ -362,6 +563,9 @@ onBeforeUnmount(() => transfers.dispose())
 .expert-material-card__duplicate-warning { display: block; margin-top: 5px; color: rgb(var(--v-theme-warning)); font-size: .74rem; white-space: normal; }
 .expert-material-card__duplicate-actions { display: flex; align-items: center; gap: 3px; }
 .expert-empty { display: grid; justify-items: center; padding: 64px 20px; color: rgba(var(--v-theme-on-surface-variant), .75); text-align: center; }
+.expert-materials__batch-description { margin: 0 0 14px; color: rgba(var(--v-theme-on-surface-variant), .82); font-size: .84rem; }
+.expert-materials__batch-hint { margin: 0 0 12px; color: rgba(var(--v-theme-on-surface-variant), .76); font-size: .75rem; }
+.expert-materials__batch-hint code { padding: 1px 4px; border-radius: 4px; background: rgb(var(--v-theme-surface-container-high)); }
 .expert-empty h2 { margin: 14px 0 4px; color: rgb(var(--v-theme-on-surface)); font-size: 1.05rem; }
 .expert-empty p { max-width: 440px; margin: 0 0 18px; font-size: .8rem; }
 @media (max-width: 760px) { .expert-section-page { padding: 18px 13px 76px; } .expert-section-page__header { align-items: stretch; flex-direction: column; } }

@@ -2,7 +2,7 @@
   <PageContainer>
     <PageHeader
       title="Готовые изделия"
-      subtitle="Новый каталог фасадных спецификаций и агрегированной pricing-сводки"
+      subtitle="Каталог фасадных спецификаций и сводка цен"
     />
 
     <FinishedProductSpecificationsModule :show-header="true" />

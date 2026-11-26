@@ -8,7 +8,7 @@
           <img v-else-if="imagePreview?.status === 'ready'" :src="imagePreview.url" :alt="`Предпросмотр: ${material.name}`" class="expert-material-drawer__image" @error="$emit('image-error')" />
           <div v-else class="expert-material-drawer__image-error"><v-icon icon="mdi-image-broken-variant" size="38" /><small>{{ imagePreview?.status === 'error' ? 'Не удалось загрузить предпросмотр изображения' : 'Предпросмотр изображения недоступен' }}</small></div>
         </template>
-        <template v-else><v-icon :icon="material.icon" size="58" /><span>{{ material.format }}</span><small>{{ projectMode === 'demo' ? 'Демонстрационный предпросмотр' : 'Предпросмотр содержимого будет подключён на следующем этапе' }}</small></template>
+        <template v-else><v-icon :icon="material.icon" size="58" /><span>{{ material.format }}</span><small>{{ projectMode === 'demo' ? 'Демонстрационный предпросмотр' : 'Предпросмотр содержимого пока недоступен' }}</small></template>
       </div>
       <div class="expert-drawer__content">
         <dl><template v-for="item in details" :key="item.label"><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></template></dl>

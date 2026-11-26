@@ -137,7 +137,8 @@
      ------------------------------------------------------------------------ */
   --ds-text-primary: rgba(var(--v-theme-on-surface), 0.96);
   --ds-text-secondary: rgba(var(--v-theme-on-surface), 0.74);
-  --ds-text-tertiary: rgba(var(--v-theme-on-surface), 0.58);
+  /* 0.66 — минимум для контраста 4.5:1 (WCAG AA) на светлых поверхностях */
+  --ds-text-tertiary: rgba(var(--v-theme-on-surface), 0.66);
   --ds-text-disabled: rgba(var(--v-theme-on-surface), 0.34);
 
   /* ------------------------------------------------------------------------
@@ -171,7 +172,7 @@ body {
   margin: 0;
   background: var(--ds-surface-page);
   color: rgb(var(--v-theme-on-background));
-  font-family: "Manrope", "Inter", "Segoe UI", "Noto Sans", sans-serif;
+  font-family: "Manrope Variable", "Manrope", "Inter", "Segoe UI", "Noto Sans", sans-serif;
   text-rendering: optimizeLegibility;
 }
 
@@ -181,19 +182,18 @@ a {
 }
 
 .v-application {
-  background:
-    linear-gradient(
-      180deg,
-      rgba(var(--v-theme-primary), 0.028) 0%,
-      transparent 220px
-    ),
-    linear-gradient(
-      135deg,
-      rgba(var(--v-theme-secondary), 0.026) 0%,
-      transparent 46%
-    ),
-    rgb(var(--v-theme-background));
+  background: rgb(var(--v-theme-background));
   color: rgb(var(--v-theme-on-surface));
+}
+
+/* Vuetify жёстко задаёт "Roboto" типографским классам и бейджам; Roboto не подключён,
+   поэтому без этого правила они рисуются системным шрифтом вместо основного. */
+.v-application :is(
+  .text-h1, .text-h2, .text-h3, .text-h4, .text-h5, .text-h6,
+  .text-subtitle-1, .text-subtitle-2, .text-body-1, .text-body-2,
+  .text-button, .text-caption, .text-overline, .v-badge__badge
+) {
+  font-family: inherit;
 }
 
 .v-main {
@@ -234,9 +234,7 @@ a {
   inset: -12px -12px auto;
   height: 180px;
   border-radius: var(--md-sys-shape-corner-extra-large);
-  background:
-    linear-gradient(180deg, rgba(var(--v-theme-primary), 0.05), transparent 80%),
-    linear-gradient(135deg, rgba(var(--v-theme-secondary), 0.04), transparent 48%);
+  background: none;
   pointer-events: none;
   z-index: 0;
 }

@@ -126,6 +126,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '@/composables/useConfirm'
 import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { IDEA_STATUS_LABELS, ideasApi, type IdeaComment, type IdeaItem, type IdeaStatus } from '@/api/ideas'
@@ -188,7 +189,7 @@ async function onStatusChange(status: IdeaStatus) {
 
 async function deleteIdea() {
   if (!isAdmin.value) return
-  if (!window.confirm('Удалить идею? Это действие нельзя отменить.')) return
+  if (!(await confirmAction({ title: 'Удалить идею?', text: 'Это действие нельзя отменить.', confirmText: 'Удалить идею', tone: 'danger' }))) return
 
   deletingIdea.value = true
   errorMessage.value = ''
@@ -225,7 +226,7 @@ async function loadComments() {
 
 async function deleteComment(commentId: number) {
   if (!isAdmin.value) return
-  if (!window.confirm('Удалить комментарий?')) return
+  if (!(await confirmAction({ title: 'Удалить комментарий?', confirmText: 'Удалить', tone: 'danger' }))) return
 
   deletingCommentId.value = commentId
   errorMessage.value = ''

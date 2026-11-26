@@ -50,7 +50,7 @@ export const sidebarSections: MenuSection[] = [
       {
         title: 'Цены',
         routeName: 'pricing',
-        icon: 'mdi-currency-usd',
+        icon: 'mdi-currency-rub',
         showInRail: true,
       },
       {

@@ -4,7 +4,7 @@
     <div class="expert-project-shell__body">
       <ExpertProjectSidebar v-if="!mdAndDown" :project-id="project.id" :project-mode="projectMode" />
       <main class="expert-project-shell__workspace">
-        <v-empty-state v-if="projectMode === 'real' && deferredSection" :icon="deferredSection.icon" :title="deferredSection.title" text="Этот раздел для реального проекта будет подключён на следующем этапе." />
+        <v-empty-state v-if="projectMode === 'real' && deferredSection" :icon="deferredSection.icon" :title="deferredSection.title" text="Раздел находится в разработке и скоро появится." />
         <router-view v-else :project="project" :project-mode="projectMode" />
       </main>
     </div>
@@ -39,9 +39,9 @@ const notFound = ref(false)
 const errorMessage = ref('Проект недоступен. Вернитесь к списку проектов и повторите попытку.')
 let loadSequence = 0
 const deferredSection = computed(() => ({
-  'expert-project-normatives': { title:'Нормативы — следующий этап', icon:'mdi-book-clock-outline' },
-  'expert-project-report': { title:'Заключение — следующий этап', icon:'mdi-file-document-clock-outline' },
-  'expert-project-versions': { title:'Версии — следующий этап', icon:'mdi-history' },
+  'expert-project-normatives': { title:'Нормативы скоро появятся', icon:'mdi-book-clock-outline' },
+  'expert-project-report': { title:'Заключение скоро появится', icon:'mdi-file-document-clock-outline' },
+  'expert-project-versions': { title:'История версий скоро появится', icon:'mdi-history' },
 } as const)[String(route.name)] ?? null)
 async function loadProject(id: string) {
   const sequence = ++loadSequence

@@ -36,6 +36,7 @@ import {
 import { describeProjectMaterial, formatMaterialSize, safeMaterialDisplayName } from './materialPresentation'
 import { storageQuotaErrorMessage } from './storagePresentation'
 import { notifyStorageUsageChanged } from '@/api/storageUsageEvents'
+import { isTechnicalMessage, safeServerMessage } from '@/api/userMessage'
 import { parseExpertSseStream } from './chatStreaming'
 import type { ExpertReasoningSummaryEvent, ExpertRunActivity } from './chatTimeline'
 
@@ -624,11 +625,11 @@ export function mapExpertApiError(error: unknown): ExpertApiError {
   return {
     status: error.response?.status,
     code: data?.code,
-    message:
-      message ??
-      (error.response?.status === 404
-        ? 'Проект не найден.'
-        : 'Не удалось выполнить запрос.'),
+    message: safeServerMessage(
+      message,
+      error.response?.status,
+      error.response?.status === 404 ? 'Проект не найден.' : 'Не удалось выполнить запрос.',
+    ),
     validationErrors: data?.errors ?? {},
     ...(quotaStorage ? { storage: quotaStorage } : {}),
   }
@@ -984,7 +985,7 @@ export function createExpertApi(http?: AxiosInstance) {
         throw new ExpertStreamApiError({
           status: response.status,
           code: errorCode,
-          message: typeof data.message === 'string' ? data.message : 'Не удалось начать потоковый ответ.',
+          message: typeof data.message === 'string' && !isTechnicalMessage(data.message) ? data.message : 'Не удалось начать потоковый ответ.',
           validationErrors: data.errors ?? {},
           ...(runId && errorCode
             ? { diagnostic: { runId, errorCode, retryable: data.retryable === true } }

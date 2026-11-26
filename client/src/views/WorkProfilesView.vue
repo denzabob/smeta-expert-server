@@ -802,6 +802,7 @@
 </template>
 
 <script setup lang="ts">
+import { notify } from '@/composables/useNotify'
 import { ref, computed, onMounted } from 'vue'
 import api from '@/api/axios'
 import PageContainer from '@/components/layout/PageContainer.vue'
@@ -1238,7 +1239,7 @@ const saveProfile = async () => {
     await loadWorkProfiles()
   } catch (error) {
     console.error('Ошибка сохранения:', error)
-    alert('Ошибка сохранения источника профиля работ')
+    notify.error('Не удалось сохранить источник профиля работ')
   } finally {
     saving.value = false
   }
@@ -1268,7 +1269,7 @@ const confirmDelete = async () => {
     await loadWorkProfiles()
   } catch (error) {
     console.error('Ошибка удаления:', error)
-    alert('Ошибка удаления источника профиля работ')
+    notify.error('Не удалось удалить источник профиля работ')
   } finally {
     deleting.value = false
   }
@@ -1338,7 +1339,7 @@ const savePositionProfile = async () => {
     await loadPositionProfiles()
   } catch (error) {
     console.error('Ошибка сохранения профиля должности:', error)
-    alert('Ошибка сохранения профиля должности')
+    notify.error('Не удалось сохранить профиль должности')
   } finally {
     savingProfile.value = false
   }
@@ -1359,7 +1360,7 @@ const confirmDeleteProfile = async () => {
     await loadPositionProfiles()
   } catch (error) {
     console.error('Ошибка удаления профиля должности:', error)
-    alert('Ошибка удаления профиля должности')
+    notify.error('Не удалось удалить профиль должности')
   } finally {
     deletingProfile_.value = false
   }

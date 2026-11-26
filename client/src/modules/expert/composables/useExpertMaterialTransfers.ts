@@ -69,7 +69,8 @@ export function useExpertMaterialTransfers(
       uploads.value.map((item) => item.fingerprint),
     )
     const queued = files.flatMap((file) => {
-      const fingerprint = [projectId, file.name, file.size, file.lastModified].join(':')
+      const relativePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath
+      const fingerprint = [projectId, relativePath || file.name, file.size, file.lastModified].join(':')
       if (activeFingerprints.has(fingerprint)) return []
 
       activeFingerprints.add(fingerprint)

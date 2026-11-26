@@ -81,6 +81,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '@/composables/useConfirm'
 import { onMounted, reactive, ref } from 'vue'
 import { expertApi, mapExpertApiError } from '../api'
 import type { ExpertFinding, ExpertProjectMaterial, ExpertQuestion, ExpertQuestionOrigin, ExpertQuestionStatus, ExpertResearchObject } from '../types'
@@ -240,7 +241,7 @@ async function save() {
 }
 
 async function remove(question: ExpertQuestion) {
-  if (busy.value || !window.confirm(`Удалить вопрос ${question.number}?`)) return
+  if (busy.value || !(await confirmAction({ title: `Удалить вопрос ${question.number}?`, text: 'Это действие нельзя отменить.', confirmText: 'Удалить вопрос', tone: 'danger' }))) return
   busy.value = true
   error.value = ''
   try {

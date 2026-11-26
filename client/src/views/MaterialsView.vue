@@ -35,7 +35,7 @@
 
     <SectionCard
       class="materials-list-card"
-      subtitle="Список материалов, фильтры, история цен и импорт в едином MD3-слое приложения."
+      subtitle="Материалы, фильтры, история цен и импорт."
     >
       <TableToolbar>
         <template #search>

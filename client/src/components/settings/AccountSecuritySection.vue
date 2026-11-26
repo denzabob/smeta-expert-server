@@ -290,6 +290,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '@/composables/useConfirm'
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useSecurityStore } from '@/stores/security'
@@ -407,7 +408,7 @@ async function doUnlinkYandex() {
 }
 
 async function doUnlinkProvider(provider: string) {
-  const confirmed = window.confirm(`Отвязать аккаунт ${providerLabel(provider)} от входа?`)
+  const confirmed = await confirmAction({ title: `Отвязать ${providerLabel(provider)} от входа?`, text: 'Войти через этот сервис будет нельзя, пока вы не привяжете его снова.', confirmText: 'Отвязать', tone: 'danger' })
   if (!confirmed) return
   providerBusy.value = provider
   try {
@@ -669,7 +670,7 @@ async function doGenerateChromeToken() {
 }
 
 async function doRevokeChromeToken() {
-  const confirmed = window.confirm('Отозвать токен расширения? Расширение потребует повторную авторизацию.')
+  const confirmed = await confirmAction({ title: 'Отозвать токен расширения?', text: 'Расширению потребуется повторная авторизация.', confirmText: 'Отозвать', tone: 'danger' })
   if (!confirmed) return
   chromeError.value = ''
   chromeRevoking.value = true
