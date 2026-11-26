@@ -95,11 +95,11 @@
      ------------------------------------------------------------------------ */
   --ds-control-height-xs: 28px;
   --ds-control-height-sm: 32px;
-  --ds-control-height-md: 38px;
+  --ds-control-height-md: 36px; /* концепция §4.4: 36 default */
   --ds-control-height-lg: 44px;
   --ds-toolbar-height: 56px;
-  --ds-table-row-height: 46px;
-  --ds-table-row-height-compact: 40px;
+  --ds-table-row-height: 44px;
+  --ds-table-row-height-compact: 36px;
 
   /* ------------------------------------------------------------------------
      ICONS
@@ -320,6 +320,39 @@ a {
   flex: 0 0 auto;
 }
 
+/* Плотная сетка форм: 12px между полями вместо 8px (концепция §4.3) */
+.v-row--dense {
+  margin: -6px;
+}
+
+.v-row--dense > .v-col,
+.v-row--dense > [class*="v-col-"] {
+  padding: 6px;
+}
+
+.v-row + .v-row--dense {
+  margin-top: 6px;
+}
+
+/* Сегменты переключателя — одна группа: скругляются только крайние углы */
+.v-btn-group {
+  border-radius: var(--radius-md) !important;
+}
+
+.v-btn-group > .v-btn {
+  border-radius: 0 !important;
+}
+
+.v-btn-group > .v-btn:first-child {
+  border-start-start-radius: var(--radius-md) !important;
+  border-end-start-radius: var(--radius-md) !important;
+}
+
+.v-btn-group > .v-btn:last-child {
+  border-start-end-radius: var(--radius-md) !important;
+  border-end-end-radius: var(--radius-md) !important;
+}
+
 .saas-button-group {
   display: inline-flex;
   align-items: center;
@@ -385,7 +418,7 @@ a {
    ========================================================================== */
 
 .v-card {
-  border-radius: var(--md-sys-shape-corner-large) !important;
+  border-radius: var(--radius-lg) !important;
   border: 1px solid rgba(var(--v-theme-outline-variant), 0.75) !important;
   box-shadow: none !important;
   background: var(--md-sys-color-surface-container-low) !important;
@@ -716,7 +749,7 @@ a {
 
 .v-btn {
   min-height: var(--ds-control-height-md);
-  border-radius: var(--md-sys-shape-corner-full) !important;
+  border-radius: var(--radius-md) !important;
   padding-inline: var(--ds-space-12) !important;
   box-shadow: none !important;
   letter-spacing: 0;
@@ -898,14 +931,35 @@ a {
    ========================================================================== */
 
 .v-field {
-  border-radius: var(--md-sys-shape-corner-large) !important;
-  background: var(--md-sys-color-surface-container-highest) !important;
+  border-radius: var(--radius-md) !important;
+  background: rgb(var(--v-theme-surface)) !important;
+}
+
+/* Подпись поля не наследует бледный цвет рамки (была почти не видна) */
+.v-field-label {
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  opacity: 1;
+}
+
+.v-field--focused .v-field-label {
+  color: rgb(var(--v-theme-primary));
+}
+
+/* Vuetify расширяет левый отступ у полей с классом rounded-*; возвращаем обычный */
+.v-field--variant-outlined .v-field__outline__start {
+  flex-basis: 12px;
 }
 
 .v-input--density-compact,
 .v-field--density-compact {
   --v-input-control-height: 36px;
   min-height: 36px;
+}
+
+/* Компактное outlined-поле — 36px, как кнопки (концепция §4.4) */
+.v-input--density-compact .v-field--variant-outlined {
+  --v-field-input-padding-top: 6px;
+  --v-field-input-padding-bottom: 6px;
 }
 
 .v-input.v-input--horizontal.v-input--density-comfortable:not([class*="mb-"]) {
@@ -1780,4 +1834,119 @@ a {
 
 .justify-start, .justify-end {
   padding-bottom: 2px;
+}
+
+/* ==========================================================================
+   DESIGN TOKENS v2 (UI_UX_CONCEPT.md §4)
+   Новые токены вводятся рядом со старыми --ds-* / --md-sys-* и пока используются
+   только прототипом /dev/ui-prototype. Рабочие экраны переводятся на них
+   после согласования палитры (этап 2 дорожной карты).
+   Цвета заданы готовыми значениями: --md-sys-* вычисляются на :root и не
+   следуют за вложенной v-theme-provider, а эти — следуют за классом темы.
+   ========================================================================== */
+
+:root,
+.v-theme--prismLight {
+  --color-bg: #f7f7f9;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f2f3f6;
+  --color-surface-hover: rgba(16, 18, 27, 0.04);
+  --color-surface-selected: #ecebfb;
+  --color-border: #e3e4ea;
+  --color-border-strong: #cdcfd8;
+  --color-text: #14151a;
+  --color-text-secondary: #4b4f5c;
+  --color-text-tertiary: #6b7080;
+  --color-text-disabled: #a3a6b1;
+  --color-primary: #4f46c8;
+  --color-primary-hover: #4038b0;
+  --color-primary-subtle: #eeedfc;
+  --color-focus-ring: #4f46c8;
+
+  --color-success: #1c7c3a;
+  --color-success-subtle: #e7f5ec;
+  --color-warning: #8a5a00;
+  --color-warning-subtle: #fff4db;
+  --color-danger: #c02626;
+  --color-danger-subtle: #fdecec;
+  --color-info: #1f5fa8;
+  --color-info-subtle: #e8f1fc;
+  --color-neutral: #4b4f5c;
+  --color-neutral-subtle: #f0f1f4;
+}
+
+.v-theme--saasDark,
+.v-theme--prismDark {
+  --color-bg: #111216;
+  --color-surface: #17181d;
+  --color-surface-subtle: #1e2026;
+  --color-surface-hover: rgba(255, 255, 255, 0.05);
+  --color-surface-selected: #2a2845;
+  --color-border: #2a2c33;
+  --color-border-strong: #3a3c45;
+  --color-text: #ededf0;
+  --color-text-secondary: #b4b6bf;
+  --color-text-tertiary: #8e919c;
+  --color-text-disabled: #5c5f69;
+  --color-primary: #a5a0ff;
+  --color-primary-hover: #b9b5ff;
+  --color-primary-subtle: #26244a;
+  --color-focus-ring: #a5a0ff;
+
+  --color-success: #7fd39a;
+  --color-success-subtle: #1b2e22;
+  --color-warning: #f0c060;
+  --color-warning-subtle: #33280f;
+  --color-danger: #ff8f8f;
+  --color-danger-subtle: #3a1c1c;
+  --color-info: #8cbcf2;
+  --color-info-subtle: #182a40;
+  --color-neutral: #b4b6bf;
+  --color-neutral-subtle: #24262d;
+}
+
+:root {
+  /* Типографика: 7 ступеней (размер / межстрочный / вес) */
+  --text-display: 650 24px/32px var(--font-sans);
+  --text-title: 600 18px/26px var(--font-sans);
+  --text-subtitle: 600 15px/22px var(--font-sans);
+  --text-body: 400 14px/20px var(--font-sans);
+  --text-body-strong: 600 14px/20px var(--font-sans);
+  --text-small: 400 13px/18px var(--font-sans);
+  --text-caption: 500 12px/16px var(--font-sans);
+  --font-sans: "Manrope Variable", "Manrope", "Segoe UI", system-ui, sans-serif;
+
+  /* Отступы: шкала 4px */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Размеры элементов */
+  --control-height-compact: 32px;
+  --control-height: 36px;
+  --row-height-compact: 36px;
+  --row-height: 44px;
+
+  /* Скругления */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-full: 999px;
+
+  /* Тени: только для всплывающих слоёв */
+  --shadow-0: none;
+  --shadow-overlay: 0 4px 16px rgba(16, 18, 27, 0.08), 0 1px 3px rgba(16, 18, 27, 0.06);
+  --shadow-modal: 0 16px 48px rgba(16, 18, 27, 0.18);
+
+  /* Анимации */
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 240ms;
+  --motion-easing: cubic-bezier(0.2, 0, 0, 1);
 }

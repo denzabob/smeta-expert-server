@@ -217,6 +217,14 @@ const router = createRouter({
           component: () => import('@/views/dev/UiFoundationShowcase.vue'),
           meta: { requiresAdmin: true, title: 'UI Foundation Showcase' }
         },
+        {
+          // Прототип оформления этапа 2 (UI_UX_ROADMAP.md 2.3). В dev-сборке открыт любому
+          // вошедшему пользователю для согласования, в продакшене — только администратору.
+          path: 'dev/ui-prototype',
+          name: 'dev-ui-prototype',
+          component: () => import('@/views/dev/UiPrototypeView.vue'),
+          meta: { requiresAdmin: !import.meta.env.DEV, title: 'Прототип оформления' }
+        },
         // Legacy admin panel (will be deprecated)
         {
           path: 'admin-legacy',

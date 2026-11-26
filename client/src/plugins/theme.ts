@@ -212,13 +212,6 @@ const saasDarkWarmTheme: ThemeDefinition = {
   },
 }
 
-const saasLightTheme: ThemeDefinition = {
-  dark: false,
-  colors: {
-    ...md3LightColors,
-  },
-}
-
 const saasLightWarmTheme: ThemeDefinition = {
   dark: false,
   colors: {
@@ -226,17 +219,78 @@ const saasLightWarmTheme: ThemeDefinition = {
   },
 }
 
+// Палитра приложения (UI_UX_CONCEPT.md §4.1): холодно-серая база и один акцент.
+// Подключена под прежними именами saasLight / saasDark, чтобы сохранённый выбор темы
+// пользователей и legacy-алиасы продолжали работать. Прежняя палитра — md3*Colors выше.
+const prismLightColors = {
+  ...md3LightColors,
+  background: '#f7f7f9',
+  surface: '#ffffff',
+  'surface-bright': '#ffffff',
+  'surface-variant': '#f2f3f6',
+  'surface-container-lowest': '#ffffff',
+  'surface-container-low': '#f7f7f9',
+  'surface-container': '#f2f3f6',
+  'surface-container-high': '#eceef2',
+  'surface-container-highest': '#e6e8ed',
+  'on-background': '#14151a',
+  'on-surface': '#14151a',
+  'on-surface-variant': '#4b4f5c',
+  primary: '#4f46c8',
+  'primary-darken-1': '#4038b0',
+  'primary-container': '#eeedfc',
+  'on-primary-container': '#1d1863',
+  secondary: '#4b4f5c',
+  'secondary-container': '#f0f1f4',
+  'on-secondary-container': '#14151a',
+  error: '#c02626',
+  'error-container': '#fdecec',
+  success: '#1c7c3a',
+  warning: '#8a5a00',
+  info: '#1f5fa8',
+  outline: '#cdcfd8',
+  'outline-variant': '#e3e4ea',
+  'inverse-primary': '#a5a0ff',
+}
+
+const prismDarkColors = {
+  ...md3DarkColors,
+  background: '#111216',
+  surface: '#17181d',
+  primary: '#a5a0ff',
+  'primary-darken-1': '#8f89f5',
+  secondary: '#b4b6bf',
+  error: '#ff8f8f',
+  success: '#7fd39a',
+  warning: '#f0c060',
+  info: '#8cbcf2',
+  outline: '#3a3c45',
+}
+
+const prismLightTheme: ThemeDefinition = {
+  dark: false,
+  colors: prismLightColors,
+}
+
+const prismDarkTheme: ThemeDefinition = {
+  dark: true,
+  colors: prismDarkColors,
+  variables: { ...saasDarkTheme.variables },
+}
+
 export const saasDesignSystem = {
   themes: {
-    saasDark: saasDarkTheme,
-    saasLight: saasLightTheme,
+    prismLight: prismLightTheme,
+    prismDark: prismDarkTheme,
+    saasDark: prismDarkTheme,
+    saasLight: prismLightTheme,
     saasDarkWarm: saasDarkWarmTheme,
     saasLightWarm: saasLightWarmTheme,
     // Aliases for legacy toggles used in older layouts.
-    myTheme: saasLightTheme,
-    myThemeDark: saasDarkTheme,
-    expertLight: saasLightTheme,
-    expertDark: saasDarkTheme,
+    myTheme: prismLightTheme,
+    myThemeDark: prismDarkTheme,
+    expertLight: prismLightTheme,
+    expertDark: prismDarkTheme,
   },
   defaults: {
     global: {
