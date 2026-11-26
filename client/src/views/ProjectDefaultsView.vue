@@ -89,9 +89,10 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '@/composables/useConfirm'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { notifyByColor } from '@/composables/useNotify'
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { onBeforeRouteLeave } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
 import api from '@/api/axios'
 import ProjectDefaultsForm from '@/components/settings/ProjectDefaultsForm.vue'
 import type { ProjectDefaultsData, Material, Region, CoefficientDescription } from '@/components/settings/ProjectDefaultsForm.vue'
@@ -249,15 +250,18 @@ const onSave = async () => {
 
 const onCancel = async () => {
   if (!isDirty.value) return
-  const ok = window.confirm('Отменить несохранённые изменения?')
-  if (!ok) return
+  if (!(await confirmDiscard())) return
   await loadAll()
   showNotification('Изменения отменены', 'info')
 }
 
-const resetCurrentSection = () => {
+const resetCurrentSection = async () => {
   if (!isDirty.value || original.value === '') return
-  const ok = window.confirm('Сбросить изменения только в текущем разделе?')
+  const ok = await confirmAction({
+    title: 'Сбросить изменения в этом разделе?',
+    text: 'Поля текущего раздела вернутся к последнему сохранённому состоянию. Другие разделы не изменятся.',
+    confirmText: 'Сбросить раздел',
+  })
   if (!ok) return
 
   const baseline = JSON.parse(original.value) as ProjectDefaultsData
@@ -283,26 +287,11 @@ watch(searchQuery, (value) => {
   }
 })
 
-// Confirm on leave
-onBeforeRouteLeave((_to, _from, next) => {
-  if (!isDirty.value) return next()
-  const ok = window.confirm('Есть несохранённые изменения. Уйти со страницы?')
-  return ok ? next() : next(false)
-})
-
-const beforeUnloadHandler = (event: BeforeUnloadEvent) => {
-  if (!isDirty.value) return
-  event.preventDefault()
-  event.returnValue = ''
-}
+// Предупреждение при уходе со страницы с несохранёнными изменениями
+const { confirmDiscard } = useUnsavedGuard(isDirty)
 
 onMounted(async () => {
-  window.addEventListener('beforeunload', beforeUnloadHandler)
   await loadAll()
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('beforeunload', beforeUnloadHandler)
 })
 </script>
 

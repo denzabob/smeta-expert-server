@@ -135,6 +135,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '@/composables/useConfirm'
 import { notifyByColor } from '@/composables/useNotify'
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
@@ -283,7 +284,12 @@ async function handleLinkProvider(provider: string) {
 }
 
 async function handleUnlinkProvider(provider: string) {
-  const confirmed = window.confirm(`Отвязать аккаунт ${oauthProviderLabel(provider)} от входа?`)
+  const confirmed = await confirmAction({
+    title: `Отвязать ${oauthProviderLabel(provider)} от входа?`,
+    text: 'Войти через этот сервис будет нельзя, пока вы не привяжете его снова.',
+    confirmText: 'Отвязать',
+    tone: 'danger',
+  })
   if (!confirmed) return
 
   try {

@@ -540,6 +540,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '@/composables/useConfirm'
 import { notifyByColor } from '@/composables/useNotify'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
@@ -778,7 +779,12 @@ async function linkProvider(provider: string) {
 }
 
 async function unlinkProvider(provider: string) {
-  const confirmed = window.confirm('Отвязать этот аккаунт для входа?')
+  const confirmed = await confirmAction({
+    title: 'Отвязать этот аккаунт от входа?',
+    text: 'Войти через этот сервис будет нельзя, пока вы не привяжете его снова.',
+    confirmText: 'Отвязать',
+    tone: 'danger',
+  })
   if (!confirmed) return
 
   providerBusy.value = provider

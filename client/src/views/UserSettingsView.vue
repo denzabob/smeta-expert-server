@@ -757,9 +757,11 @@
 </template>
 
 <script setup lang="ts">
+import { confirmAction } from '@/composables/useConfirm'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { notifyByColor } from '@/composables/useNotify'
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import api from '@/api/axios'
 import PageContainer from '@/components/layout/PageContainer.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
@@ -1335,14 +1337,17 @@ const onSave = async () => {
 
 const onCancel = async () => {
   if (!isDirty.value) return
-  const ok = window.confirm('Отменить несохранённые изменения?')
-  if (!ok) return
+  if (!(await confirmDiscard())) return
   await loadAll()
   showNotification('Изменения отменены', 'info')
 }
 
-const resetReportSettings = () => {
-  const ok = window.confirm('Сбросить только настройки отчетов к значениям по умолчанию?')
+const resetReportSettings = async () => {
+  const ok = await confirmAction({
+    title: 'Сбросить настройки отчётов?',
+    text: 'Будут восстановлены значения по умолчанию только для отчётов. Изменения применятся после сохранения.',
+    confirmText: 'Сбросить',
+  })
   if (!ok) return
 
   form.value.report_settings = cloneReportSettings()
@@ -1387,18 +1392,8 @@ const moveTextBlockDown = (index: number) => {
   blocks.splice(index + 1, 0, item)
 }
 
-// Confirm on leave (dirty detection)
-onBeforeRouteLeave((_to, _from, next) => {
-  if (!isDirty.value) return next()
-  const ok = window.confirm('Есть несохранённые изменения. Уйти со страницы?')
-  return ok ? next() : next(false)
-})
-
-const beforeUnloadHandler = (event: BeforeUnloadEvent) => {
-  if (!isDirty.value) return
-  event.preventDefault()
-  event.returnValue = ''
-}
+// Предупреждение при уходе со страницы с несохранёнными изменениями
+const { confirmDiscard } = useUnsavedGuard(isDirty)
 
 // ── Email verification redirect handling ──────────────────────────────────
 
@@ -1420,13 +1415,8 @@ function handleEmailVerifiedRedirect() {
 }
 
 onMounted(async () => {
-  window.addEventListener('beforeunload', beforeUnloadHandler)
   await loadAll()
   handleEmailVerifiedRedirect()
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('beforeunload', beforeUnloadHandler)
 })
 </script>
 
