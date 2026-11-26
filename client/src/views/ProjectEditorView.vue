@@ -3530,6 +3530,16 @@
 
 <script setup lang="ts">
 import { useDialogGuard } from '@/composables/useUnsavedGuard'
+import {
+  buildPositionPayload,
+  detailExceedsSheet,
+  evaluateExpression,
+  getEdgeSchemeSummary,
+  getPositionAreaTotal,
+  getPositionPricePerM2Display,
+  getPositionTotalPrice,
+  isEdgeSideActive,
+} from './projectEditor/positionMath'
 import { ref, onMounted, onBeforeUnmount, computed, watch, reactive, nextTick } from 'vue'
 import { useDisplay } from 'vuetify'
 import { useRoute, useRouter } from 'vue-router'
@@ -4339,37 +4349,6 @@ const formatNumberRu = (value: number | string | null | undefined, decimals = 0)
   }).format(num)
 }
 
-const evaluateExpression = (expr: string): number | null => {
-  if (!expr || typeof expr !== 'string') return null
-  
-  const trimmed = expr.trim()
-  if (!trimmed) return null
-  if (/^0/.test(trimmed)) return null
-  
-  // Если это просто число, возвращаем его
-  const numValue = parseFloat(trimmed)
-  if (!isNaN(numValue) && trimmed === numValue.toString()) {
-    return numValue
-  }
-  
-  // Проверяем, что выражение содержит только допустимые символы и операции
-  if (!/^[\d+\-*/.().\s]+$/.test(trimmed)) {
-    return null
-  }
-  
-  try {
-    // Используем Function вместо eval для безопасности (всё равно ограничено символами выше)
-    const result = Function('"use strict"; return (' + trimmed + ')')()
-    
-    // Проверяем, что результат - число
-    if (typeof result === 'number' && !isNaN(result) && isFinite(result)) {
-      return result
-    }
-    return null
-  } catch (e) {
-    return null
-  }
-}
 
 const sanitizeDimensionExpressionInput = (event: Event) => {
   const input = event.target as HTMLInputElement | null
@@ -6265,13 +6244,8 @@ const savePosition = async () => {
         
         // Проверка: любой размер детали не должен превышать размер листа
         // Позволяем развороты детали (width может быть <= length листа и наоборот)
-        const maxMaterialDim = Math.max(materialWidth, materialLength)
-        const minMaterialDim = Math.min(materialWidth, materialLength)
-        
-        const detailExceedsBounds = 
-          (detailWidth > maxMaterialDim || detailLength > maxMaterialDim) ||
-          (Math.min(detailWidth, detailLength) > minMaterialDim && Math.max(detailWidth, detailLength) > maxMaterialDim)
-        
+        const detailExceedsBounds = detailExceedsSheet(detailWidth, detailLength, materialWidth, materialLength)
+
         if (detailExceedsBounds && material.width_mm && material.length_mm) {
           const confirmed = confirm(
             `⚠️ ВНИМАНИЕ!\n\nРазмер детали (${detailWidth}×${detailLength} мм) превышает размер листа материала (${materialWidth}×${materialLength} мм).\n\nПроверьте корректность введённых данных.\n\nПродолжить сохранение?`
@@ -6284,42 +6258,8 @@ const savePosition = async () => {
       }
     }
 
-    // Sanitize payload — extract IDs from possible return-object values
-    const payload = { ...positionFormModel.value }
-    if (payload.material_id && typeof payload.material_id === 'object') {
-      payload.material_id = (payload.material_id as any).id
-    }
-    if (payload.edge_material_id && typeof payload.edge_material_id === 'object') {
-      payload.edge_material_id = (payload.edge_material_id as any).id
-    }
-    if (payload.kind === 'panel' && (!payload.edge_scheme || payload.edge_scheme === 'none')) {
-      payload.edge_scheme = 'none'
-      payload.edge_material_id = null
-    }
-    // Ensure numeric types for dimensions
-    if (payload.thickness_mm != null) payload.thickness_mm = Number(payload.thickness_mm) || null
-
-    // Sanitize finish_type — must be one of backend enum values or null
-    const ALLOWED_FINISH_TYPES = ['pvc_film', 'plastic', 'enamel', 'veneer', 'solid_wood', 'aluminum_frame', 'other']
-    if (payload.finish_type && !ALLOWED_FINISH_TYPES.includes(payload.finish_type)) {
-      // Free-text value (e.g. Russian "Эмаль") — move to finish_name, clear finish_type
-      if (!payload.finish_name) {
-        payload.finish_name = payload.finish_type
-      }
-      payload.finish_type = null
-    }
-
-    const payloadAny = payload as any
-    if (payload.kind === 'facade') {
-      payloadAny.facade_material_id = null
-      payloadAny.material_price_id = null
-    }
-    // Strip relation data if it came from editing
-    delete payloadAny.price_quotes
-    delete payloadAny.facade_material
-    delete payloadAny.finished_product_specification
-    delete payloadAny.material_price
-    delete payloadAny.material
+    // Очистка данных перед отправкой — см. buildPositionPayload (positionMath.ts, покрыто тестами)
+    const payload = buildPositionPayload(positionFormModel.value)
 
     if (editingPosition.value) {
       await api.put(`/api/project-positions/${payload.id}`, payload)
@@ -6560,31 +6500,8 @@ const formatPositionSize = (item: Position) => {
   return `${w}×${l}`
 }
 
-const getPositionAreaTotal = (item: Position): number => {
-  return ((item.width || 0) / 1000) * ((item.length || 0) / 1000) * (item.quantity || 0)
-}
 
-const getPositionTotalPrice = (item: Position): number => {
-  const areaTotal = getPositionAreaTotal(item)
-  if (item.kind === 'facade' && (item.price_per_m2 || 0) > 0) {
-    return areaTotal * (item.price_per_m2 || 0)
-  }
-  return (item.unit_price || 0) * (item.quantity || 0)
-}
 
-const getPositionPricePerM2Display = (item: Position): { value: number; kind: 'direct' | 'derived' } | null => {
-  if ((item.price_per_m2 || 0) > 0) {
-    return { value: item.price_per_m2 || 0, kind: 'direct' }
-  }
-
-  const areaTotal = getPositionAreaTotal(item)
-  const totalPrice = getPositionTotalPrice(item)
-  if (areaTotal > 0 && totalPrice > 0) {
-    return { value: totalPrice / areaTotal, kind: 'derived' }
-  }
-
-  return null
-}
 
 const getEdgeSchemeHintClass = (dimension: 'width' | 'length') => {
   if (positionFormModel.value.kind !== 'panel') return ''
@@ -6623,31 +6540,7 @@ const getEdgeSchemeHintClass = (dimension: 'width' | 'length') => {
   return ''
 }
 
-const isEdgeSideActive = (scheme?: string | null, side?: 'top' | 'right' | 'bottom' | 'left') => {
-  if (!scheme || scheme === 'none' || !side) return false
 
-  if (scheme === 'O') return true
-  if (scheme === '=') return side === 'top' || side === 'bottom'
-  if (scheme === '||') return side === 'left' || side === 'right'
-  if (scheme === 'long_one') return side === 'bottom'
-  if (scheme === 'short_one') return side === 'right'
-  if (scheme === 'L') return side === 'top' || side === 'left'
-  if (scheme === 'П') return side === 'top' || side === 'left' || side === 'right'
-
-  return false
-}
-
-const getEdgeSchemeSummary = (scheme?: string | null) => {
-  if (!scheme || scheme === 'none') return 'Кромка не применяется'
-  if (scheme === 'O') return 'Кромка по периметру: верх, низ, левая и правая стороны'
-  if (scheme === '=') return 'Кромка по двум длинным сторонам детали'
-  if (scheme === '||') return 'Кромка по двум коротким сторонам детали'
-  if (scheme === 'long_one') return 'Кромка по одной длинной стороне детали'
-  if (scheme === 'short_one') return 'Кромка по одной короткой стороне детали'
-  if (scheme === 'L') return 'Кромка по схеме L: верх и левая сторона'
-  if (scheme === 'П') return 'Кромка по схеме П: верх, левая и правая стороны'
-  return 'Схема не распознана'
-}
 
 const formatEdgeDimension = (value: unknown, fallback: string) => {
   const numeric = Number(value)
