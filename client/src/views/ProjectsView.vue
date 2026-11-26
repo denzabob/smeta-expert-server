@@ -42,7 +42,7 @@
           <v-text-field
             v-model="searchQuery"
             prepend-inner-icon="mdi-magnify"
-            placeholder="Поиск по номеру дела или адресу…"
+            label="Поиск по номеру дела или адресу"
             variant="outlined"
             density="compact"
             clearable
@@ -59,7 +59,9 @@
             density="compact"
             hide-details
             clearable
+            label="Статус"
             placeholder="Все статусы"
+            persistent-placeholder
             class="projects-status-filter"
           />
         </template>
@@ -947,6 +949,7 @@ onMounted(async () => {
 
 .projects-status-filter {
   flex: 0 1 200px;
+  min-width: 180px;
   max-width: 200px;
 }
 

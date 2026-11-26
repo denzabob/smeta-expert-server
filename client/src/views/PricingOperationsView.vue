@@ -48,7 +48,9 @@
         :items="previewProjects"
         item-title="name"
         item-value="id"
+        label="Проект"
         placeholder="Выберите проект"
+        persistent-placeholder
         variant="outlined"
         density="compact"
         hide-details
