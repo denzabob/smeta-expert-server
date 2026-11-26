@@ -56,6 +56,56 @@ class ExpertCorePersistenceTest extends TestCase
         $this->getJson("/api/expert/projects/{$projectId}")->assertOk()->assertJsonCount(2,'research_objects');
     }
 
+    public function test_contract_details_survive_reload_and_partial_updates(): void
+    {
+        $this->actingAs(User::factory()->create(), 'sanctum');
+        $data = ['name' => 'Дело', 'domain' => 'other', 'work_type' => 'pretrial_research',
+            'contract_number' => '007/А', 'contract_date' => '2026-11-26', 'contract_subject' => 'Осмотр изделия'];
+        $id = $this->postJson('/api/expert/projects', $data)->assertCreated()->json('public_id');
+        $url = "/api/expert/projects/{$id}";
+        $this->patchJson($url, ['contract_date' => '2026-02-30'])->assertUnprocessable()->assertJsonValidationErrors('contract_date');
+        $this->patchJson($url, ['customer' => 'Заказчик'])->assertOk();
+        $this->getJson($url)->assertOk()->assertJsonFragment($data);
+        $this->patchJson($url, ['contract_subject' => null])->assertOk()->assertJsonPath('contract_subject', null);
+    }
+
+    public function test_judicial_card_validates_and_scopes_the_ruling_file(): void
+    {
+        [$other, $foreign] = $this->project();
+        $owner = User::factory()->create();
+        $this->actingAs($owner, 'sanctum');
+        $details = [
+            'procedure_basis' => 'ГПК РФ', 'case_number' => '002/А', 'court_name' => 'Суд',
+            'judge' => 'Иванов И. И.', 'ruling_date' => '2026-11-26', 'expertise_kind' => 'repeat',
+            'expertise_composition' => 'commission', 'expert_organization' => 'Бюро',
+            'appointed_experts' => ['Петров П. П.', 'Сидорова А. А.'],
+        ];
+        $projectInput = ['name' => 'Дело', 'domain' => 'construction', 'work_type' => 'court_expertise'];
+        $id = $this->postJson('/api/expert/projects', $projectInput + $details)->assertCreated()->json('public_id');
+        $url = "/api/expert/projects/{$id}";
+        $project = ExpertProject::where('public_id', $id)->firstOrFail();
+        $file = ['original_name' => 'Определение.pdf', 'storage_path' => 'expert/ruling.pdf',
+            'mime_type' => 'application/pdf', 'extension' => 'pdf', 'size' => 100, 'category' => 'document', 'status' => 'uploaded'];
+        $material = $project->materials()->create(['uploaded_by' => $owner->id] + $file);
+        $foreignFile = $foreign->materials()->create(['uploaded_by' => $other->id] + $file);
+        $this->patchJson($url, ['ruling_material_public_id' => $material->public_id])->assertOk();
+        $this->patchJson($url, ['ruling_material_public_id' => $foreignFile->public_id])
+            ->assertUnprocessable()->assertJsonValidationErrors('ruling_material_public_id');
+        $this->patchJson($url, ['ruling_date' => '2026-02-30', 'expertise_kind' => 'invalid'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['ruling_date', 'expertise_kind']);
+        $response = $this->getJson($url)->assertOk()->assertJsonPath('ruling_material_public_id', $material->public_id);
+        foreach ($details as $key => $value) {
+            $response->assertJsonPath($key, $value);
+        }
+        $this->actingAs($other, 'sanctum')->patchJson($url, ['judge' => 'Изменение'])->assertForbidden();
+        $this->actingAs($owner, 'sanctum');
+        $material->delete();
+        $this->getJson($url)->assertOk()->assertJsonPath('ruling_material_public_id', null);
+        $this->patchJson($url, ['judge' => null])->assertOk()->assertJsonPath('judge', null);
+        $this->postJson('/api/expert/projects', ['work_type' => 'pretrial_research'] + $projectInput + $details)
+            ->assertUnprocessable()->assertJsonValidationErrors('case_number');
+    }
+
     public function test_expert_route_names_do_not_replace_existing_project_routes(): void
     {
         $this->assertSame('/api/projects', route('projects.index', [], false));

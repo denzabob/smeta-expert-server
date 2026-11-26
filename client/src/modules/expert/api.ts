@@ -4,7 +4,17 @@ import type {
   ExpertFinding,
   ExpertFindingStatus,
   ExpertFindingType,
+  ExpertParty,
+  ExpertPartyContacts,
+  ExpertPartyRole,
+  ExpertQuestion,
+  ExpertQuestionOrigin,
+  ExpertQuestionStatus,
+  ExpertPaymentDetails,
+  ExpertPaymentStatus,
   ExpertMaterialKind,
+  ExpertMaterialReceivedVia,
+  ExpertMaterialSource,
   ExpertMessage,
   ExpertMessageFeedback,
   ExpertMessageAttachment,
@@ -12,12 +22,15 @@ import type {
   ExpertProjectDraft,
   ExpertProjectMaterial,
   ExpertProjectStatus,
+  ExpertVolume,
   ExpertResearchObject,
+  ExpertResearchObjectInput,
   ExpertChatMode,
 } from './types'
 import {
   expertDirectionValues,
   expertWorkTypeLabels,
+  supportsExpertContract,
   expertWorkTypeValues,
 } from './options'
 import { describeProjectMaterial, formatMaterialSize, safeMaterialDisplayName } from './materialPresentation'
@@ -33,12 +46,44 @@ export type ExpertCountsDto = {
   findings: number
 }
 export type ExpertQuestionDto = { id: string; order: number; text: string }
+export type ExpertQuestionRecordDto = {
+  public_id: string
+  number: number
+  text_verbatim: string
+  text_working?: string | null
+  source_material_public_id?: string | null
+  source_page_number?: number | null
+  origin?: ExpertQuestionOrigin | null
+  status: ExpertQuestionStatus
+  impossible_reason?: string | null
+  research_object_public_ids?: string[]
+  finding_public_ids?: string[]
+}
 export type ExpertResearchObjectDto = {
   public_id: string
   name: string
   type?: string | null
   description?: string | null
   sort_order: number
+  address?: string | null
+  cadastral_numbers?: string[] | null
+  characteristics?: string | null
+  plan_material_public_id?: string | null
+  plan_reference?: string | null
+}
+export type ExpertPartyDto = {
+  public_id: string
+  role: ExpertPartyRole
+  name: string
+  inn_ogrn?: string | null
+  contacts?: ExpertPartyContacts | null
+}
+export type ExpertDeadlineHistoryDto = {
+  public_id: string
+  old_deadline?: string | null
+  new_deadline: string
+  basis_material_public_id?: string | null
+  created_at?: string
 }
 export type ExpertConversationDto = {
   public_id: string
@@ -76,6 +121,13 @@ export class ExpertStreamApiError extends Error {
   public readonly mapped: ExpertApiError
   public constructor(mapped: ExpertApiError) { super(mapped.message); this.mapped = mapped }
 }
+export type ExpertMaterialDuplicate = { id: string; name: string }
+export class ExpertMaterialDuplicateError extends Error {
+  public constructor(public readonly duplicates: ExpertMaterialDuplicate[]) {
+    super('Файл с таким содержимым уже есть в этом деле.')
+    this.name = 'ExpertMaterialDuplicateError'
+  }
+}
 export type ExpertMaterialDto = {
   public_id: string
   original_name: string
@@ -85,8 +137,21 @@ export type ExpertMaterialDto = {
   category: string
   status: string
   metadata?: Record<string, unknown> | null
+  source?: ExpertMaterialSource | null
+  received_at?: string | null
+  received_via?: ExpertMaterialReceivedVia | null
+  cover_material_public_id?: string | null
+  volume_public_id?: string | null
   created_at: string
   updated_at?: string
+}
+export type ExpertVolumeDto = {
+  public_id: string
+  number: number
+  title: string
+  sheet_from?: number | null
+  sheet_to?: number | null
+  materials_count?: number | null
 }
 export type ExpertMaterialSelectionLimitsDto = {
   max_materials_per_message: number
@@ -105,22 +170,37 @@ export type ExpertFindingDto = {
   created_at: string
   updated_at?: string
 }
-export type ExpertProjectDto = {
+import { caseDetailsPayload, type ExpertCaseDetails } from './caseDetails'
+
+export type ExpertProjectDto = ExpertCaseDetails & {
   public_id: string
   name: string
   domain: 'commodity' | 'construction' | 'other'
   work_type: string
   customer?: string | null
+  contract_number?: string | null
+  contract_date?: string | null
+  contract_subject?: string | null
+  cost?: string | number | null
+  deposit_amount?: string | number | null
+  payment_status?: ExpertPaymentStatus | null
+  invoice_material_public_id?: string | null
   object_summary?: string | null
   address?: string | null
   research_date?: string | null
   research_questions?: ExpertQuestionDto[] | null
+  questions?: ExpertQuestionRecordDto[]
   status: string
+  received_at?: string | null
+  deadline_at?: string | null
+  issued_at?: string | null
+  deadline_history?: ExpertDeadlineHistoryDto[]
   counts?: ExpertCountsDto
   research_objects?: ExpertResearchObjectDto[]
   conversations?: ExpertConversationDto[]
   materials?: ExpertMaterialDto[]
   findings?: ExpertFindingDto[]
+  parties?: ExpertPartyDto[]
   created_at: string
   updated_at: string
 }
@@ -152,7 +232,7 @@ const streamErrorMessages: Record<string, string> = {
   material_not_supported: 'Не удалось обработать приложенный материал.',
   expert_capability_unavailable: 'Для выбранного режима AI нет модели, способной обработать эти материалы.',
 }
-export type ExpertUploadOptions = { onProgress?: (progress: number) => void }
+export type ExpertUploadOptions = { onProgress?: (progress: number) => void; allowDuplicate?: boolean }
 export type ExpertDownloadOptions = { onProgress?: (progress: number | null) => void }
 export type ExpertFindingInput = {
   type: ExpertFindingType
@@ -210,6 +290,105 @@ export function mapResearchObject(dto: ExpertResearchObjectDto): ExpertResearchO
     type: dto.type ?? undefined,
     description: dto.description ?? undefined,
     sortOrder: dto.sort_order,
+    address: dto.address ?? undefined,
+    cadastralNumbers: dto.cadastral_numbers ?? [],
+    characteristics: dto.characteristics ?? undefined,
+    planMaterialId: dto.plan_material_public_id ?? undefined,
+    planReference: dto.plan_reference ?? undefined,
+  }
+}
+
+function researchObjectPayload(input: Partial<ExpertResearchObjectInput>) {
+  return {
+    ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+    ...(input.type !== undefined ? { type: input.type?.trim() || null } : {}),
+    ...(input.description !== undefined ? { description: input.description?.trim() || null } : {}),
+    ...(input.address !== undefined ? { address: input.address?.trim() || null } : {}),
+    ...(input.cadastralNumbers !== undefined
+      ? { cadastral_numbers: input.cadastralNumbers?.map((value) => value.trim()).filter(Boolean) ?? null }
+      : {}),
+    ...(input.characteristics !== undefined ? { characteristics: input.characteristics?.trim() || null } : {}),
+    ...(input.planMaterialId !== undefined ? { plan_material_public_id: input.planMaterialId || null } : {}),
+    ...(input.planReference !== undefined ? { plan_reference: input.planReference?.trim() || null } : {}),
+  }
+}
+
+export function mapParty(dto: ExpertPartyDto): ExpertParty {
+  return {
+    id: dto.public_id,
+    role: dto.role,
+    name: dto.name,
+    innOgrn: dto.inn_ogrn ?? undefined,
+    contacts: dto.contacts ?? {},
+  }
+}
+
+function partyPayload(input: Partial<Omit<ExpertParty, 'id'>>) {
+  const contacts = input.contacts
+    ? Object.fromEntries(Object.entries(input.contacts)
+      .map(([key, value]) => [key, value?.trim()])
+      .filter((entry): entry is [string, string] => Boolean(entry[1])))
+    : undefined
+
+  return {
+    ...(input.role !== undefined ? { role: input.role } : {}),
+    ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+    ...(input.innOgrn !== undefined ? { inn_ogrn: input.innOgrn.trim() || null } : {}),
+    ...(contacts !== undefined ? { contacts } : {}),
+  }
+}
+
+export function mapDeadlineHistory(dto: ExpertDeadlineHistoryDto) {
+  return {
+    id: dto.public_id,
+    oldDeadline: dto.old_deadline ?? undefined,
+    newDeadline: dto.new_deadline,
+    basisMaterialId: dto.basis_material_public_id ?? undefined,
+    createdAt: dto.created_at,
+  }
+}
+
+export function mapExpertQuestion(dto: ExpertQuestionRecordDto): ExpertQuestion {
+  return {
+    id: dto.public_id,
+    number: dto.number,
+    textVerbatim: dto.text_verbatim,
+    textWorking: dto.text_working ?? undefined,
+    sourceMaterialId: dto.source_material_public_id ?? undefined,
+    sourcePageNumber: dto.source_page_number ?? undefined,
+    origin: dto.origin ?? undefined,
+    status: dto.status,
+    impossibleReason: dto.impossible_reason ?? undefined,
+    researchObjectIds: dto.research_object_public_ids ?? [],
+    findingIds: dto.finding_public_ids ?? [],
+  }
+}
+
+export type ExpertQuestionInput = {
+  number?: number
+  textVerbatim?: string
+  textWorking?: string | null
+  sourceMaterialId?: string | null
+  sourcePageNumber?: number | null
+  origin?: ExpertQuestionOrigin | null
+  status?: ExpertQuestionStatus
+  impossibleReason?: string | null
+  researchObjectIds?: string[]
+  findingIds?: string[]
+}
+
+function questionPayload(input: ExpertQuestionInput) {
+  return {
+    ...(input.number !== undefined ? { number: input.number } : {}),
+    ...(input.textVerbatim !== undefined ? { text_verbatim: input.textVerbatim.trim() } : {}),
+    ...(input.textWorking !== undefined ? { text_working: input.textWorking?.trim() || null } : {}),
+    ...(input.sourceMaterialId !== undefined ? { source_material_public_id: input.sourceMaterialId || null } : {}),
+    ...(input.sourcePageNumber !== undefined ? { source_page_number: input.sourcePageNumber ?? null } : {}),
+    ...(input.origin !== undefined ? { origin: input.origin } : {}),
+    ...(input.status !== undefined ? { status: input.status } : {}),
+    ...(input.impossibleReason !== undefined ? { impossible_reason: input.impossibleReason?.trim() || null } : {}),
+    ...(input.researchObjectIds !== undefined ? { research_object_public_ids: input.researchObjectIds } : {}),
+    ...(input.findingIds !== undefined ? { finding_public_ids: input.findingIds } : {}),
   }
 }
 
@@ -278,7 +457,37 @@ export function mapMaterial(dto: ExpertMaterialDto): ExpertProjectMaterial {
     sizeBytes: dto.size,
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,
+    source: dto.source ?? undefined,
+    receivedAt: dto.received_at ?? undefined,
+    receivedVia: dto.received_via ?? undefined,
+    coverMaterialId: dto.cover_material_public_id ?? undefined,
+    volumeId: dto.volume_public_id ?? undefined,
   }
+}
+
+export function mapVolume(dto: ExpertVolumeDto): ExpertVolume {
+  return {
+    id: dto.public_id,
+    number: dto.number,
+    title: dto.title,
+    sheetFrom: dto.sheet_from ?? undefined,
+    sheetTo: dto.sheet_to ?? undefined,
+    materialsCount: dto.materials_count ?? undefined,
+  }
+}
+
+export type ExpertMaterialReceiptInput = {
+  source: ExpertMaterialSource | null
+  receivedAt: string | null
+  receivedVia: ExpertMaterialReceivedVia | null
+  coverMaterialId: string | null
+}
+
+export type ExpertVolumeInput = {
+  number: number
+  title: string
+  sheetFrom?: number | null
+  sheetTo?: number | null
 }
 
 export function mapFinding(dto: ExpertFindingDto, index = 0): ExpertFinding {
@@ -303,6 +512,7 @@ export function mapFinding(dto: ExpertFindingDto, index = 0): ExpertFinding {
 }
 
 export function mapExpertProject(dto: ExpertProjectDto): ExpertProject {
+  const questionRecords = (dto.questions ?? []).map(mapExpertQuestion)
   return {
     id: dto.public_id,
     title: dto.name,
@@ -310,17 +520,28 @@ export function mapExpertProject(dto: ExpertProjectDto): ExpertProject {
     direction: domainLabels[dto.domain],
     workType: expertWorkTypeLabels[dto.work_type] ?? dto.work_type,
     customer: dto.customer ?? '—',
+    caseDetails: caseDetailsPayload(dto, dto.work_type === 'court_expertise'),
+    receivedAt: dto.received_at ?? undefined,
+    deadlineAt: dto.deadline_at ?? undefined,
+    issuedAt: dto.issued_at ?? undefined,
+    deadlineHistory: (dto.deadline_history ?? []).map(mapDeadlineHistory),
+    ...mapExpertPaymentDetails(dto),
+    contractNumber: dto.contract_number ?? undefined,
+    contractDate: dto.contract_date ?? undefined,
+    contractSubject: dto.contract_subject ?? undefined,
     object: dto.object_summary ?? '—',
     address: dto.address ?? '—',
     researchDate: dto.research_date ?? '—',
     updatedAt: dto.updated_at,
     status: statusLabels[dto.status] ?? 'В работе',
-    questions: [...(dto.research_questions ?? [])]
-      .sort((a, b) => a.order - b.order)
-      .map((item) => item.text),
+    questions: questionRecords.length
+      ? questionRecords.map((question) => question.textVerbatim)
+      : [...(dto.research_questions ?? [])].sort((a, b) => a.order - b.order).map((item) => item.text),
+    questionRecords,
     conversations: (dto.conversations ?? []).map(mapConversation),
     materials: (dto.materials ?? []).map(mapMaterial),
     researchObjects: (dto.research_objects ?? []).map(mapResearchObject),
+    parties: (dto.parties ?? []).map(mapParty),
     findings: (dto.findings ?? []).map(mapFinding),
     normatives: [],
     reportSections: [],
@@ -342,12 +563,30 @@ export function mapExpertProject(dto: ExpertProjectDto): ExpertProject {
   }
 }
 
+function mapExpertPaymentDetails(dto: ExpertProjectDto): ExpertPaymentDetails {
+  const cost = dto.cost == null ? undefined : Number(dto.cost)
+  const depositAmount = dto.deposit_amount == null ? undefined : Number(dto.deposit_amount)
+
+  return {
+    cost: cost !== undefined && Number.isFinite(cost) ? cost : undefined,
+    depositAmount: depositAmount !== undefined && Number.isFinite(depositAmount) ? depositAmount : undefined,
+    paymentStatus: dto.payment_status ?? undefined,
+    invoiceMaterialId: dto.invoice_material_public_id ?? undefined,
+  }
+}
+
 export function toProjectPayload(draft: ExpertProjectDraft) {
   return {
     name: draft.title.trim(),
     domain: expertDirectionValues[draft.direction as keyof typeof expertDirectionValues] ?? 'other',
     work_type: expertWorkTypeValues[draft.workType] ?? 'other',
+    ...(draft.caseDetails ? caseDetailsPayload(draft.caseDetails, expertWorkTypeValues[draft.workType] === 'court_expertise') : {}),
     customer: draft.customer.trim() || null,
+    ...(supportsExpertContract(draft.workType) ? {
+      contract_number: draft.contractNumber?.trim() || null,
+      contract_date: draft.contractDate || null,
+      contract_subject: draft.contractSubject?.trim() || null,
+    } : {}),
     object_summary: draft.object.trim() || null,
     address: draft.address.trim() || null,
     research_date: draft.researchDate || null,
@@ -363,6 +602,9 @@ export function toProjectPayload(draft: ExpertProjectDraft) {
 
 export function mapExpertApiError(error: unknown): ExpertApiError {
   if (error instanceof ExpertStreamApiError) return error.mapped
+  if (error instanceof ExpertMaterialDuplicateError) {
+    return { status: 409, code: 'EXPERT_MATERIAL_DUPLICATE', message: error.message, validationErrors: {} }
+  }
   if (!axios.isAxiosError(error))
     return { message: 'Не удалось выполнить запрос.', validationErrors: {} }
   const data = error.response?.data as
@@ -509,6 +751,73 @@ export function createExpertApi(http?: AxiosInstance) {
       )
       return mapExpertProject(data)
     },
+    async updateCaseDetails(id: string, input: ExpertCaseDetails) {
+      const { data } = await (await resolveHttp()).patch<ExpertProjectDto>(
+        `/api/expert/projects/${encodeURIComponent(id)}`, input,
+      )
+      return caseDetailsPayload(data, data.work_type === 'court_expertise')
+    },
+    async updateProjectDates(id: string, input: { receivedAt: string | null; issuedAt: string | null }) {
+      const { data } = await (await resolveHttp()).patch<ExpertProjectDto>(
+        `/api/expert/projects/${encodeURIComponent(id)}`,
+        { received_at: input.receivedAt, issued_at: input.issuedAt },
+      )
+      return { receivedAt: data.received_at ?? undefined, issuedAt: data.issued_at ?? undefined }
+    },
+    async updateProjectPayments(id: string, input: {
+      cost: number | null
+      depositAmount: number | null
+      paymentStatus: ExpertPaymentStatus | null
+      invoiceMaterialId: string | null
+    }) {
+      const { data } = await (await resolveHttp()).patch<ExpertProjectDto>(
+        `/api/expert/projects/${encodeURIComponent(id)}`,
+        {
+          cost: input.cost,
+          deposit_amount: input.depositAmount,
+          payment_status: input.paymentStatus,
+          invoice_material_public_id: input.invoiceMaterialId,
+        },
+      )
+      return mapExpertPaymentDetails(data)
+    },
+    async listQuestions(projectId: string) {
+      const { data } = await (await resolveHttp()).get<ExpertCollection<ExpertQuestionRecordDto>>(
+        `/api/expert/projects/${encodeURIComponent(projectId)}/questions`,
+      )
+      return data.data.map(mapExpertQuestion)
+    },
+    async createQuestion(projectId: string, input: ExpertQuestionInput) {
+      const { data } = await (await resolveHttp()).post<ExpertQuestionRecordDto>(
+        `/api/expert/projects/${encodeURIComponent(projectId)}/questions`, questionPayload(input),
+      )
+      return mapExpertQuestion(data)
+    },
+    async updateQuestion(projectId: string, questionId: string, input: ExpertQuestionInput) {
+      const { data } = await (await resolveHttp()).patch<ExpertQuestionRecordDto>(
+        `/api/expert/projects/${encodeURIComponent(projectId)}/questions/${encodeURIComponent(questionId)}`,
+        questionPayload(input),
+      )
+      return mapExpertQuestion(data)
+    },
+    async deleteQuestion(projectId: string, questionId: string) {
+      await (await resolveHttp()).delete(
+        `/api/expert/projects/${encodeURIComponent(projectId)}/questions/${encodeURIComponent(questionId)}`,
+      )
+    },
+    async listDeadlineHistory(projectId: string) {
+      const { data } = await (await resolveHttp()).get<ExpertCollection<ExpertDeadlineHistoryDto>>(
+        `/api/expert/projects/${encodeURIComponent(projectId)}/deadline-history`,
+      )
+      return data.data.map(mapDeadlineHistory)
+    },
+    async extendDeadline(projectId: string, input: { newDeadline: string; basisMaterialPublicId?: string | null }) {
+      const { data } = await (await resolveHttp()).post<ExpertDeadlineHistoryDto>(
+        `/api/expert/projects/${encodeURIComponent(projectId)}/deadline-extensions`,
+        { new_deadline: input.newDeadline, basis_material_public_id: input.basisMaterialPublicId ?? null },
+      )
+      return mapDeadlineHistory(data)
+    },
     async deleteProject(id: string) {
       await (await resolveHttp()).delete(`/api/expert/projects/${encodeURIComponent(id)}`)
       notifyStorageUsageChanged()
@@ -521,21 +830,21 @@ export function createExpertApi(http?: AxiosInstance) {
     },
     async createResearchObject(
       projectId: string,
-      input: { name: string; type?: string; description?: string },
+      input: ExpertResearchObjectInput,
     ) {
       const { data } = await (await resolveHttp()).post<ExpertResearchObjectDto>(
         `/api/expert/projects/${encodeURIComponent(projectId)}/research-objects`,
-        input,
+        researchObjectPayload(input),
       )
       return mapResearchObject(data)
     },
     async updateResearchObject(
       id: string,
-      input: { name?: string; type?: string | null; description?: string | null },
+      input: Partial<ExpertResearchObjectInput>,
     ) {
       const { data } = await (await resolveHttp()).patch<ExpertResearchObjectDto>(
         `/api/expert/research-objects/${encodeURIComponent(id)}`,
-        input,
+        researchObjectPayload(input),
       )
       return mapResearchObject(data)
     },
@@ -543,6 +852,29 @@ export function createExpertApi(http?: AxiosInstance) {
       await (await resolveHttp()).delete(
         `/api/expert/research-objects/${encodeURIComponent(id)}`,
       )
+    },
+    async listParties(projectId: string) {
+      const { data } = await (await resolveHttp()).get<ExpertCollection<ExpertPartyDto>>(
+        `/api/expert/projects/${encodeURIComponent(projectId)}/parties`,
+      )
+      return data.data.map(mapParty)
+    },
+    async createParty(projectId: string, input: Omit<ExpertParty, 'id'>) {
+      const { data } = await (await resolveHttp()).post<ExpertPartyDto>(
+        `/api/expert/projects/${encodeURIComponent(projectId)}/parties`,
+        partyPayload(input),
+      )
+      return mapParty(data)
+    },
+    async updateParty(id: string, input: Partial<Omit<ExpertParty, 'id'>>) {
+      const { data } = await (await resolveHttp()).patch<ExpertPartyDto>(
+        `/api/expert/parties/${encodeURIComponent(id)}`,
+        partyPayload(input),
+      )
+      return mapParty(data)
+    },
+    async deleteParty(id: string) {
+      await (await resolveHttp()).delete(`/api/expert/parties/${encodeURIComponent(id)}`)
     },
     async listConversations(projectId: string) {
       const { data } = await (await resolveHttp()).get<ExpertCollection<ExpertConversationDto>>(
@@ -644,9 +976,20 @@ export function createExpertApi(http?: AxiosInstance) {
         body: JSON.stringify(assistantId ? {} : materialPublicIds.length ? { content, mode, material_public_ids: materialPublicIds } : { content, mode }),
       })
       if (!response.ok || !response.body) {
-        let data: { message?: string; code?: string; errors?: ExpertValidationErrors } = {}
+        let data: { message?: unknown; code?: unknown; error_code?: unknown; run_id?: unknown; retryable?: unknown; errors?: ExpertValidationErrors } = {}
         try { data = await response.json() as typeof data } catch { /* stable fallback below */ }
-        throw new ExpertStreamApiError({ status: response.status, code: data.code, message: data.message ?? 'Не удалось начать потоковый ответ.', validationErrors: data.errors ?? {} })
+        const errorCode = safeStreamDiagnosticValue(data.error_code, /^[a-z][a-z0-9_]{0,99}$/i, 100)
+          ?? safeStreamDiagnosticValue(data.code, /^[a-z][a-z0-9_]{0,99}$/i, 100)
+        const runId = safeStreamDiagnosticValue(data.run_id, /^[a-z0-9_-]{1,100}$/i, 100)
+        throw new ExpertStreamApiError({
+          status: response.status,
+          code: errorCode,
+          message: typeof data.message === 'string' ? data.message : 'Не удалось начать потоковый ответ.',
+          validationErrors: data.errors ?? {},
+          ...(runId && errorCode
+            ? { diagnostic: { runId, errorCode, retryable: data.retryable === true } }
+            : {}),
+        })
       }
       let runId = ''
       let terminalReceived = false
@@ -683,6 +1026,29 @@ export function createExpertApi(http?: AxiosInstance) {
     async cancelStream(conversationId: string, runId: string) {
       await (await resolveHttp()).post(`/api/expert/conversations/${encodeURIComponent(conversationId)}/runs/${encodeURIComponent(runId)}/cancel`)
     },
+    async listVolumes(projectId: string) {
+      const { data } = await (await resolveHttp()).get<ExpertCollection<ExpertVolumeDto>>(
+        `/api/expert/projects/${encodeURIComponent(projectId)}/volumes`,
+      )
+      return data.data.map(mapVolume)
+    },
+    async createVolume(projectId: string, input: ExpertVolumeInput) {
+      const { data } = await (await resolveHttp()).post<ExpertVolumeDto>(
+        `/api/expert/projects/${encodeURIComponent(projectId)}/volumes`,
+        { number: input.number, title: input.title, sheet_from: input.sheetFrom ?? null, sheet_to: input.sheetTo ?? null },
+      )
+      return mapVolume(data)
+    },
+    async updateVolume(projectId: string, id: string, input: ExpertVolumeInput) {
+      const { data } = await (await resolveHttp()).patch<ExpertVolumeDto>(
+        `/api/expert/projects/${encodeURIComponent(projectId)}/volumes/${encodeURIComponent(id)}`,
+        { number: input.number, title: input.title, sheet_from: input.sheetFrom ?? null, sheet_to: input.sheetTo ?? null },
+      )
+      return mapVolume(data)
+    },
+    async deleteVolume(projectId: string, id: string) {
+      await (await resolveHttp()).delete(`/api/expert/projects/${encodeURIComponent(projectId)}/volumes/${encodeURIComponent(id)}`)
+    },
     async listMaterials(projectId: string) {
       const { data } = await (await resolveHttp()).get<ExpertCollection<ExpertMaterialDto>>(
         `/api/expert/projects/${encodeURIComponent(projectId)}/materials`,
@@ -701,14 +1067,27 @@ export function createExpertApi(http?: AxiosInstance) {
     async uploadMaterial(projectId: string, file: File, options: ExpertUploadOptions = {}) {
       const form = new FormData()
       form.append('file', file)
-      const { data } = await (await resolveHttp()).post<ExpertMaterialDto>(
-        `/api/expert/projects/${encodeURIComponent(projectId)}/materials`,
-        form,
-        {
-          headers: { 'Content-Type': 'multipart/form-data' },
-          onUploadProgress: (event: AxiosProgressEvent) => options.onProgress?.(toProgress(event)),
-        },
-      )
+      if (options.allowDuplicate) form.append('allow_duplicate', '1')
+      let data: ExpertMaterialDto
+      try {
+        const response = await (await resolveHttp()).post<ExpertMaterialDto>(
+          `/api/expert/projects/${encodeURIComponent(projectId)}/materials`,
+          form,
+          {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            onUploadProgress: (event: AxiosProgressEvent) => options.onProgress?.(toProgress(event)),
+          },
+        )
+        data = response.data
+      } catch (error) {
+        if (axios.isAxiosError(error)) {
+          const payload = error.response?.data as { code?: string; duplicates?: ExpertMaterialDuplicate[] } | undefined
+          if (error.response?.status === 409 && payload?.code === 'EXPERT_MATERIAL_DUPLICATE' && Array.isArray(payload.duplicates)) {
+            throw new ExpertMaterialDuplicateError(payload.duplicates)
+          }
+        }
+        throw error
+      }
       notifyStorageUsageChanged()
       return mapMaterial(data)
     },
@@ -739,6 +1118,25 @@ export function createExpertApi(http?: AxiosInstance) {
     async deleteMaterial(id: string) {
       await (await resolveHttp()).delete(`/api/expert/materials/${encodeURIComponent(id)}`)
       notifyStorageUsageChanged()
+    },
+    async updateMaterialReceipt(id: string, input: ExpertMaterialReceiptInput) {
+      const { data } = await (await resolveHttp()).patch<ExpertMaterialDto>(
+        `/api/expert/materials/${encodeURIComponent(id)}/receipt`,
+        {
+          source: input.source,
+          received_at: input.receivedAt,
+          received_via: input.receivedVia,
+          cover_material_public_id: input.coverMaterialId,
+        },
+      )
+      return mapMaterial(data)
+    },
+    async updateMaterialVolume(id: string, volumeId: string | null) {
+      const { data } = await (await resolveHttp()).patch<ExpertMaterialDto>(
+        `/api/expert/materials/${encodeURIComponent(id)}/volume`,
+        { volume_public_id: volumeId },
+      )
+      return mapMaterial(data)
     },
     async listFindings(projectId: string) {
       const { data } = await (await resolveHttp()).get<ExpertCollection<ExpertFindingDto>>(

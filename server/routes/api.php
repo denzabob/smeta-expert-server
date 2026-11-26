@@ -320,6 +320,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('projects/{project}/positions/bulk', [ProjectPositionController::class, 'bulk']);
     Route::post('projects/{project}/positions/recalculate-prices', [ProjectPositionController::class, 'recalculatePrices']);
     Route::post('projects/{project}/positions/{position}/apply-detail-type', [ProjectPositionController::class, 'applyDetailType']);
+    Route::get('projects/{project}/positions/export', [ProjectPositionController::class, 'exportExcel']);
     Route::apiResource('projects.positions', ProjectPositionController::class);
     Route::apiResource('project-positions', ProjectPositionController::class)->only(['show','update','destroy']);
 

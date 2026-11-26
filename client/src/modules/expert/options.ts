@@ -10,6 +10,10 @@ export const expertWorkTypes: string[] = [
   'Иное',
 ]
 
+export function supportsExpertContract(workTypeLabel: string): boolean {
+  return ['pretrial_research', 'specialist_opinion', 'review'].includes(expertWorkTypeValues[workTypeLabel] ?? '')
+}
+
 export const expertDirectionValues = {
   Товароведческое: 'commodity',
   'Строительно-техническое': 'construction',

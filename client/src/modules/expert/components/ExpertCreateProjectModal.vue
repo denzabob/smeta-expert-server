@@ -37,6 +37,12 @@
               density="comfortable"
             />
             <v-text-field v-model="draft.customer" label="Заказчик" variant="outlined" density="comfortable" />
+            <ExpertCaseFields v-model="caseDetails" :judicial="expertWorkTypeValues[draft.workType] === 'court_expertise'" />
+            <template v-if="supportsExpertContract(draft.workType)">
+              <v-text-field v-model="draft.contractNumber" label="Номер договора" maxlength="255" variant="outlined" density="comfortable" />
+              <v-text-field v-model="draft.contractDate" label="Дата договора" type="date" variant="outlined" density="comfortable" />
+              <v-textarea v-model="draft.contractSubject" label="Предмет договора" maxlength="5000" variant="outlined" rows="2" auto-grow class="expert-create-dialog__full" />
+            </template>
             <v-text-field v-model="draft.object" label="Объект исследования" variant="outlined" density="comfortable" />
             <v-text-field v-model="draft.address" label="Адрес объекта" variant="outlined" density="comfortable" />
             <v-text-field v-model="draft.researchDate" label="Дата исследования / осмотра" type="date" variant="outlined" density="comfortable" />
@@ -67,7 +73,9 @@
 import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { VForm } from 'vuetify/components'
-import { expertDirections, expertWorkTypes } from '../options'
+import { expertDirections, expertWorkTypes, expertWorkTypeValues, supportsExpertContract } from '../options'
+import ExpertCaseFields from './ExpertCaseFields.vue'
+import type { ExpertCaseDetails } from '../caseDetails'
 import type { ExpertProjectDraft } from '../types'
 import { expertApi, mapExpertApiError } from '../api'
 
@@ -75,6 +83,7 @@ const open = defineModel<boolean>({ required: true })
 const router = useRouter()
 const formRef = ref<InstanceType<typeof VForm> | null>(null)
 const busy = ref(false)
+const caseDetails = ref<ExpertCaseDetails>({})
 const errorMessage = ref('')
 const draft = reactive<ExpertProjectDraft>({
   title: '',
@@ -99,7 +108,7 @@ async function createProject() {
   if (!result?.valid) return
   busy.value=true; errorMessage.value=''
   try {
-    const project=await expertApi.createProject(draft)
+    const project=await expertApi.createProject({ ...draft, caseDetails: caseDetails.value })
     open.value = false
     await router.push({ name: 'expert-project-overview', params: { projectId: project.id } })
   } catch(error) {

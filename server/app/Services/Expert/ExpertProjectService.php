@@ -17,7 +17,17 @@ class ExpertProjectService
             $initial = Arr::pull($data, 'initial_research_object');
             $project = ExpertProject::create(['user_id'=>$userId] + $data);
             if ($initial) $project->researchObjects()->create($initial);
-            return $project->load('researchObjects')->loadCount(['researchObjects','conversations','materials','findings']);
+            $number = 0;
+            foreach ((array) $project->research_questions as $question) {
+                $text = is_array($question) ? trim((string) ($question['text'] ?? '')) : trim((string) $question);
+                if ($text === '') continue;
+                $project->questions()->create([
+                    'number' => ++$number,
+                    'text_verbatim' => $text,
+                    'status' => 'not_started',
+                ]);
+            }
+            return $project->load(['researchObjects.planMaterial', 'parties', 'questions.sourceMaterial'])->loadCount(['researchObjects','conversations','materials','findings']);
         });
     }
     public function delete(ExpertProject $project): void

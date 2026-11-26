@@ -2,16 +2,20 @@
   <div class="expert-composer">
     <div v-if="hasContextArea" class="expert-composer__contexts" aria-label="Контекст следующего запроса">
       <div v-if="uploadItems.length" class="expert-composer__uploads" aria-live="polite">
-        <article v-for="item in uploadItems" :key="item.id" class="expert-composer__upload" :class="{ 'expert-composer__upload--error': item.state === 'error' }">
+        <article v-for="item in uploadItems" :key="item.id" class="expert-composer__upload" :class="{ 'expert-composer__upload--error': item.state === 'error', 'expert-composer__upload--duplicate': item.state === 'duplicate' }">
           <v-icon :icon="item.icon" size="18" />
           <span class="expert-composer__upload-name" :title="item.name">{{ item.name }}</span>
           <span class="expert-composer__upload-state">{{ uploadStateLabel(item.state) }}<template v-if="item.state === 'uploading'"> {{ item.progress }}%</template></span>
           <v-progress-circular v-if="item.state === 'queued' || item.state === 'uploading' || item.state === 'processing'" :model-value="item.state === 'uploading' ? item.progress : undefined" :indeterminate="item.state !== 'uploading'" size="15" width="2" :aria-label="`${uploadStateLabel(item.state)}: ${item.name}`" />
           <template v-else-if="item.state === 'error'">
             <v-btn size="x-small" variant="text" :aria-label="`Повторить загрузку: ${item.name}`" @click="$emit('retry-upload', item.id)">Повторить</v-btn>
-            <v-btn icon="mdi-close" size="x-small" variant="text" :aria-label="`Убрать ошибочный файл: ${item.name}`" @click="$emit('remove-upload', item.id)" />
+            <v-btn icon="mdi-close" size="x-small" variant="text" :aria-label="`Убрать файл: ${item.name}`" @click="$emit('remove-upload', item.id)" />
           </template>
-          <small v-if="item.state === 'error'" class="expert-composer__upload-error">{{ uploadErrorMessage(item) }}</small>
+          <template v-else-if="item.state === 'duplicate'">
+            <v-btn size="x-small" color="warning" variant="text" @click="$emit('confirm-duplicate-upload', item.id)">Загрузить всё равно</v-btn>
+            <v-btn icon="mdi-close" size="x-small" variant="text" :aria-label="`Отменить загрузку дубликата: ${item.name}`" @click="$emit('remove-upload', item.id)" />
+          </template>
+          <small v-if="item.state === 'error' || item.state === 'duplicate'" :class="item.state === 'duplicate' ? 'expert-composer__upload-warning' : 'expert-composer__upload-error'">{{ uploadErrorMessage(item) }}</small>
         </article>
       </div>
       <div v-if="materialContexts.length" class="expert-composer__material-contexts">
@@ -104,6 +108,7 @@ const emit = defineEmits<{
   (event: 'attachment', action: string): void
   (event: 'attach-files', files: File[]): void
   (event: 'retry-upload', id: string): void
+  (event: 'confirm-duplicate-upload', id: string): void
   (event: 'remove-upload', id: string): void
   (event: 'remove-material-context', id: string): void
   (event: 'remove-context', id: string): void
@@ -197,10 +202,13 @@ function onDrop(event: DragEvent) {
   if (files.length) emit('attach-files', files)
 }
 function uploadStateLabel(state: ExpertMaterialUploadItem['state']) {
-  return state === 'queued' ? 'В очереди' : state === 'uploading' ? 'Загружается' : state === 'processing' ? 'Обрабатывается' : state === 'completed' ? 'Загружен' : 'Ошибка загрузки'
+  return state === 'queued' ? 'В очереди' : state === 'uploading' ? 'Загружается' : state === 'processing' ? 'Обрабатывается' : state === 'completed' ? 'Загружен' : state === 'duplicate' ? 'Дубликат' : 'Ошибка загрузки'
 }
 
 function uploadErrorMessage(item: ExpertMaterialUploadItem) {
+  if (item.state === 'duplicate' && item.duplicateCandidates?.length) {
+    return `Совпадает с: ${item.duplicateCandidates.map((candidate) => candidate.name).join(', ')}`
+  }
   return item.error ? mapExpertApiError(item.error).message : 'Не удалось загрузить'
 }
 
@@ -221,6 +229,8 @@ const sendDisabled = computed(() => props.busy || Boolean(props.sendBlockedReaso
 .expert-composer__upload-state { color: rgba(var(--v-theme-on-surface-variant), .76); white-space: nowrap; font-size: .66rem; }
 .expert-composer__upload--error .expert-composer__upload-state { color: currentColor; }
 .expert-composer__upload-error { grid-column: 1 / -1; color: rgb(var(--v-theme-error)); font-size: .72rem; }
+.expert-composer__upload-warning { grid-column: 1 / -1; color: rgb(var(--v-theme-warning)); font-size: .72rem; }
+.expert-composer__upload--duplicate { background: rgba(var(--v-theme-warning), .09); }
 .expert-composer__material-contexts { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
 .expert-composer__contexts-label { flex: 0 0 auto; color: rgba(var(--v-theme-on-surface-variant), .7); font-size: .66rem; font-weight: 700; }
 .expert-composer__material-name { display: inline-block; max-width: 210px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; white-space: nowrap; }

@@ -3,6 +3,38 @@ import { describe, expect, it, vi } from 'vitest'
 import { createExpertApi, isDemoProjectId, isExpertMaterialContextError, mapExpertApiError, mapExpertProject, mapFinding, mapMaterial, mapMessage, toProjectPayload } from './api'
 
 describe('Expert persistence mapping', () => {
+  it('preserves contract details and excludes hidden inputs after changing work type', () => {
+    const draft = {
+      title: 'Дело', direction: 'Иное', workType: 'Досудебное исследование',
+      customer: 'Заказчик', object: '', address: '', researchDate: '', questions: [],
+      contractNumber: ' 007/А ', contractDate: '2026-11-26', contractSubject: ' Осмотр изделия ',
+    }
+    const fields = { contract_number: '007/А', contract_date: '2026-11-26', contract_subject: 'Осмотр изделия' }
+    expect(toProjectPayload(draft)).toMatchObject(fields)
+    const judicial = toProjectPayload({ ...draft, workType: 'Судебная экспертиза' })
+    for (const key of Object.keys(fields)) expect(judicial).not.toHaveProperty(key)
+    expect(mapExpertProject({
+      public_id: 'case', name: draft.title, domain: 'other', work_type: 'pretrial_research',
+      status: 'active', created_at: '', updated_at: '', ...fields,
+    })).toMatchObject({ contractNumber: '007/А', contractDate: draft.contractDate, contractSubject: 'Осмотр изделия' })
+  })
+  it('keeps judicial details in court cases and omits hidden court fields on create', () => {
+    const draft = {
+      title: 'Дело', direction: 'Иное', workType: 'Судебная экспертиза',
+      customer: '', address: '', object: '', researchDate: '', questions: [],
+      caseDetails: { case_number: ' 002/А ', procedure_basis: 'ГПК РФ', appointed_experts: [' Петров ', '', 'Сидорова'] },
+    }
+    expect(toProjectPayload(draft)).toMatchObject({ case_number: '002/А', appointed_experts: ['Петров', 'Сидорова'] })
+    expect(toProjectPayload({ ...draft, workType: 'Рецензия' })).not.toHaveProperty('case_number')
+    const project = mapExpertProject({
+      public_id: 'case', name: draft.title, domain: 'other', work_type: 'court_expertise',
+      status: 'active', created_at: '', updated_at: '', ruling_material_public_id: 'material',
+      expertise_kind: 'repeat', expertise_composition: 'commission',
+    })
+    expect(project.caseDetails).toMatchObject({
+      ruling_material_public_id: 'material', expertise_kind: 'repeat', expertise_composition: 'commission',
+    })
+  })
   it('isolates exactly two demo ids', () => {
     expect(isDemoProjectId('demo-commodity')).toBe(true)
     expect(isDemoProjectId('demo-construction')).toBe(true)
@@ -241,6 +273,40 @@ describe('Expert persistence mapping', () => {
     expect(summaries).toEqual([expect.objectContaining({ text: 'Проверен OCR-кеш.', final: true })])
     expect(JSON.stringify({ activity, summaries })).not.toContain('RAW-CHAIN-OF-THOUGHT')
     expect(JSON.stringify({ activity, summaries })).not.toContain('OCR-SECRET')
+    vi.unstubAllGlobals()
+  })
+
+  it('preserves safe run diagnostics from a structured HTTP start failure', async () => {
+    vi.stubGlobal('document', { cookie: '' })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      message: 'Не удалось начать потоковый ответ AI.',
+      code: 'expert_stream_error',
+      error_code: 'expert_run_diagnostics_unavailable',
+      run_id: '550e8400-e29b-41d4-a716-446655440000',
+      retryable: false,
+      prompt: 'PRIVATE-PROMPT',
+    }), { status: 500, headers: { 'Content-Type': 'application/json' } })))
+    const client = createExpertApi({ getUri: () => 'https://expert.test' } as unknown as AxiosInstance)
+    let mapped: ReturnType<typeof mapExpertApiError> | undefined
+
+    try {
+      await client.streamMessage('conversation-1', 'Привет', 'request-1', [], {
+        onRun: () => undefined, onDelta: () => undefined, onDone: () => undefined, onCancelled: () => undefined, onError: () => undefined,
+      })
+    } catch (error) {
+      mapped = mapExpertApiError(error)
+    }
+
+    expect(mapped).toMatchObject({
+      status: 500,
+      code: 'expert_run_diagnostics_unavailable',
+      diagnostic: {
+        runId: '550e8400-e29b-41d4-a716-446655440000',
+        errorCode: 'expert_run_diagnostics_unavailable',
+        retryable: false,
+      },
+    })
+    expect(JSON.stringify(mapped)).not.toContain('PRIVATE-PROMPT')
     vi.unstubAllGlobals()
   })
 

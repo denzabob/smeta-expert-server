@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Expert;
 
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Serialises redacted activity events to SSE and the durable run timeline.
- * The recorder supplies the shared sequence for lifecycle and activity events.
+ * The recorder supplies the shared sequence when durable storage is available;
+ * the sink keeps a monotonic runtime sequence if a write fails.
  */
 final class SseExpertRunActivitySink implements ExpertRunActivitySink
 {
@@ -16,6 +19,10 @@ final class SseExpertRunActivitySink implements ExpertRunActivitySink
     private array $open = [];
 
     private ?string $lastActivityCode = null;
+
+    private int $lastSequence = 0;
+
+    private bool $runtimeSequenceMode = false;
 
     /**
      * @param  \Closure(string, array<string, mixed>): void  $emit
@@ -122,7 +129,7 @@ final class SseExpertRunActivitySink implements ExpertRunActivitySink
     private function emitActivity(string $activityId, array $activity, string $status, ?string $errorCode = null): void
     {
         $this->lastActivityCode = $activity['code'];
-        $sequence = $this->eventRecorder->record(
+        $durableSequence = $this->eventRecorder->record(
             $this->runId,
             'activity',
             $status === 'failed' ? 'error' : ($status === 'skipped' ? 'warning' : 'info'),
@@ -130,7 +137,28 @@ final class SseExpertRunActivitySink implements ExpertRunActivitySink
             $status,
             $errorCode === null ? [] : ['error_code' => $errorCode],
         );
-        ($this->recordActivity)?->__invoke($activity['code']);
+        if ($durableSequence === null) {
+            $this->runtimeSequenceMode = true;
+        }
+
+        try {
+            ($this->recordActivity)?->__invoke($activity['code']);
+        } catch (Throwable $exception) {
+            Log::warning('Expert run diagnostic persistence failed.', [
+                'run_id' => $this->runId,
+                'operation' => 'run.last_activity_code',
+                'exception_class' => $exception::class,
+            ]);
+        }
+
+        $sequence = $this->runtimeSequenceMode
+            ? $this->lastSequence + 1
+            : ($durableSequence ?? $this->lastSequence + 1);
+        if ($sequence <= $this->lastSequence) {
+            $sequence = $this->lastSequence + 1;
+        }
+        $this->lastSequence = $sequence;
+
         $payload = [
             'version' => 1,
             'run_id' => $this->runId,

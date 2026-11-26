@@ -144,6 +144,10 @@
                 </v-chip>
               </div>
 
+              <v-alert type="info" variant="tonal" density="compact" class="mb-3">
+                Строка с заполненным «ID позиции» обновит деталь этого проекта; строка без ID добавит новую. Тип существующей детали через Excel менять нельзя. Схема кромления: none, O, =, ||, L, П, long_one или short_one.
+              </v-alert>
+
               <!-- Preview Table with Mapping -->
               <div class="preview-table-container">
                 <v-table density="compact" fixed-header class="preview-table">
@@ -318,6 +322,26 @@
                       </div>
                     </v-col>
                   </v-row>
+                  <v-row class="mt-1">
+                    <v-col cols="4">
+                      <div class="d-flex align-center">
+                        <v-chip color="warning" size="small" class="mr-2">ID позиции</v-chip>
+                        <span>→ {{ getColumnNameForField('position_id') || 'Не выбрано' }}</span>
+                      </div>
+                    </v-col>
+                    <v-col cols="4">
+                      <div class="d-flex align-center">
+                        <v-chip color="warning" size="small" class="mr-2">Материал кромки</v-chip>
+                        <span>→ {{ getColumnNameForField('edge_material_id') || getColumnNameForField('edge_material_name') || 'Не выбрано' }}</span>
+                      </div>
+                    </v-col>
+                    <v-col cols="4">
+                      <div class="d-flex align-center">
+                        <v-chip color="warning" size="small" class="mr-2">Схема</v-chip>
+                        <span>→ {{ getColumnNameForField('edge_scheme') || 'Не выбрано' }}</span>
+                      </div>
+                    </v-col>
+                  </v-row>
                 </v-card-text>
               </v-card>
 
@@ -353,26 +377,34 @@
                       <thead>
                         <tr>
                           <th>Строка</th>
+                          <th>ID</th>
+                          <th>Действие</th>
                           <th>Тип</th>
                           <th>Ширина (мм)</th>
                           <th>Длина (мм)</th>
                           <th>Кол-во</th>
                           <th>Название</th>
+                          <th>Материал кромки</th>
+                          <th>Схема</th>
                           <th>Статус</th>
                         </tr>
                       </thead>
                       <tbody>
                         <tr v-for="item in importPreview.preview.items" :key="item.row">
                           <td>{{ item.row }}</td>
+                          <td>{{ item.parsed.position_id ?? '—' }}</td>
+                          <td>{{ item.parsed.action === 'update' ? 'Обновить' : 'Добавить' }}</td>
                           <td>
-                            <v-chip :color="(item.parsed as any).kind === 'facade' ? 'deep-purple' : 'blue-grey'" size="x-small" variant="tonal">
-                              {{ (item.parsed as any).kind === 'facade' ? 'Фасад' : 'Панель' }}
+                            <v-chip :color="item.parsed.kind === 'facade' ? 'deep-purple' : 'blue-grey'" size="x-small" variant="tonal">
+                              {{ item.parsed.kind === 'facade' ? 'Фасад' : 'Панель' }}
                             </v-chip>
                           </td>
                           <td>{{ item.parsed.width_mm ?? '—' }}</td>
                           <td>{{ item.parsed.length_mm ?? '—' }}</td>
                           <td>{{ item.parsed.qty ?? '—' }}</td>
-                          <td>{{ (item.parsed as any).name || '—' }}</td>
+                          <td>{{ item.parsed.name || '—' }}</td>
+                          <td>{{ item.parsed.edge_scheme === 'none' ? '—' : (item.raw.edge_material_name || item.parsed.edge_material_id || '—') }}</td>
+                          <td>{{ item.parsed.edge_scheme || '—' }}</td>
                           <td>
                             <v-chip
                               :color="item.status === 'ok' ? 'success' : 'error'"
@@ -403,10 +435,9 @@
                         variant="tonal"
                         class="mb-4"
                       >
-                        <div class="d-flex align-center justify-space-between">
-                          <span>
-                            Создано позиций: <strong>{{ importResult.created_count }}</strong>
-                          </span>
+                        <div class="d-flex flex-wrap ga-4">
+                          <span>Создано: <strong>{{ importResult.created_count }}</strong></span>
+                          <span>Обновлено: <strong>{{ importResult.updated_count || 0 }}</strong></span>
                           <span v-if="importResult.skipped_count > 0">
                             Пропущено: <strong>{{ importResult.skipped_count }}</strong>
                           </span>
@@ -465,7 +496,7 @@
                   @click="runImport"
                 >
                   <v-icon start>mdi-import</v-icon>
-                  Добавить в отчет
+                  Выполнить импорт
                 </v-btn>
               </template>
             </v-card-actions>
@@ -676,8 +707,24 @@ function initColumnMappings(columnCount: number) {
   // Try to auto-detect mappings based on header names
   const columns = previewData.value?.preview?.columns || []
   columns.forEach((col, idx) => {
-    const name = col.name_guess.toLowerCase()
-    if (name.includes('ширина') || name.includes('width') || name === 'w') {
+    const name = col.name_guess.toLowerCase().trim()
+    if (name.includes('id позиции') || name.includes('id детали') || name.includes('position_id')) {
+      if (!columnMappings.value.includes('position_id')) {
+        columnMappings.value[idx] = 'position_id'
+      }
+    } else if ((name.includes('схем') && name.includes('кром')) || name.includes('edge_scheme')) {
+      if (!columnMappings.value.includes('edge_scheme')) {
+        columnMappings.value[idx] = 'edge_scheme'
+      }
+    } else if (name.includes('кром') && (name.includes('id') || name.includes('идентификатор'))) {
+      if (!columnMappings.value.includes('edge_material_id')) {
+        columnMappings.value[idx] = 'edge_material_id'
+      }
+    } else if (name.includes('кром') && (name.includes('материал') || name.includes('edge_material'))) {
+      if (!columnMappings.value.includes('edge_material_name')) {
+        columnMappings.value[idx] = 'edge_material_name'
+      }
+    } else if (name.includes('ширина') || name.includes('width') || name === 'w') {
       if (!columnMappings.value.includes('width')) {
         columnMappings.value[idx] = 'width'
       }
@@ -716,6 +763,10 @@ function getMappingOptions(columnIndex: number) {
     { title: 'Название', value: 'name', disabled: columnMappings.value.includes('name') && currentValue !== 'name' },
     { title: 'Тип (панель/фасад)', value: 'kind', disabled: columnMappings.value.includes('kind') && currentValue !== 'kind' },
     { title: 'Артикул фасада', value: 'price_item_code', disabled: columnMappings.value.includes('price_item_code') && currentValue !== 'price_item_code' },
+    { title: 'ID позиции (обновление)', value: 'position_id', disabled: columnMappings.value.includes('position_id') && currentValue !== 'position_id' },
+    { title: 'ID материала кромки', value: 'edge_material_id', disabled: columnMappings.value.includes('edge_material_id') && currentValue !== 'edge_material_id' },
+    { title: 'Название материала кромки', value: 'edge_material_name', disabled: columnMappings.value.includes('edge_material_name') && currentValue !== 'edge_material_name' },
+    { title: 'Схема кромления', value: 'edge_scheme', disabled: columnMappings.value.includes('edge_scheme') && currentValue !== 'edge_scheme' },
     { title: 'Игнор.', value: 'ignore' }
   ]
   
@@ -764,6 +815,10 @@ function getColumnBgColor(mapping: string | null): string {
       return 'info-lighten-4'
     case 'kind':
     case 'price_item_code':
+    case 'position_id':
+    case 'edge_material_id':
+    case 'edge_material_name':
+    case 'edge_scheme':
       return 'warning-lighten-4'
     case 'ignore':
       return 'grey-lighten-3'
@@ -780,6 +835,11 @@ function getCellClass(columnIndex: number): string {
       return 'bg-primary-lighten-5'
     case 'qty':
       return 'bg-secondary-lighten-5'
+    case 'edge_material_id':
+    case 'edge_material_name':
+    case 'edge_scheme':
+    case 'position_id':
+      return 'bg-warning-lighten-5'
     case 'name':
       return 'bg-info-lighten-5'
     case 'ignore':

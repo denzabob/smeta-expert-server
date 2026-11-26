@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { expertApi } from '../api'
+import { expertApi, ExpertStreamApiError } from '../api'
 import type { ExpertStreamHandlers } from '../api'
 import type { ExpertProject, ExpertProjectMaterial } from '../types'
 
@@ -16,7 +16,7 @@ vi.mock('../components/chat/ExpertChatComposer.vue', () => ({
   },
 }))
 vi.mock('../components/chat/ExpertChatMessage.vue', () => ({
-  default: { props: ['message', 'allowContinue', 'retryDisabled'], emits: ['retry', 'continue'], template: '<article :data-role="message.role" :data-message-id="message.id">{{ message.text }}<span v-if="message.role === \'assistant\' && message.deliveryState === \'sending\'" data-test="assistant-pending">{{ message.text || \'Подготавливаю запрос…\' }}</span><span v-if="message.deliveryState === \'error\'">{{ message.deliveryError }}</span><button v-if="message.role === \'user\' && message.deliveryState === \'error\'" :disabled="retryDisabled" @click="$emit(\'retry\', message.id)">Повторить сообщение</button><button v-if="allowContinue" @click="$emit(\'continue\', message.id)">Продолжить ответ</button></article>' },
+  default: { props: ['message', 'allowContinue', 'retryDisabled'], emits: ['retry', 'continue'], template: '<article :data-role="message.role" :data-message-id="message.id">{{ message.text }}<span v-if="message.role === \'assistant\' && message.deliveryState === \'sending\'" data-test="assistant-pending">{{ message.text || \'Подготавливаю запрос…\' }}</span><span v-if="message.deliveryState === \'error\'">{{ message.deliveryError }}</span><span v-if="message.diagnostic" data-test="diagnostic">{{ message.diagnostic.errorCode }} {{ message.diagnostic.runId }}</span><button v-if="message.role === \'user\' && message.deliveryState === \'error\'" :disabled="retryDisabled" @click="$emit(\'retry\', message.id)">Повторить сообщение</button><button v-if="allowContinue" @click="$emit(\'continue\', message.id)">Продолжить ответ</button></article>' },
 }))
 vi.mock('../components/chat/ExpertContextPanel.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../components/chat/ExpertProjectLibraryPicker.vue', () => ({ default: { template: '<div />' } }))
@@ -188,6 +188,40 @@ describe('Expert Chat recovery', () => {
     await vi.waitFor(() => expect(root.textContent).toContain('OK'))
     expect(stream.mock.calls[1]?.[1]).toBe('Ответь: OK')
     expect(send.disabled).toBe(false)
+    app.unmount()
+    root.remove()
+  })
+
+  it('shows backend code and run ID for a structured stream start failure', async () => {
+    Element.prototype.scrollTo = vi.fn()
+    const project = { id: 'project-1', title: 'Проект', conversations: [], materials: [], quickActions: [] } as unknown as ExpertProject
+    vi.spyOn(expertApi, 'listConversations').mockResolvedValue([{ id: 'conversation-1', title: 'Новый чат', messages: [] }])
+    vi.spyOn(expertApi, 'listMessages').mockResolvedValue([])
+    vi.spyOn(expertApi, 'streamMessage').mockRejectedValue(new ExpertStreamApiError({
+      status: 500,
+      code: 'expert_run_diagnostics_unavailable',
+      message: 'Не удалось начать потоковый ответ AI.',
+      validationErrors: {},
+      diagnostic: {
+        runId: '550e8400-e29b-41d4-a716-446655440000',
+        errorCode: 'expert_run_diagnostics_unavailable',
+        retryable: false,
+      },
+    }))
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp(ExpertChat, { project, projectMode: 'real' })
+    app.mount(root)
+    await vi.waitFor(() => expect(expertApi.listMessages).toHaveBeenCalled())
+
+    const input = root.querySelector('input[aria-label="Текст сообщения"]') as HTMLInputElement
+    input.value = 'Привет'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    ;(Array.from(root.querySelectorAll('button')).find(button => button.textContent === 'Отправить') as HTMLButtonElement).click()
+
+    await vi.waitFor(() => expect(root.textContent).toContain('expert_run_diagnostics_unavailable'))
+    expect(root.querySelector('[data-test="diagnostic"]')?.textContent).toContain('550e8400-e29b-41d4-a716-446655440000')
+
     app.unmount()
     root.remove()
   })

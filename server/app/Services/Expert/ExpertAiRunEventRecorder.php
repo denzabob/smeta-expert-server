@@ -7,6 +7,8 @@ namespace App\Services\Expert;
 use App\Models\Expert\ExpertAiRun;
 use App\Models\Expert\ExpertAiRunEvent;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 final class ExpertAiRunEventRecorder
 {
@@ -23,29 +25,40 @@ final class ExpertAiRunEventRecorder
         string $eventCode,
         string $status,
         array $payload = [],
-    ): int {
-        return DB::transaction(function () use ($runId, $source, $level, $eventCode, $status, $payload): int {
-            $run = ExpertAiRun::query()->where('run_id', $runId)->lockForUpdate()->firstOrFail();
-            $lastSequence = ExpertAiRunEvent::query()
-                ->where('expert_ai_run_id', $run->id)
-                ->max('seq');
-            $sequence = (int) $lastSequence + 1;
+    ): ?int {
+        try {
+            return DB::transaction(function () use ($runId, $source, $level, $eventCode, $status, $payload): int {
+                $run = ExpertAiRun::query()->where('run_id', $runId)->lockForUpdate()->firstOrFail();
+                $lastSequence = ExpertAiRunEvent::query()
+                    ->where('expert_ai_run_id', $run->id)
+                    ->max('seq');
+                $sequence = (int) $lastSequence + 1;
 
-            ExpertAiRunEvent::query()->create([
-                'expert_ai_run_id' => (int) $run->id,
+                ExpertAiRunEvent::query()->create([
+                    'expert_ai_run_id' => (int) $run->id,
+                    'run_id' => $runId,
+                    'seq' => $sequence,
+                    'source' => $this->safeCode($source, 24) ?? 'unknown',
+                    'level' => in_array($level, ['debug', 'info', 'warning', 'error'], true) ? $level : 'info',
+                    'event_code' => $this->safeCode($eventCode, 100) ?? 'unknown',
+                    'stage' => $this->safeCode((string) $run->stage, 32) ?? 'unknown',
+                    'status' => $this->safeCode($status, 32) ?? 'unknown',
+                    'payload' => $this->safePayload($payload) ?: null,
+                    'created_at' => now(),
+                ]);
+
+                return $sequence;
+            });
+        } catch (Throwable $exception) {
+            Log::warning('Expert run diagnostic persistence failed.', [
                 'run_id' => $runId,
-                'seq' => $sequence,
-                'source' => $this->safeCode($source, 24) ?? 'unknown',
-                'level' => in_array($level, ['debug', 'info', 'warning', 'error'], true) ? $level : 'info',
-                'event_code' => $this->safeCode($eventCode, 100) ?? 'unknown',
-                'stage' => $this->safeCode((string) $run->stage, 32) ?? 'unknown',
-                'status' => $this->safeCode($status, 32) ?? 'unknown',
-                'payload' => $this->safePayload($payload) ?: null,
-                'created_at' => now(),
+                'operation' => 'event.create',
+                'event_code' => $this->safeCode($eventCode, 100),
+                'exception_class' => $exception::class,
             ]);
 
-            return $sequence;
-        });
+            return null;
+        }
     }
 
     /** @param array<string, mixed> $payload @return array<string, bool|int|string> */

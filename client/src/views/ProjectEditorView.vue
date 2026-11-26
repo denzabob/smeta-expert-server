@@ -132,6 +132,17 @@
               >
                 Добавить позицию
               </v-btn>
+              <v-btn
+                size="small"
+                prepend-icon="mdi-file-export"
+                variant="outlined"
+                :loading="exportingPositions"
+                :disabled="exportingPositions || positions.length === 0"
+                title="Скачать список деталей в формате XLS"
+                @click="exportProjectPositions"
+              >
+                Экспорт XLS
+              </v-btn>
               <v-btn size="small" prepend-icon="mdi-file-import" variant="outlined" class="excel-import-btn" :disabled="isProjectReadOnly" :title="readOnlyActionTitle || 'Импорт из Excel'" @click="importDialog = true">Импорт из Excel</v-btn>
             </div>
             <div class="toolbar-zone toolbar-zone--middle">
@@ -3527,6 +3538,7 @@ import { revisionRunApi, evidenceAssetFileUrl, type RevisionRun, type RevisionRu
 import { consumePrefetchedProject, setProjectsFlashMessage } from '@/router/projectAccess'
 import ProjectSettingsModal from '@/components/ProjectSettingsModal.vue'
 import ImportPositionsDialog from '@/components/ImportPositionsDialog.vue'
+import { downloadProjectPositionsExcel } from '@/api/projectPositions'
 import RowHoverActions, { type RowAction } from '@/components/RowHoverActions.vue'
 import WorkspaceSidebar, { type SidebarModule } from '@/components/workspace/WorkspaceSidebar.vue'
 import ProjectLaborEvidencePanel from '@/components/project/ProjectLaborEvidencePanel.vue'
@@ -3956,6 +3968,7 @@ const expenses = ref<any[]>([])
 const refreshing = ref(false)
 const settingsDrawer = ref(false) // ← Drawer с настройками проекта
 const importDialog = ref(false) // ← Диалог импорта позиций
+const exportingPositions = ref(false)
 const positionDrawer = ref(false)
 
 // Mobile overlay exclusivity: only one primary overlay at a time
@@ -4525,8 +4538,32 @@ const handleSettingsError = (error: string) => {
 }
 
 // === Обработчик импорта позиций ===
-const handlePositionsImported = async (result: { created_count: number; skipped_count: number; errors_count: number }) => {
-  showNotification(`Импортировано ${result.created_count} позиций`, 'success')
+const exportProjectPositions = async () => {
+  if (!projectId || exportingPositions.value) return
+
+  exportingPositions.value = true
+  try {
+    const blob = await downloadProjectPositionsExcel(Number(projectId))
+    const downloadUrl = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = downloadUrl
+    link.download = `project-${projectId}-details.xls`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000)
+  } catch (error) {
+    console.error('Failed to export project positions:', error)
+    showNotification('Не удалось выгрузить список деталей', 'error')
+  } finally {
+    exportingPositions.value = false
+  }
+}
+
+const handlePositionsImported = async (result: { created_count: number; updated_count?: number; skipped_count: number; errors_count: number }) => {
+  const updatedCount = result.updated_count || 0
+  const severity = result.errors_count > 0 ? 'warning' : 'success'
+  showNotification(`Создано ${result.created_count}, обновлено ${updatedCount} деталей`, severity)
   // Перезагрузить список позиций
   try {
     loadingStates.value.positions = true

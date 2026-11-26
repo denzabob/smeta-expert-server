@@ -15,6 +15,7 @@ use App\Models\ProjectPriceListVersion;
 use App\Services\FinishedProductPositionPricingSnapshotService;
 use App\Services\ProjectPositionDetailTypePresetService;
 use App\Services\ProjectPositionBulkPolicyService;
+use App\Services\ProjectPositionsExcelExportService;
 use App\Services\PriceAggregationService;
 use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Http\Request;
@@ -22,6 +23,13 @@ use Illuminate\Validation\Rule;
 
 class ProjectPositionController extends Controller
 {
+    public function exportExcel(Project $project, ProjectPositionsExcelExportService $exportService)
+    {
+        $this->authorize('view', $project);
+
+        return $exportService->download($project);
+    }
+
     public function index(Project $project)
     {
         $this->authorize('view', $project);

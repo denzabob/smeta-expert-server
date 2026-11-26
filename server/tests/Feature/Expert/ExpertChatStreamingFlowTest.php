@@ -35,6 +35,7 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Promise\Promise;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -227,6 +228,114 @@ final class ExpertChatStreamingFlowTest extends TestCase
             $this->assertSame($sseActivity['data']['code'], $storedActivity->event_code);
             $this->assertSame($sseActivity['data']['status'], $storedActivity->status);
         }
+    }
+
+    public function test_streaming_continues_when_durable_run_table_is_unavailable(): void
+    {
+        [$conversation] = $this->conversation();
+        $provider = new ExpertStreamingFakeProvider(['Ответ']);
+        $this->installRouter($provider);
+        $diagnosticStorageUnavailable = true;
+        DB::connection()->beforeExecuting(static function (string $query) use (&$diagnosticStorageUnavailable): void {
+            if ($diagnosticStorageUnavailable && str_contains($query, 'expert_ai_runs')) {
+                throw new \RuntimeException('simulated diagnostic table failure');
+            }
+        });
+        $warnings = [];
+        Log::listen(static function (MessageLogged $event) use (&$warnings): void {
+            if ($event->message === 'Expert run diagnostic persistence failed.') {
+                $warnings[] = $event->context;
+            }
+        });
+
+        try {
+            $response = $this->actingAs($conversation->project->user, 'sanctum')
+                ->postJson("/api/expert/conversations/{$conversation->public_id}/messages/stream", [
+                    'content' => 'Привет',
+                ]);
+            $response->assertOk();
+            $streamed = $response->streamedContent();
+        } finally {
+            $diagnosticStorageUnavailable = false;
+        }
+
+        $this->assertStringContainsString('event: done', $streamed);
+        $this->assertSame(200, $response->getStatusCode());
+
+        preg_match('/event: run\\ndata: (.+?)\\n\\n/s', $streamed, $matches);
+        $run = isset($matches[1]) ? json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR) : [];
+        $runId = $run['run_id'] ?? null;
+        $this->assertTrue(is_string($runId) && Str::isUuid($runId));
+        $this->assertSame(1, $provider->streamCalls);
+        $this->assertSame('completed', app(ExpertChatRunRegistry::class)->find($runId)['status']);
+        $this->assertNotEmpty($warnings);
+        $this->assertContains($runId, array_column($warnings, 'run_id'));
+        $this->assertStringNotContainsString('Привет', json_encode($warnings, JSON_THROW_ON_ERROR));
+    }
+
+    public function test_sse_and_provider_error_survive_event_recorder_failure(): void
+    {
+        [$conversation] = $this->conversation();
+        $provider = new ExpertStreamingFakeProvider([]);
+        $provider->failure = LLMProviderException::timeout('fake', 1);
+        $this->installRouter($provider);
+        $eventStorageUnavailable = true;
+        DB::connection()->beforeExecuting(static function (string $query) use (&$eventStorageUnavailable): void {
+            if ($eventStorageUnavailable && str_contains($query, 'expert_ai_run_events')) {
+                throw new \RuntimeException('simulated diagnostic event failure');
+            }
+        });
+
+        try {
+            $events = $this->runStream($conversation, 'Привет', function () {});
+        } finally {
+            $eventStorageUnavailable = false;
+        }
+
+        $activities = array_values(array_filter($events, static fn (array $event): bool => $event['event'] === 'activity'));
+        $activitySequences = array_column(array_column($activities, 'data'), 'seq');
+        $terminal = end($events);
+        $runId = $terminal['data']['run_id'] ?? null;
+
+        $this->assertNotEmpty($activities);
+        $this->assertSame(range(1, count($activitySequences)), $activitySequences);
+        $this->assertSame('error', $terminal['event']);
+        $this->assertSame('provider_timeout', $terminal['data']['code']);
+        $this->assertTrue(is_string($runId) && Str::isUuid($runId));
+        $this->assertSame('failed', ExpertAiRun::query()->where('run_id', $runId)->sole()->status);
+        $this->assertSame(0, \App\Models\Expert\ExpertAiRunEvent::query()->where('run_id', $runId)->count());
+    }
+
+    public function test_context_start_error_is_preserved_when_event_recorder_is_unavailable(): void
+    {
+        [$conversation] = $this->conversation();
+        $eventStorageUnavailable = true;
+        DB::connection()->beforeExecuting(static function (string $query) use (&$eventStorageUnavailable): void {
+            if ($eventStorageUnavailable && str_contains($query, 'expert_ai_run_events')) {
+                throw new \RuntimeException('simulated diagnostic event failure');
+            }
+        });
+
+        try {
+            $response = $this->actingAs($conversation->project->user, 'sanctum')
+                ->postJson("/api/expert/conversations/{$conversation->public_id}/messages/stream", [
+                    'content' => 'Проверь отсутствующий материал',
+                    'material_public_ids' => [(string) Str::uuid()],
+                ]);
+        } finally {
+            $eventStorageUnavailable = false;
+        }
+
+        $response->assertNotFound()
+            ->assertJsonPath('code', 'material_context_not_found')
+            ->assertJsonPath('retryable', false)
+            ->assertJsonStructure(['run_id']);
+        $runId = $response->json('run_id');
+        $this->assertTrue(is_string($runId) && Str::isUuid($runId));
+        $durable = ExpertAiRun::query()->where('run_id', $runId)->sole();
+        $this->assertSame('failed', $durable->status);
+        $this->assertSame('material_context_not_found', $durable->error_code);
+        $this->assertSame(0, \App\Models\Expert\ExpertAiRunEvent::query()->where('run_id', $runId)->count());
     }
 
     public function test_failed_pdf_run_releases_lock_and_next_text_message_succeeds(): void

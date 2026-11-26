@@ -11,4 +11,5 @@ class ExpertFinding extends Model
     public function researchObject() { return $this->belongsTo(ExpertResearchObject::class, 'research_object_id'); }
     public function creator() { return $this->belongsTo(User::class, 'created_by'); }
     public function materials() { return $this->belongsToMany(ExpertProjectMaterial::class, 'expert_finding_material'); }
+    public function questions() { return $this->belongsToMany(ExpertQuestion::class, 'expert_question_finding', 'expert_finding_id', 'expert_question_id'); }
 }

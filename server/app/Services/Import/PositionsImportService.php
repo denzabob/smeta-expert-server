@@ -52,6 +52,10 @@ class PositionsImportService
         $kindColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_KIND);
         $priceItemCodeColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_PRICE_ITEM_CODE);
         $heightColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_HEIGHT);
+        $positionIdColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_POSITION_ID);
+        $edgeMaterialIdColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_EDGE_MATERIAL_ID);
+        $edgeMaterialNameColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_EDGE_MATERIAL_NAME);
+        $edgeSchemeColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_EDGE_SCHEME);
 
         if ($widthColumn === null || $lengthColumn === null) {
             throw new RuntimeException('Width and length columns must be mapped before import.');
@@ -66,10 +70,12 @@ class PositionsImportService
 
         // Initialize counters and error collection
         $createdCount = 0;
+        $updatedCount = 0;
         $createdFacadesCount = 0;
         $skippedCount = 0;
         $errors = [];
         $createdIds = [];
+        $seenPositionIds = [];
 
         // Get reader and start from after header row
         $reader = $this->sessionService->getReader($session);
@@ -90,9 +96,42 @@ class PositionsImportService
                     continue;
                 }
 
+                $existingPosition = null;
+                if ($positionIdColumn !== null) {
+                    $positionIdRaw = $rowData[$positionIdColumn] ?? null;
+                    if ($positionIdRaw !== null && trim((string) $positionIdRaw) !== '') {
+                        $positionId = NumericNormalizer::toPositiveInt($positionIdRaw, true);
+                        if ($positionId === null) {
+                            $skippedCount++;
+                            $errors[] = ['row' => $rowNumber, 'reason' => 'ID позиции должен быть положительным целым числом.'];
+                            continue;
+                        }
+                        if (isset($seenPositionIds[$positionId])) {
+                            $skippedCount++;
+                            $errors[] = ['row' => $rowNumber, 'reason' => "ID позиции {$positionId} указан повторно."];
+                            continue;
+                        }
+                        $seenPositionIds[$positionId] = true;
+
+                        $existingPosition = ProjectPosition::query()
+                            ->where('project_id', $project->id)
+                            ->find($positionId);
+                        if (!$existingPosition) {
+                            $skippedCount++;
+                            $errors[] = ['row' => $rowNumber, 'reason' => "Позиция с ID {$positionId} не найдена в этом проекте."];
+                            continue;
+                        }
+                    }
+                }
+
                 // Parse width
                 $widthRaw = $rowData[$widthColumn] ?? null;
-                $width = NumericNormalizer::toPositiveFloat($widthRaw);
+                $width = $existingPosition
+                    ? NumericNormalizer::toFloat($widthRaw)
+                    : NumericNormalizer::toPositiveFloat($widthRaw);
+                if ($existingPosition && $width !== null && $width < 0) {
+                    $width = null;
+                }
                 
                 if ($width === null) {
                     $skippedCount++;
@@ -105,7 +144,12 @@ class PositionsImportService
 
                 // Parse length
                 $lengthRaw = $rowData[$lengthColumn] ?? null;
-                $length = NumericNormalizer::toPositiveFloat($lengthRaw);
+                $length = $existingPosition
+                    ? NumericNormalizer::toFloat($lengthRaw)
+                    : NumericNormalizer::toPositiveFloat($lengthRaw);
+                if ($existingPosition && $length !== null && $length < 0) {
+                    $length = null;
+                }
                 
                 if ($length === null) {
                     $skippedCount++;
@@ -117,9 +161,9 @@ class PositionsImportService
                 }
 
                 // Parse quantity
-                $qty = $defaultQty;
+                $qtyRaw = $qtyColumn !== null ? ($rowData[$qtyColumn] ?? null) : null;
+                $qty = $existingPosition ? (int) $existingPosition->quantity : $defaultQty;
                 if ($qtyColumn !== null) {
-                    $qtyRaw = $rowData[$qtyColumn] ?? null;
                     if ($qtyRaw !== null && $qtyRaw !== '') {
                         $parsedQty = NumericNormalizer::toPositiveInt($qtyRaw, true);
                         if ($parsedQty === null) {
@@ -132,11 +176,11 @@ class PositionsImportService
                         }
                         $qty = $parsedQty;
                     }
-                    // If qtyRaw is empty, use defaultQty
+                    // Empty quantity keeps the current value on updates and uses the configured default on inserts.
                 }
 
                 // Parse custom name
-                $customName = null;
+                $customName = $existingPosition?->custom_name;
                 if ($nameColumn !== null) {
                     $nameRaw = $rowData[$nameColumn] ?? null;
                     if ($nameRaw !== null && trim((string)$nameRaw) !== '') {
@@ -149,7 +193,7 @@ class PositionsImportService
                 $lengthMm = NumericNormalizer::convertToMm($length, $unitsLength);
 
                 // Determine kind (panel or facade)
-                $kind = $defaultKind; // Use default_kind from options
+                $kind = $existingPosition?->kind ?? $defaultKind;
                 if ($kindColumn !== null) {
                     $kindRaw = trim(mb_strtolower((string)($rowData[$kindColumn] ?? '')));
                     if (in_array($kindRaw, ['facade', 'фасад', 'f'])) {
@@ -157,6 +201,12 @@ class PositionsImportService
                     } elseif (in_array($kindRaw, ['panel', 'панель', 'p'])) {
                         $kind = 'panel';
                     }
+                }
+
+                if ($existingPosition && $kind !== $existingPosition->kind) {
+                    $skippedCount++;
+                    $errors[] = ['row' => $rowNumber, 'reason' => 'Изменение типа существующей детали через импорт не поддерживается.'];
+                    continue;
                 }
 
                 // If height column is mapped, use that as length (height→length for facades)
@@ -168,6 +218,89 @@ class PositionsImportService
                     }
                 }
 
+                $edgeMaterial = ['mapped' => false, 'material_id' => null, 'error' => null];
+                $edgeScheme = $existingPosition?->edge_scheme ?: 'none';
+                if ($kind !== 'facade') {
+                    if ($edgeSchemeColumn !== null) {
+                        $edgeScheme = $this->normalizeEdgeScheme($rowData[$edgeSchemeColumn] ?? null);
+                        if ($edgeScheme === null) {
+                            $skippedCount++;
+                            $errors[] = ['row' => $rowNumber, 'reason' => 'Неизвестная схема кромления. Допустимы: ' . implode(', ', ProjectPosition::EDGE_SCHEMES) . '.'];
+                            continue;
+                        }
+                    }
+
+                    if ($edgeSchemeColumn !== null && $edgeScheme === 'none') {
+                        $edgeMaterial = [
+                            'mapped' => $edgeMaterialIdColumn !== null || $edgeMaterialNameColumn !== null,
+                            'material_id' => null,
+                            'error' => null,
+                        ];
+                    } else {
+                        $edgeMaterial = $this->resolveEdgeMaterial(
+                            $rowData,
+                            $edgeMaterialIdColumn,
+                            $edgeMaterialNameColumn
+                        );
+                    }
+                    if ($edgeMaterial['error'] !== null) {
+                        $skippedCount++;
+                        $errors[] = ['row' => $rowNumber, 'reason' => $edgeMaterial['error']];
+                        continue;
+                    }
+
+                    if ($edgeSchemeColumn === null && $edgeMaterial['material_id'] !== null && $edgeScheme === 'none') {
+                        $skippedCount++;
+                        $errors[] = ['row' => $rowNumber, 'reason' => 'Для материала кромки укажите схему кромления, отличную от none.'];
+                        continue;
+                    }
+                }
+
+                if ($existingPosition) {
+                    $updates = [
+                        'width' => $widthMm,
+                        'length' => $lengthMm,
+                    ];
+
+                    if ($kindColumn !== null) {
+                        $updates['kind'] = $kind;
+                    }
+                    if ($qtyColumn !== null && $qtyRaw !== null && $qtyRaw !== '') {
+                        $updates['quantity'] = $qty;
+                    }
+                    if ($nameColumn !== null) {
+                        $updates['custom_name'] = $customName;
+                    }
+
+                    if ($kind === 'facade') {
+                        $updates['edge_material_id'] = null;
+                        $updates['edge_scheme'] = 'none';
+
+                        if ($priceItemCodeColumn !== null) {
+                            $priceItemCode = trim((string) ($rowData[$priceItemCodeColumn] ?? ''));
+                            if ($priceItemCode !== '') {
+                                $skippedCount++;
+                                $errors[] = ['row' => $rowNumber, 'reason' => 'Изменение фасадного материала по коду доступно только для новых строк.'];
+                                continue;
+                            }
+                        }
+                    } else {
+                        if ($edgeMaterial['mapped']) {
+                            $updates['edge_material_id'] = $edgeMaterial['material_id'];
+                        }
+                        if ($edgeSchemeColumn !== null) {
+                            $updates['edge_scheme'] = $edgeScheme;
+                            if ($edgeScheme === 'none') {
+                                $updates['edge_material_id'] = null;
+                            }
+                        }
+                    }
+
+                    $existingPosition->fill($updates)->save();
+                    $updatedCount++;
+                    continue;
+                }
+
                 // Build base record
                 $record = [
                     'project_id' => $project->id,
@@ -176,6 +309,8 @@ class PositionsImportService
                     'length' => $lengthMm,
                     'quantity' => $qty,
                     'custom_name' => $customName,
+                    'edge_material_id' => $kind === 'facade' ? null : $edgeMaterial['material_id'],
+                    'edge_scheme' => $kind === 'facade' ? 'none' : $edgeScheme,
                     'created_at' => now(),
                     'updated_at' => now(),
                 ];
@@ -243,6 +378,7 @@ class PositionsImportService
             // Update session status
             $result = [
                 'created_count' => $createdCount,
+                'updated_count' => $updatedCount,
                 'created_facades_count' => $createdFacadesCount,
                 'skipped_count' => $skippedCount,
                 'errors_count' => count($errors),
@@ -257,6 +393,7 @@ class PositionsImportService
                 'session_id' => $session->id,
                 'project_id' => $project->id,
                 'created' => $createdCount,
+                'updated' => $updatedCount,
                 'skipped' => $skippedCount,
                 'errors' => count($errors),
             ]);
@@ -279,6 +416,7 @@ class PositionsImportService
             $session->result = [
                 'error' => $e->getMessage(),
                 'created_count' => $createdCount,
+                'updated_count' => $updatedCount,
                 'skipped_count' => $skippedCount,
                 'errors' => $errors,
             ];
@@ -323,6 +461,86 @@ class PositionsImportService
     }
 
     /**
+     * Resolve an edge material from an ID or an exact, unambiguous name/article.
+     *
+     * @return array{mapped: bool, material_id: int|null, error: string|null}
+     */
+    private function resolveEdgeMaterial(array $rowData, ?int $idColumn, ?int $nameColumn): array
+    {
+        if ($idColumn === null && $nameColumn === null) {
+            return ['mapped' => false, 'material_id' => null, 'error' => null];
+        }
+
+        $idRaw = $idColumn !== null ? ($rowData[$idColumn] ?? null) : null;
+        $nameRaw = $nameColumn !== null ? trim((string) ($rowData[$nameColumn] ?? '')) : '';
+        if ($idRaw !== null && trim((string) $idRaw) !== '') {
+            $id = NumericNormalizer::toPositiveInt($idRaw, true);
+            if ($id === null) {
+                return ['mapped' => true, 'material_id' => null, 'error' => 'ID материала кромки должен быть положительным целым числом.'];
+            }
+
+            $material = Material::query()
+                ->where('type', Material::TYPE_EDGE)
+                ->find($id);
+            if (!$material) {
+                return ['mapped' => true, 'material_id' => null, 'error' => "Материал кромки с ID {$id} не найден."];
+            }
+
+            if ($nameRaw !== '' && !in_array(
+                mb_strtolower($nameRaw),
+                array_filter([
+                    mb_strtolower((string) $material->name),
+                    $material->article ? mb_strtolower((string) $material->article) : null,
+                ]),
+                true,
+            )) {
+                return ['mapped' => true, 'material_id' => null, 'error' => "Название материала кромки не совпадает с ID {$id}."];
+            }
+
+            return ['mapped' => true, 'material_id' => (int) $material->id, 'error' => null];
+        }
+
+        if ($nameRaw !== '') {
+            $matches = Material::query()
+                ->where('type', Material::TYPE_EDGE)
+                ->where(function ($query) use ($nameRaw): void {
+                    $query->where('name', $nameRaw)
+                        ->orWhere('article', $nameRaw);
+                })
+                ->get(['id'])
+                ->unique('id')
+                ->values();
+
+            if ($matches->count() === 0) {
+                return ['mapped' => true, 'material_id' => null, 'error' => "Материал кромки «{$nameRaw}» не найден по точному названию или артикулу."];
+            }
+            if ($matches->count() > 1) {
+                return ['mapped' => true, 'material_id' => null, 'error' => "Название материала кромки «{$nameRaw}» неоднозначно. Укажите ID материала."];
+            }
+
+            return ['mapped' => true, 'material_id' => (int) $matches->first()->id, 'error' => null];
+        }
+
+        return ['mapped' => true, 'material_id' => null, 'error' => null];
+    }
+
+    private function normalizeEdgeScheme(mixed $value): ?string
+    {
+        $raw = trim((string) ($value ?? ''));
+        if ($raw === '') {
+            return 'none';
+        }
+
+        foreach (ProjectPosition::EDGE_SCHEMES as $scheme) {
+            if (mb_strtolower($raw) === mb_strtolower($scheme)) {
+                return $scheme;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Get a preview of what will be imported (dry run).
      *
      * @param ImportSession $session The import session
@@ -341,6 +559,11 @@ class PositionsImportService
         $lengthColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_LENGTH);
         $qtyColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_QTY);
         $nameColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_NAME);
+        $kindColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_KIND);
+        $positionIdColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_POSITION_ID);
+        $edgeMaterialIdColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_EDGE_MATERIAL_ID);
+        $edgeMaterialNameColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_EDGE_MATERIAL_NAME);
+        $edgeSchemeColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_EDGE_SCHEME);
 
         if ($widthColumn === null || $lengthColumn === null) {
             throw new RuntimeException('Width and length columns must be mapped.');
@@ -355,6 +578,7 @@ class PositionsImportService
 
         $preview = [];
         $count = 0;
+        $seenPositionIds = [];
 
         foreach ($reader->iterateRows($startRow, $session->sheet_index) as $rowIndex => $rowData) {
             if ($count >= $maxRows) {
@@ -369,7 +593,6 @@ class PositionsImportService
             $nameRaw = $nameColumn !== null ? ($rowData[$nameColumn] ?? null) : null;
 
             // Determine kind for preview
-            $kindColumn = $session->getColumnIndexForField(ImportColumnMapping::FIELD_KIND);
             $kind = $defaultKind;
             if ($kindColumn !== null) {
                 $kindRaw = trim(mb_strtolower((string)($rowData[$kindColumn] ?? '')));
@@ -388,16 +611,99 @@ class PositionsImportService
 
             $status = 'ok';
             $error = null;
+            $positionIdRaw = $positionIdColumn !== null ? ($rowData[$positionIdColumn] ?? null) : null;
+            $positionId = null;
+            $action = 'create';
+            $existingPosition = null;
+
+            if ($positionIdRaw !== null && trim((string) $positionIdRaw) !== '') {
+                $positionId = NumericNormalizer::toPositiveInt($positionIdRaw, true);
+                if ($positionId === null) {
+                    $status = 'error';
+                    $error = 'ID позиции должен быть положительным целым числом.';
+                } elseif (isset($seenPositionIds[$positionId])) {
+                    $status = 'error';
+                    $error = "ID позиции {$positionId} указан повторно.";
+                } else {
+                    $seenPositionIds[$positionId] = true;
+                    $existingPosition = ProjectPosition::query()
+                        ->where('project_id', $session->project_id)
+                        ->find($positionId);
+                    if ($existingPosition) {
+                        $action = 'update';
+                        $kindRaw = $kindColumn !== null ? trim(mb_strtolower((string) ($rowData[$kindColumn] ?? ''))) : '';
+                        if ($kindRaw === '') {
+                            $kind = $existingPosition->kind;
+                        } elseif ($kind !== $existingPosition->kind) {
+                            $status = 'error';
+                            $error = 'Изменение типа существующей детали через импорт не поддерживается.';
+                        }
+                    } else {
+                        $status = 'error';
+                        $error = "Позиция с ID {$positionId} не найдена в этом проекте.";
+                    }
+                }
+            }
+
+            if ($existingPosition && ($qtyColumn === null || $qtyRaw === null || $qtyRaw === '')) {
+                $qty = (int) $existingPosition->quantity;
+            }
+
+            if ($existingPosition) {
+                $width = NumericNormalizer::toFloat($widthRaw);
+                $length = NumericNormalizer::toFloat($lengthRaw);
+                if ($width !== null && $width < 0) {
+                    $width = null;
+                }
+                if ($length !== null && $length < 0) {
+                    $length = null;
+                }
+            }
 
             if ($width === null) {
                 $status = 'error';
-                $error = 'Invalid width';
+                $error ??= 'Invalid width';
             } elseif ($length === null) {
                 $status = 'error';
-                $error = 'Invalid length';
+                $error ??= 'Invalid length';
             } elseif ($qty === null) {
                 $status = 'error';
-                $error = 'Invalid quantity';
+                $error ??= 'Invalid quantity';
+            }
+
+            $edgeMaterial = ['mapped' => false, 'material_id' => null, 'error' => null];
+            $edgeScheme = $existingPosition?->edge_scheme ?: 'none';
+            if ($kind !== 'facade') {
+                if ($edgeSchemeColumn !== null) {
+                    $edgeScheme = $this->normalizeEdgeScheme($rowData[$edgeSchemeColumn] ?? null);
+                    if ($edgeScheme === null) {
+                        $status = 'error';
+                        $error ??= 'Неизвестная схема кромления.';
+                    }
+                }
+
+                if ($edgeSchemeColumn !== null && $edgeScheme === 'none') {
+                    $edgeMaterial = [
+                        'mapped' => $edgeMaterialIdColumn !== null || $edgeMaterialNameColumn !== null,
+                        'material_id' => null,
+                        'error' => null,
+                    ];
+                } else {
+                    $edgeMaterial = $this->resolveEdgeMaterial(
+                        $rowData,
+                        $edgeMaterialIdColumn,
+                        $edgeMaterialNameColumn
+                    );
+                }
+                if ($edgeMaterial['error'] !== null) {
+                    $status = 'error';
+                    $error ??= $edgeMaterial['error'];
+                }
+
+                if ($edgeSchemeColumn === null && $edgeMaterial['material_id'] !== null && $edgeScheme === 'none') {
+                    $status = 'error';
+                    $error ??= 'Для материала кромки укажите схему кромления.';
+                }
             }
 
             $preview[] = [
@@ -407,6 +713,10 @@ class PositionsImportService
                     'length' => $lengthRaw,
                     'qty' => $qtyRaw,
                     'name' => $nameRaw,
+                    'position_id' => $positionIdRaw,
+                    'edge_material_id' => $edgeMaterialIdColumn !== null ? ($rowData[$edgeMaterialIdColumn] ?? null) : null,
+                    'edge_material_name' => $edgeMaterialNameColumn !== null ? ($rowData[$edgeMaterialNameColumn] ?? null) : null,
+                    'edge_scheme' => $edgeSchemeColumn !== null ? ($rowData[$edgeSchemeColumn] ?? null) : null,
                 ],
                 'parsed' => [
                     'width_mm' => $width !== null ? NumericNormalizer::convertToMm($width, $unitsLength) : null,
@@ -414,6 +724,10 @@ class PositionsImportService
                     'qty' => $qty,
                     'name' => $nameRaw !== null && trim((string)$nameRaw) !== '' ? trim((string)$nameRaw) : null,
                     'kind' => $kind,
+                    'position_id' => $positionId,
+                    'action' => $action,
+                    'edge_material_id' => $edgeMaterial['material_id'],
+                    'edge_scheme' => $edgeScheme,
                 ],
                 'status' => $status,
                 'error' => $error,

@@ -71,6 +71,8 @@ export interface ExpertConversation {
 
 export type ExpertMaterialKind = 'document' | 'image' | 'spreadsheet' | 'video' | 'other'
 export type ExpertMaterialStatus = 'Загружен' | 'Обработан' | 'Обрабатывается' | 'Ошибка'
+export type ExpertMaterialSource = 'court' | 'party' | 'customer' | 'expert'
+export type ExpertMaterialReceivedVia = 'paper' | 'electronic' | 'court_review'
 
 export interface ExpertProjectMaterial {
   id: string
@@ -88,6 +90,20 @@ export interface ExpertProjectMaterial {
   sizeBytes?: number
   createdAt?: string
   updatedAt?: string
+  source?: ExpertMaterialSource
+  receivedAt?: string
+  receivedVia?: ExpertMaterialReceivedVia
+  coverMaterialId?: string
+  volumeId?: string
+}
+
+export interface ExpertVolume {
+  id: string
+  number: number
+  title: string
+  sheetFrom?: number
+  sheetTo?: number
+  materialsCount?: number
 }
 
 export interface ExpertResearchObject {
@@ -96,6 +112,64 @@ export interface ExpertResearchObject {
   type?: string
   description?: string
   sortOrder?: number
+  address?: string
+  cadastralNumbers?: string[]
+  characteristics?: string
+  planMaterialId?: string
+  planReference?: string
+}
+
+export interface ExpertResearchObjectInput {
+  name: string
+  type?: string | null
+  description?: string | null
+  address?: string | null
+  cadastralNumbers?: string[] | null
+  characteristics?: string | null
+  planMaterialId?: string | null
+  planReference?: string | null
+}
+
+export type ExpertPartyRole = 'plaintiff' | 'defendant' | 'third_party' | 'representative' | 'customer'
+
+export interface ExpertPartyContacts {
+  phone?: string
+  email?: string
+  address?: string
+}
+
+export interface ExpertParty {
+  id: string
+  role: ExpertPartyRole
+  name: string
+  innOgrn?: string
+  contacts: ExpertPartyContacts
+}
+
+export type ExpertPaymentStatus = 'unpaid' | 'partial' | 'paid'
+
+export interface ExpertPaymentDetails {
+  cost?: number
+  depositAmount?: number
+  paymentStatus?: ExpertPaymentStatus
+  invoiceMaterialId?: string
+}
+
+export type ExpertQuestionOrigin = 'ruling' | 'additional' | 'court_session' | 'expert_initiative'
+export type ExpertQuestionStatus = 'not_started' | 'in_progress' | 'conclusion_formulated' | 'conclusion_confirmed' | 'impossible_to_answer'
+
+export interface ExpertQuestion {
+  id: string
+  number: number
+  textVerbatim: string
+  textWorking?: string
+  sourceMaterialId?: string
+  sourcePageNumber?: number
+  origin?: ExpertQuestionOrigin
+  status: ExpertQuestionStatus
+  impossibleReason?: string
+  researchObjectIds: string[]
+  findingIds: string[]
 }
 
 export type ExpertProjectMode = 'demo' | 'real'
@@ -180,7 +254,19 @@ export interface ExpertReportRevision {
   description?: string
 }
 
-export interface ExpertProject {
+interface ExpertContractDetails {
+  contractNumber?: string
+  contractDate?: string
+  contractSubject?: string
+}
+
+export interface ExpertProject extends ExpertContractDetails, ExpertPaymentDetails {
+  caseDetails?: import('./caseDetails').ExpertCaseDetails
+  questionRecords?: ExpertQuestion[]
+  receivedAt?: string
+  deadlineAt?: string
+  issuedAt?: string
+  deadlineHistory?: ExpertDeadlineHistory[]
   id: string
   title: string
   profile: ExpertDomainProfile
@@ -196,6 +282,7 @@ export interface ExpertProject {
   conversations: ExpertConversation[]
   materials: ExpertProjectMaterial[]
   researchObjects: ExpertResearchObject[]
+  parties?: ExpertParty[]
   findings: ExpertFinding[]
   normatives: ExpertNormative[]
   reportSections: ExpertReportSection[]
@@ -204,7 +291,8 @@ export interface ExpertProject {
   counts?: ExpertProjectCounts
 }
 
-export interface ExpertProjectDraft {
+export interface ExpertProjectDraft extends ExpertContractDetails {
+  caseDetails?: import('./caseDetails').ExpertCaseDetails
   title: string
   direction: string
   workType: string
@@ -213,4 +301,12 @@ export interface ExpertProjectDraft {
   address: string
   researchDate: string
   questions: string[]
+}
+
+export interface ExpertDeadlineHistory {
+  id: string
+  oldDeadline?: string
+  newDeadline: string
+  basisMaterialId?: string
+  createdAt?: string
 }

@@ -1,9 +1,9 @@
 import { computed, ref } from 'vue'
-import { expertApi, type ExpertDownloadOptions, type ExpertUploadOptions } from '../api'
+import { expertApi, ExpertMaterialDuplicateError, type ExpertDownloadOptions, type ExpertMaterialDuplicate, type ExpertUploadOptions } from '../api'
 import { describeMaterialFile, formatMaterialSize, type ExpertMaterialAccent } from '../materialPresentation'
 import type { ExpertMaterialKind, ExpertProjectMaterial } from '../types'
 
-export type MaterialUploadState = 'queued' | 'uploading' | 'processing' | 'completed' | 'error'
+export type MaterialUploadState = 'queued' | 'uploading' | 'processing' | 'completed' | 'error' | 'duplicate'
 
 export interface ExpertMaterialUploadItem {
   id: string
@@ -18,6 +18,8 @@ export interface ExpertMaterialUploadItem {
   state: MaterialUploadState
   progress: number
   error?: unknown
+  duplicateCandidates?: ExpertMaterialDuplicate[]
+  allowDuplicate?: boolean
 }
 
 export interface ExpertMaterialImagePreview {
@@ -106,9 +108,18 @@ export function useExpertMaterialTransfers(
     processQueue(projectId)
   }
 
+  function confirmDuplicateUpload(projectId: string, id: string) {
+    const item = uploads.value.find((candidate) => candidate.id === id)
+    if (!item || item.state !== 'duplicate') return
+
+    updateUpload(id, { state: 'queued', progress: 0, error: undefined, allowDuplicate: true })
+    queuedUploadIds.push(id)
+    processQueue(projectId)
+  }
+
   function removeUpload(id: string) {
     const item = uploads.value.find((candidate) => candidate.id === id)
-    if (!item || item.state !== 'error') return
+    if (!item || (item.state !== 'error' && item.state !== 'duplicate')) return
 
     uploads.value = uploads.value.filter((candidate) => candidate.id !== id)
     uploadCallbacks.delete(id)
@@ -267,6 +278,7 @@ export function useExpertMaterialTransfers(
     try {
       const material = await api.uploadMaterial(projectId, item.file, {
         onProgress: (progress) => updateUpload(item.id, { progress }),
+        allowDuplicate: item.allowDuplicate,
       })
       updateUpload(item.id, { state: 'completed', progress: 100 })
       const onCompleted = uploadCallbacks.get(item.id)
@@ -274,7 +286,11 @@ export function useExpertMaterialTransfers(
       uploads.value = uploads.value.filter((candidate) => candidate.id !== item.id)
       onCompleted?.(material)
     } catch (error) {
-      updateUpload(item.id, { state: 'error', error })
+      if (error instanceof ExpertMaterialDuplicateError) {
+        updateUpload(item.id, { state: 'duplicate', error, duplicateCandidates: error.duplicates })
+      } else {
+        updateUpload(item.id, { state: 'error', error })
+      }
     }
   }
 
@@ -317,6 +333,7 @@ export function useExpertMaterialTransfers(
     thumbnailPreviews,
     queueUploads,
     retryUpload,
+    confirmDuplicateUpload,
     removeUpload,
     clearUploads,
     downloadMaterial,

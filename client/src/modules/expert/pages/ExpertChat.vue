@@ -127,6 +127,7 @@
         @attachment="handleAttachment"
         @attach-files="attachComposerFiles"
         @retry-upload="retryComposerUpload"
+        @confirm-duplicate-upload="confirmDuplicateComposerUpload"
         @remove-upload="removeFailedComposerUpload"
         @remove-material-context="removeComposerMaterialContext"
         @remove-context="removeContext"
@@ -185,7 +186,7 @@
         @confirm="confirmLibrarySelection"
       />
     </v-dialog>
-    <ExpertMaterialDrawer v-if="materialDrawerOpen" v-model="materialDrawerOpen" :material="selectedMaterial" :project-mode="projectMode" :image-preview="selectedMaterial ? transfers.imagePreviews.value[selectedMaterial.id] : undefined" :downloading="selectedMaterial ? transfers.isDownloading(selectedMaterial.id) : false" @action="handleMaterialAction" />
+    <ExpertMaterialDrawer v-if="materialDrawerOpen" v-model="materialDrawerOpen" :material="selectedMaterial" :project-materials="project.materials" :volumes="projectVolumes" :project-mode="projectMode" :image-preview="selectedMaterial ? transfers.imagePreviews.value[selectedMaterial.id] : undefined" :downloading="selectedMaterial ? transfers.isDownloading(selectedMaterial.id) : false" @action="handleMaterialAction" @receipt-saved="receiptSaved" @volume-changed="volumeChanged" />
 
     <v-snackbar v-model="snackbarOpen" :timeout="2600">{{ snackbarText }}</v-snackbar>
   </div>
@@ -224,7 +225,7 @@ import { useExpertMaterialTransfers } from '../composables/useExpertMaterialTran
 import { clearExpertLastConversation, expertLastConversationStorageKey, readExpertLastConversation, readExpertMode, selectInitialExpertConversation, writeExpertLastConversation, writeExpertMode } from '../lastConversation'
 import { expertApi, isExpertMaterialContextError, mapExpertApiError } from '../api'
 import type { ExpertMaterialSelectionLimits } from '../fileBrowser'
-import type { ExpertChatMode, ExpertConversation, ExpertMessage, ExpertMessageFeedback, ExpertMessageMaterialContext, ExpertProject, ExpertProjectMaterial, ExpertProjectMode, ExpertRunDiagnostic } from '../types'
+import type { ExpertChatMode, ExpertConversation, ExpertMessage, ExpertMessageFeedback, ExpertMessageMaterialContext, ExpertProject, ExpertProjectMaterial, ExpertProjectMode, ExpertRunDiagnostic, ExpertVolume } from '../types'
 
 const props = defineProps<{ project: ExpertProject; projectMode: ExpertProjectMode }>()
 const { mdAndDown } = useDisplay()
@@ -272,6 +273,7 @@ const activeMaterialCountLabel = computed(() => {
 const contextSaving = ref(false)
 const materialDrawerOpen = ref(false)
 const selectedMaterial = ref<ExpertProjectMaterial | null>(null)
+const projectVolumes = ref<ExpertVolume[]>([])
 const composerUploadItems = computed(() => transfers.uploads.value)
 const composerImagePreviews = computed(() => transfers.imagePreviews.value)
 const composerSendBlockedReason = computed(() => getExpertChatAttachmentSendBlockReason(
@@ -867,13 +869,18 @@ async function persistMessage(message: ExpertMessage) {
   } catch (error) {
     const mapped = mapExpertApiError(error)
     if (isExpertMaterialContextError(mapped.code)) restoreMessageMaterialContext(message)
-    if (localAssistantId && findMessage(localAssistantId)?.text) {
+    const partialAssistant = localAssistantId ? findMessage(localAssistantId) : undefined
+    if (partialAssistant?.text && localAssistantId) {
       updateMessageDelivery(localAssistantId, 'error', mapped.message)
+      updateMessageDiagnostic(localAssistantId, mapped.diagnostic)
     } else if (localAssistantId) {
       removeMessage(localAssistantId)
       discardTimelineRun(localAssistantId)
     }
-    if (!localAssistantId || !findMessage(localAssistantId)?.text) updateMessageDelivery(persistedUserId, 'error', mapped.message)
+    if (!partialAssistant?.text) {
+      updateMessageDelivery(persistedUserId, 'error', mapped.message)
+      updateMessageDiagnostic(persistedUserId, mapped.diagnostic)
+    }
     resetTransientGenerationState()
   }
 }
@@ -944,8 +951,11 @@ async function continueMessage(assistantId: string) {
       },
     }, activeAbort.value.signal, assistantId)
   } catch (error) {
-    if ((error as DOMException).name !== 'AbortError') updateMessageDelivery(assistantId, 'error', mapExpertApiError(error).message)
-    else updateMessageDelivery(assistantId, 'sent')
+    if ((error as DOMException).name !== 'AbortError') {
+      const mapped = mapExpertApiError(error)
+      updateMessageDelivery(assistantId, 'error', mapped.message)
+      updateMessageDiagnostic(assistantId, mapped.diagnostic)
+    } else updateMessageDelivery(assistantId, 'sent')
   } finally {
     resetTransientGenerationState()
   }
@@ -1123,8 +1133,49 @@ function handleMaterialAction(action: string) {
   }
 }
 
+function receiptSaved(material: ExpertProjectMaterial) {
+  const index = props.project.materials.findIndex((item) => item.id === material.id)
+  if (index >= 0) props.project.materials.splice(index, 1, material)
+  selectedMaterial.value = material
+  snackbarText.value = 'Сведения о поступлении сохранены.'
+  snackbarOpen.value = true
+}
+
+function volumeChanged(material: ExpertProjectMaterial) {
+  const index = props.project.materials.findIndex((item) => item.id === material.id)
+  if (index >= 0) props.project.materials.splice(index, 1, material)
+  selectedMaterial.value = material
+  projectVolumes.value = projectVolumes.value.map((volume) => ({
+    ...volume,
+    materialsCount: props.project.materials.filter((item) => item.volumeId === volume.id).length,
+  }))
+  snackbarText.value = 'Том материала изменён.'
+  snackbarOpen.value = true
+}
+
+let volumeRequestSequence = 0
+async function loadProjectVolumes() {
+  const sequence = ++volumeRequestSequence
+  if (props.projectMode !== 'real') {
+    projectVolumes.value = []
+    return
+  }
+  projectVolumes.value = []
+  try {
+    projectVolumes.value = await expertApi.listVolumes(props.project.id)
+  } catch (error) {
+    if (sequence !== volumeRequestSequence) return
+    snackbarText.value = `Не удалось загрузить тома: ${mapExpertApiError(error).message}`
+    snackbarOpen.value = true
+  }
+}
+
 function retryComposerUpload(id: string) {
   if (props.projectMode === 'real') transfers.retryUpload(props.project.id, id)
+}
+
+function confirmDuplicateComposerUpload(id: string) {
+  if (props.projectMode === 'real') transfers.confirmDuplicateUpload(props.project.id, id)
 }
 
 function removeFailedComposerUpload(id: string) {
@@ -1197,7 +1248,7 @@ function selectWholeProject() {
   contextChips.value = selectWholeProjectChatContext()
 }
 
-watch(() => props.project.id, () => { void requestConversations() }, { immediate: true })
+watch(() => [props.project.id, props.projectMode], () => { void requestConversations(); void loadProjectVolumes() }, { immediate: true })
 watch(conversationId, (id) => {
   composerMaterialContexts.value = []
   activeMaterials.value = []

@@ -8,6 +8,7 @@
 
     <v-progress-linear v-if="loading" indeterminate color="primary" class="mb-3" />
     <v-alert v-if="errorMessage" type="error" variant="tonal" density="compact" class="mb-3">{{ errorMessage }}</v-alert>
+    <v-alert v-if="volumeError" type="warning" variant="tonal" density="compact" class="mb-3">Не удалось загрузить список томов: {{ volumeError }}</v-alert>
     <v-alert v-if="failedUploads.length" type="error" variant="tonal" density="compact" class="mb-3">
       Не удалось загрузить {{ failedUploads.length }} {{ pluralizeFiles(failedUploads.length) }}. Повторите загрузку только для отмеченных файлов.
     </v-alert>
@@ -26,13 +27,26 @@
             color="primary"
           ><span class="expert-material-card__progress-value">{{ item.state === 'queued' ? '…' : `${item.progress}%` }}</span></v-progress-circular>
         </div>
-        <div class="expert-material-card__body"><strong :title="item.name">{{ item.name }}</strong><span>{{ item.format }} · {{ item.size }}</span><small v-if="item.state === 'error'" class="expert-material-card__upload-error">{{ uploadError(item) }}</small></div>
+        <div class="expert-material-card__body"><strong :title="item.name">{{ item.name }}</strong><span>{{ item.format }} · {{ item.size }}</span><small v-if="item.state === 'error'" class="expert-material-card__upload-error">{{ uploadError(item) }}</small><small v-if="item.state === 'duplicate'" class="expert-material-card__duplicate-warning">Совпадает с: {{ item.duplicateCandidates?.map((candidate) => candidate.name).join(', ') }}</small></div>
         <div class="expert-material-card__status">
-          <v-chip size="x-small" variant="tonal" :color="item.state === 'error' ? 'error' : item.state === 'completed' ? undefined : 'primary'" :title="item.state === 'error' ? uploadError(item) : undefined">{{ uploadStateLabel(item.state) }}</v-chip>
+          <v-chip size="x-small" variant="tonal" :color="item.state === 'error' ? 'error' : item.state === 'duplicate' ? 'warning' : item.state === 'completed' ? undefined : 'primary'" :title="item.state === 'error' ? uploadError(item) : undefined">{{ uploadStateLabel(item.state) }}</v-chip>
         </div>
         <v-btn v-if="item.state === 'error'" class="expert-material-card__transfer-action" color="primary" variant="tonal" size="small" icon="mdi-reload" :aria-label="`Повторить загрузку: ${item.name}`" @click="retryUpload(item.id)"><v-tooltip activator="parent" location="bottom">Повторить</v-tooltip></v-btn>
+        <div v-else-if="item.state === 'duplicate'" class="expert-material-card__duplicate-actions">
+          <v-btn size="x-small" color="warning" variant="tonal" @click="confirmDuplicateUpload(item.id)">Загрузить всё равно</v-btn>
+          <v-btn size="x-small" variant="text" @click="transfers.removeUpload(item.id)">Отмена</v-btn>
+        </div>
       </article>
     </div>
+
+    <ExpertVolumesPanel
+      v-if="projectMode === 'real'"
+      :project-id="props.project.id"
+      :volumes="volumes"
+      :materials="props.project.materials"
+      @update:volumes="volumes = $event"
+      @volume-deleted="volumeDeleted"
+    />
 
     <ExpertFileBrowser
       v-model:selected-ids="selectedIds"
@@ -62,11 +76,15 @@
       v-if="drawerOpen"
       v-model="drawerOpen"
       :material="selectedMaterial"
+      :project-materials="props.project.materials"
+      :volumes="volumes"
       :project-mode="projectMode"
       :image-preview="selectedMaterial ? imagePreview(selectedMaterial.id) : undefined"
       :downloading="selectedMaterial ? isDownloading(selectedMaterial.id) : false"
       :download-progress="selectedMaterial ? downloadProgress(selectedMaterial.id) : undefined"
       @action="handleDrawerAction"
+      @receipt-saved="receiptSaved"
+      @volume-changed="volumeChanged"
       @image-error="selectedMaterial && markImagePreviewError(selectedMaterial.id)"
     />
 
@@ -91,10 +109,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import ExpertMaterialDrawer from '../components/materials/ExpertMaterialDrawer.vue'
+import ExpertVolumesPanel from '../components/materials/ExpertVolumesPanel.vue'
 import ExpertFileBrowser from '../components/files/ExpertFileBrowser.vue'
 import { useExpertMaterialTransfers, type ExpertMaterialUploadItem } from '../composables/useExpertMaterialTransfers'
 import { expertApi, mapExpertApiError } from '../api'
-import type { ExpertProject, ExpertProjectMaterial, ExpertProjectMode } from '../types'
+import type { ExpertProject, ExpertProjectMaterial, ExpertProjectMode, ExpertVolume } from '../types'
 
 const props = defineProps<{ project: ExpertProject; projectMode: ExpertProjectMode }>()
 const selectedIds = ref<string[]>([])
@@ -102,6 +121,8 @@ const drawerOpen = ref(false)
 const selectedMaterial = ref<ExpertProjectMaterial | null>(null)
 const loading = ref(false)
 const errorMessage = ref('')
+const volumeError = ref('')
+const volumes = ref<ExpertVolume[]>([])
 const fileInput = ref<HTMLInputElement | null>(null)
 const snackbarOpen = ref(false)
 const snackbarText = ref('')
@@ -118,17 +139,30 @@ const thumbnailPreviews = computed(() => transfers.thumbnailPreviews.value)
 
 async function loadMaterials() {
   const sequence = ++loadSequence
-  if (props.projectMode === 'demo') { loading.value = false; errorMessage.value = ''; return }
+  if (props.projectMode === 'demo') { loading.value = false; errorMessage.value = ''; volumeError.value = ''; volumes.value = []; return }
   const targetProject = props.project
   loading.value = true
   errorMessage.value = ''
+  volumeError.value = ''
+  volumes.value = []
   try {
-    const loaded = await expertApi.listMaterials(targetProject.id)
+    const [materialsResult, volumesResult] = await Promise.allSettled([
+      expertApi.listMaterials(targetProject.id),
+      expertApi.listVolumes(targetProject.id),
+    ])
     if (sequence !== loadSequence) return
-    targetProject.materials = loaded
-    targetProject.counts && (targetProject.counts.materials = loaded.length)
-  } catch (error) {
-    if (sequence === loadSequence) errorMessage.value = mapExpertApiError(error).message
+    if (materialsResult.status === 'fulfilled') {
+      targetProject.materials = materialsResult.value
+      targetProject.counts && (targetProject.counts.materials = materialsResult.value.length)
+    } else {
+      errorMessage.value = mapExpertApiError(materialsResult.reason).message
+    }
+    if (volumesResult.status === 'fulfilled') {
+      volumes.value = volumesResult.value
+      volumeError.value = ''
+    } else {
+      volumeError.value = mapExpertApiError(volumesResult.reason).message
+    }
   } finally {
     if (sequence === loadSequence) loading.value = false
   }
@@ -160,6 +194,10 @@ function retryUpload(id: string) {
   transfers.retryUpload(props.project.id, id)
 }
 
+function confirmDuplicateUpload(id: string) {
+  transfers.confirmDuplicateUpload(props.project.id, id)
+}
+
 async function download(material: ExpertProjectMaterial) {
   if (props.projectMode === 'demo') {
     showSnackbar('Скачивание недоступно в демонстрационном проекте.')
@@ -184,6 +222,10 @@ async function confirmRemove() {
     await expertApi.deleteMaterial(material.id)
     props.project.materials = props.project.materials.filter((item) => item.id !== material.id)
     props.project.counts && (props.project.counts.materials = props.project.materials.length)
+    volumes.value = volumes.value.map((volume) => ({
+      ...volume,
+      materialsCount: props.project.materials.filter((item) => item.volumeId === volume.id).length,
+    }))
     transfers.releaseImagePreview(material.id)
     if (selectedMaterial.value?.id === material.id) {
       drawerOpen.value = false
@@ -205,6 +247,28 @@ function openMaterial(material: ExpertProjectMaterial) {
   selectedMaterial.value = material
   drawerOpen.value = true
   void transfers.loadImagePreview(material)
+}
+
+function receiptSaved(material: ExpertProjectMaterial) {
+  const index = props.project.materials.findIndex((item) => item.id === material.id)
+  if (index >= 0) props.project.materials.splice(index, 1, material)
+  selectedMaterial.value = material
+  showSnackbar('Сведения о поступлении сохранены.', 'success')
+}
+
+function volumeChanged(material: ExpertProjectMaterial) {
+  const index = props.project.materials.findIndex((item) => item.id === material.id)
+  if (index >= 0) props.project.materials.splice(index, 1, material)
+  selectedMaterial.value = material
+  volumes.value = volumes.value.map((volume) => ({
+    ...volume,
+    materialsCount: props.project.materials.filter((item) => item.volumeId === volume.id).length,
+  }))
+}
+
+function volumeDeleted(id: string) {
+  props.project.materials = props.project.materials.map((material) => material.volumeId === id ? { ...material, volumeId: undefined } : material)
+  if (selectedMaterial.value?.volumeId === id) selectedMaterial.value = { ...selectedMaterial.value, volumeId: undefined }
 }
 
 function handleDrawerAction(action: string) {
@@ -235,7 +299,7 @@ function downloadProgress(id: string) {
 }
 
 function uploadStateLabel(state: ExpertMaterialUploadItem['state']) {
-  return state === 'queued' ? 'В очереди' : state === 'uploading' ? 'Загружается' : state === 'processing' ? 'Обрабатывается' : state === 'completed' ? 'Загружен' : 'Не удалось загрузить'
+  return state === 'queued' ? 'В очереди' : state === 'uploading' ? 'Загружается' : state === 'processing' ? 'Обрабатывается' : state === 'completed' ? 'Загружен' : state === 'duplicate' ? 'Дубликат' : 'Не удалось загрузить'
 }
 
 function uploadError(item: ExpertMaterialUploadItem) {
@@ -295,6 +359,8 @@ onBeforeUnmount(() => transfers.dispose())
 .expert-material-card__body strong { font-size: .84rem; }
 .expert-material-card__body span { margin-top: 3px; color: rgba(var(--v-theme-on-surface-variant), .76); font-size: .71rem; }
 .expert-material-card__upload-error { display: block; margin-top: 5px; color: rgb(var(--v-theme-error)); font-size: .74rem; white-space: normal; }
+.expert-material-card__duplicate-warning { display: block; margin-top: 5px; color: rgb(var(--v-theme-warning)); font-size: .74rem; white-space: normal; }
+.expert-material-card__duplicate-actions { display: flex; align-items: center; gap: 3px; }
 .expert-empty { display: grid; justify-items: center; padding: 64px 20px; color: rgba(var(--v-theme-on-surface-variant), .75); text-align: center; }
 .expert-empty h2 { margin: 14px 0 4px; color: rgb(var(--v-theme-on-surface)); font-size: 1.05rem; }
 .expert-empty p { max-width: 440px; margin: 0 0 18px; font-size: .8rem; }

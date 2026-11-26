@@ -12,15 +12,51 @@
           <template v-for="item in infoItems" :key="item.label"><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></template>
         </dl>
         <v-divider class="my-5" />
-        <h2>Вопросы исследования</h2>
-        <ol><li v-for="question in project.questions" :key="question">{{ question }}</li></ol>
-        <v-alert v-if="!project.questions.length" type="info" variant="tonal" density="compact">Вопросы исследования пока не добавлены.</v-alert>
+        <template v-if="projectMode === 'real'">
+          <ExpertCaseCard :key="project.id" :project="project" @saved="project.caseDetails = $event" />
+          <v-divider class="my-5" />
+          <ExpertPartiesPanel :project-id="project.id" :parties="project.parties ?? []" @update:parties="project.parties = $event" />
+          <v-divider class="my-5" />
+          <ExpertScheduleCard :project="project" @dates-saved="applyProjectDates" @deadline-extended="applyDeadlineExtension" />
+          <v-divider class="my-5" />
+          <ExpertPaymentCard :project="project" @saved="applyPaymentDetails" />
+          <v-divider class="my-5" />
+        </template>
+        <ExpertQuestionsPanel
+          v-if="projectMode === 'real'"
+          :key="project.id"
+          :project-id="project.id"
+          :initial-questions="project.questionRecords"
+          :materials="project.materials"
+          :research-objects="project.researchObjects"
+          :findings="project.findings"
+          @update:questions="applyQuestions"
+        />
+        <template v-else>
+          <h2>Вопросы исследования</h2>
+          <ol><li v-for="question in project.questions" :key="question">{{ question }}</li></ol>
+          <v-alert v-if="!project.questions.length" type="info" variant="tonal" density="compact">Вопросы исследования пока не добавлены.</v-alert>
+        </template>
         <template v-if="projectMode === 'real'">
           <v-divider class="my-5" />
           <div class="expert-panel__title expert-panel__title--actions"><span><v-icon icon="mdi-package-variant" size="20" /> Объекты исследования</span><v-btn size="small" variant="tonal" prepend-icon="mdi-plus" @click="openObjectForm()">Добавить</v-btn></div>
           <v-alert v-if="objectError" type="error" variant="tonal" density="compact" class="mb-3">{{ objectError }}</v-alert>
           <div v-if="project.researchObjects.length" class="expert-overview__objects">
-            <article v-for="item in project.researchObjects" :key="item.id"><div><strong>{{ item.name }}</strong><small>{{ item.type || 'Тип не указан' }}</small><p v-if="item.description">{{ item.description }}</p></div><div><v-btn icon="mdi-pencil-outline" size="small" variant="text" @click="openObjectForm(item)"/><v-btn icon="mdi-delete-outline" size="small" variant="text" color="error" :loading="deletingId === item.id" @click="removeObject(item)"/></div></article>
+            <article v-for="item in project.researchObjects" :key="item.id">
+              <div>
+                <strong>{{ item.name }}</strong>
+                <small>{{ item.type || 'Тип не указан' }}</small>
+                <p v-if="item.description">{{ item.description }}</p>
+                <p v-if="item.address"><b>Адрес:</b> {{ item.address }}</p>
+                <p v-if="item.cadastralNumbers?.length"><b>Кадастровые номера:</b> {{ item.cadastralNumbers.join(', ') }}</p>
+                <p v-if="item.characteristics"><b>Характеристики:</b> {{ item.characteristics }}</p>
+                <p v-if="objectPlanLabel(item)"><b>На плане:</b> {{ objectPlanLabel(item) }}</p>
+              </div>
+              <div>
+                <v-btn icon="mdi-pencil-outline" size="small" variant="text" :aria-label="`Изменить ${item.name}`" @click="openObjectForm(item)" />
+                <v-btn icon="mdi-delete-outline" size="small" variant="text" color="error" :aria-label="`Удалить ${item.name}`" :loading="deletingId === item.id" @click="removeObject(item)" />
+              </div>
+            </article>
           </div>
           <p v-else class="expert-overview__empty">Объекты исследования пока не добавлены.</p>
         </template>
@@ -41,7 +77,37 @@
         </section>
       </div>
     </div>
-    <v-dialog v-model="objectDialog" max-width="520"><v-card><v-card-title>{{ editingObject ? 'Редактировать объект' : 'Новый объект исследования' }}</v-card-title><v-card-text><v-text-field v-model="objectDraft.name" label="Название" variant="outlined"/><v-text-field v-model="objectDraft.type" label="Тип" variant="outlined"/><v-textarea v-model="objectDraft.description" label="Описание" variant="outlined" rows="3"/><v-alert v-if="objectFormError" type="error" variant="tonal" density="compact">{{ objectFormError }}</v-alert></v-card-text><v-card-actions><v-spacer/><v-btn :disabled="objectBusy" @click="objectDialog=false">Отмена</v-btn><v-btn color="primary" :loading="objectBusy" @click="saveObject">Сохранить</v-btn></v-card-actions></v-card></v-dialog>
+    <v-dialog v-model="objectDialog" max-width="620" scrollable>
+      <v-card>
+        <v-card-title>{{ editingObject ? 'Редактировать объект' : 'Новый объект исследования' }}</v-card-title>
+        <v-card-text>
+          <v-text-field v-model="objectDraft.name" label="Название" variant="outlined" maxlength="255" />
+          <v-text-field v-model="objectDraft.type" label="Тип объекта" variant="outlined" maxlength="64" />
+          <v-textarea v-model="objectDraft.description" label="Описание" variant="outlined" rows="2" maxlength="10000" />
+          <v-text-field v-model="objectDraft.address" label="Адрес объекта" variant="outlined" maxlength="500" />
+          <v-textarea v-model="objectDraft.cadastralNumbers" label="Кадастровые номера" hint="Укажите по одному номеру на строку" variant="outlined" rows="2" />
+          <v-textarea v-model="objectDraft.characteristics" label="Характеристики" variant="outlined" rows="3" maxlength="10000" />
+          <v-select
+            v-model="objectDraft.planMaterialId"
+            :items="planMaterials"
+            item-title="name"
+            item-value="id"
+            label="План или схема"
+            :hint="planMaterials.length ? 'Выберите файл из материалов дела' : 'Сначала загрузите план или схему в материалы дела'"
+            persistent-hint
+            clearable
+            variant="outlined"
+          />
+          <v-text-field v-model="objectDraft.planReference" label="Обозначение объекта на плане" hint="Например, лист 2, зона 4, оси Б–В/3" variant="outlined" maxlength="255" />
+          <v-alert v-if="objectFormError" type="error" variant="tonal" density="compact">{{ objectFormError }}</v-alert>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn :disabled="objectBusy" @click="objectDialog = false">Отмена</v-btn>
+          <v-btn color="primary" :loading="objectBusy" @click="saveObject">Сохранить</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </div>
 </template>
 
@@ -49,15 +115,25 @@
 import { computed, reactive, ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { getExpertProjectReadiness } from '../presentation'
-import type { ExpertProject, ExpertProjectMode, ExpertResearchObject } from '../types'
+import type { ExpertDeadlineHistory, ExpertPaymentDetails, ExpertProject, ExpertProjectMode, ExpertQuestion, ExpertResearchObject, ExpertResearchObjectInput } from '../types'
 import { expertApi, mapExpertApiError } from '../api'
+import ExpertCaseCard from '../components/ExpertCaseCard.vue'
+import ExpertPartiesPanel from '../components/ExpertPartiesPanel.vue'
+import ExpertScheduleCard from '../components/ExpertScheduleCard.vue'
+import ExpertPaymentCard from '../components/ExpertPaymentCard.vue'
+import ExpertQuestionsPanel from '../components/ExpertQuestionsPanel.vue'
 
 const props = defineProps<{ project: ExpertProject; projectMode: ExpertProjectMode }>()
 const infoItems = computed(() => [
   { label: 'Направление', value: props.project.direction }, { label: 'Вид работы', value: props.project.workType },
-  { label: 'Заказчик', value: props.project.customer }, { label: 'Объект', value: props.project.object },
+  { label: 'Заказчик', value: props.project.customer },
+  ...(props.project.contractNumber ? [{ label: 'Номер договора', value: props.project.contractNumber }] : []),
+  ...(props.project.contractDate ? [{ label: 'Дата договора', value: props.project.contractDate }] : []),
+  ...(props.project.contractSubject ? [{ label: 'Предмет договора', value: props.project.contractSubject }] : []),
+  { label: 'Объект', value: props.project.object },
   { label: 'Адрес', value: props.project.address }, { label: 'Дата', value: props.project.researchDate }, { label: 'Статус', value: props.project.status },
 ])
+const planMaterials = computed(() => props.project.materials.filter((material) => material.kind === 'document' || material.kind === 'image'))
 const metrics = computed(() => props.projectMode === 'real' ? [
   { label: 'Объекты', value: props.project.counts?.researchObjects ?? props.project.researchObjects.length }, { label: 'Чаты', value: props.project.counts?.conversations ?? 0 },
   { label: 'Материалы', value: props.project.counts?.materials ?? 0 }, { label: 'Результаты', value: props.project.counts?.findings ?? 0 },
@@ -75,9 +151,68 @@ function readinessIcon(state: 'complete' | 'in_progress' | 'draft') { return sta
 function readinessColor(state: 'complete' | 'in_progress' | 'draft') { return state === 'complete' ? 'success' : state === 'in_progress' ? 'primary' : 'secondary' }
 function projectRoute(name: string): RouteLocationRaw { return { name, params: { projectId: props.project.id } } }
 const objectDialog=ref(false); const objectBusy=ref(false); const deletingId=ref(''); const objectError=ref(''); const objectFormError=ref(''); const editingObject=ref<ExpertResearchObject>();
-const objectDraft=reactive({name:'',type:'',description:''})
-function openObjectForm(item?:ExpertResearchObject){editingObject.value=item;objectDraft.name=item?.name??'';objectDraft.type=item?.type??'';objectDraft.description=item?.description??'';objectFormError.value='';objectDialog.value=true}
-async function saveObject(){if(!objectDraft.name.trim()){objectFormError.value='Укажите название объекта.';return}objectBusy.value=true;objectFormError.value='';try{const input={name:objectDraft.name.trim(),type:objectDraft.type.trim()||undefined,description:objectDraft.description.trim()||undefined};const saved=editingObject.value?await expertApi.updateResearchObject(editingObject.value.id,input):await expertApi.createResearchObject(props.project.id,input);const index=props.project.researchObjects.findIndex((item)=>item.id===saved.id);if(index>=0)props.project.researchObjects.splice(index,1,saved);else props.project.researchObjects.push(saved);if(props.project.counts)props.project.counts.researchObjects=props.project.researchObjects.length;objectDialog.value=false}catch(error){objectFormError.value=mapExpertApiError(error).message}finally{objectBusy.value=false}}
+const objectDraft = reactive({ name: '', type: '', description: '', address: '', cadastralNumbers: '', characteristics: '', planMaterialId: '', planReference: '' })
+function openObjectForm(item?: ExpertResearchObject) {
+  editingObject.value = item
+  objectDraft.name = item?.name ?? ''
+  objectDraft.type = item?.type ?? ''
+  objectDraft.description = item?.description ?? ''
+  objectDraft.address = item?.address ?? ''
+  objectDraft.cadastralNumbers = item?.cadastralNumbers?.join('\n') ?? ''
+  objectDraft.characteristics = item?.characteristics ?? ''
+  objectDraft.planMaterialId = item?.planMaterialId ?? ''
+  objectDraft.planReference = item?.planReference ?? ''
+  objectFormError.value = ''
+  objectDialog.value = true
+}
+function objectPlanLabel(item: ExpertResearchObject): string {
+  const materialName = props.project.materials.find((material) => material.id === item.planMaterialId)?.name
+  return [materialName, item.planReference].filter(Boolean).join(' · ')
+}
+function applyProjectDates(dates: { receivedAt?: string; issuedAt?: string }) {
+  props.project.receivedAt = dates.receivedAt
+  props.project.issuedAt = dates.issuedAt
+}
+function applyDeadlineExtension(entry: ExpertDeadlineHistory) {
+  props.project.deadlineAt = entry.newDeadline
+  props.project.deadlineHistory = [...(props.project.deadlineHistory ?? []), entry]
+}
+function applyPaymentDetails(details: ExpertPaymentDetails) {
+  Object.assign(props.project, details)
+}
+function applyQuestions(questions: ExpertQuestion[]) {
+  props.project.questionRecords = questions
+  props.project.questions = questions.map((question) => question.textVerbatim)
+}
+async function saveObject() {
+  if (!objectDraft.name.trim()) { objectFormError.value = 'Укажите название объекта.'; return }
+  objectBusy.value = true
+  objectFormError.value = ''
+  try {
+    const input: ExpertResearchObjectInput = {
+      name: objectDraft.name.trim(),
+      type: objectDraft.type.trim() || null,
+      description: objectDraft.description.trim() || null,
+      address: objectDraft.address.trim() || null,
+      cadastralNumbers: objectDraft.cadastralNumbers.split(/\r?\n/).map((value) => value.trim()).filter(Boolean),
+      characteristics: objectDraft.characteristics.trim() || null,
+      planMaterialId: objectDraft.planMaterialId || null,
+      planReference: objectDraft.planReference.trim() || null,
+    }
+    const saved = editingObject.value
+      ? await expertApi.updateResearchObject(editingObject.value.id, input)
+      : await expertApi.createResearchObject(props.project.id, input)
+    const index = props.project.researchObjects.findIndex((item) => item.id === saved.id)
+    if (index >= 0) props.project.researchObjects.splice(index, 1, saved)
+    else props.project.researchObjects.push(saved)
+    if (props.project.counts) props.project.counts.researchObjects = props.project.researchObjects.length
+    objectDialog.value = false
+  } catch (error) {
+    objectFormError.value = mapExpertApiError(error).message
+  } finally {
+    objectBusy.value = false
+  }
+}
 async function removeObject(item:ExpertResearchObject){deletingId.value=item.id;objectError.value='';try{await expertApi.deleteResearchObject(item.id);props.project.researchObjects=props.project.researchObjects.filter((current)=>current.id!==item.id);if(props.project.counts)props.project.counts.researchObjects=props.project.researchObjects.length}catch(error){objectError.value=mapExpertApiError(error).message}finally{deletingId.value=''}}
 </script>
 
@@ -97,6 +232,8 @@ async function removeObject(item:ExpertResearchObject){deletingId.value=item.id;
 .expert-overview__info h2 { font-size: .92rem; }
 .expert-overview__info ol { display: grid; gap: 8px; margin: 12px 0 0; padding-left: 22px; color: rgba(var(--v-theme-on-surface), .84); font-size: .84rem; line-height: 1.45; }
 .expert-panel__title--actions { justify-content: space-between; }.expert-panel__title--actions > span { display:flex;align-items:center;gap:8px; }.expert-overview__objects { display:grid;gap:8px; }.expert-overview__objects article { display:flex;justify-content:space-between;gap:12px;padding:12px;border-radius:var(--md-sys-shape-corner-medium);background:rgb(var(--v-theme-surface-container-low)); }.expert-overview__objects strong,.expert-overview__objects small { display:block; }.expert-overview__objects small,.expert-overview__objects p,.expert-overview__empty { color:rgba(var(--v-theme-on-surface-variant),.72);font-size:.75rem; }.expert-overview__objects p { margin:5px 0 0; }
+.expert-overview__objects article > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.expert-overview__objects article > div:last-child { flex: 0 0 auto; }
 .expert-overview__metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .expert-overview__metrics div { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: var(--md-sys-shape-corner-medium); background: rgb(var(--v-theme-surface-container-low)); font-size: .78rem; }
 .expert-overview__metrics strong { font-size: 1rem; }

@@ -32,6 +32,10 @@ class ImportColumnMapping extends Model
     public const FIELD_KIND = 'kind';
     public const FIELD_PRICE_ITEM_CODE = 'price_item_code';
     public const FIELD_HEIGHT = 'height';
+    public const FIELD_POSITION_ID = 'position_id';
+    public const FIELD_EDGE_MATERIAL_ID = 'edge_material_id';
+    public const FIELD_EDGE_MATERIAL_NAME = 'edge_material_name';
+    public const FIELD_EDGE_SCHEME = 'edge_scheme';
 
     /**
      * Fields that must be unique per session (only one mapping allowed).
@@ -44,6 +48,10 @@ class ImportColumnMapping extends Model
         self::FIELD_KIND,
         self::FIELD_PRICE_ITEM_CODE,
         self::FIELD_HEIGHT,
+        self::FIELD_POSITION_ID,
+        self::FIELD_EDGE_MATERIAL_ID,
+        self::FIELD_EDGE_MATERIAL_NAME,
+        self::FIELD_EDGE_SCHEME,
     ];
 
     /**
@@ -66,6 +74,10 @@ class ImportColumnMapping extends Model
         self::FIELD_KIND,
         self::FIELD_PRICE_ITEM_CODE,
         self::FIELD_HEIGHT,
+        self::FIELD_POSITION_ID,
+        self::FIELD_EDGE_MATERIAL_ID,
+        self::FIELD_EDGE_MATERIAL_NAME,
+        self::FIELD_EDGE_SCHEME,
     ];
 
     /**

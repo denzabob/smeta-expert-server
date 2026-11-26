@@ -140,7 +140,7 @@ class ProjectImportController extends Controller
             'options.skip_empty_rows' => 'nullable|boolean',
             'mapping' => 'required|array|min:1',
             'mapping.*.column_index' => 'required|integer|min:0',
-              'mapping.*.field' => 'nullable|string|in:width,length,qty,name,ignore,kind,price_item_code,height',
+            'mapping.*.field' => 'nullable|string|in:width,length,qty,name,ignore,kind,price_item_code,height,position_id,edge_material_id,edge_material_name,edge_scheme',
             'options.default_kind' => 'nullable|string|in:panel,facade',
             'options.default_facade_material_id' => 'nullable|integer|exists:materials,id',
         ]);

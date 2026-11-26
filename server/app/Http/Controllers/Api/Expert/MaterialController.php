@@ -4,10 +4,14 @@ namespace App\Http\Controllers\Api\Expert;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Expert\MaterialUploadRequest;
+use App\Http\Requests\Expert\MaterialReceiptRequest;
+use App\Http\Requests\Expert\MaterialVolumeRequest;
 use App\Http\Resources\Expert\MaterialResource;
 use App\Models\Expert\ExpertProject;
 use App\Models\Expert\ExpertProjectMaterial;
+use App\Models\Expert\ExpertVolume;
 use App\Services\Expert\ExpertMaterialService;
+use App\Services\Expert\ExpertMaterialDuplicateChecker;
 use App\Services\Expert\ExpertMaterialThumbnailException;
 use App\Services\Expert\ExpertMaterialThumbnailService;
 use App\Services\Expert\ExpertStorageService;
@@ -21,13 +25,14 @@ class MaterialController extends Controller
         private readonly ExpertMaterialService $service,
         private readonly ExpertMaterialThumbnailService $thumbnails,
         private readonly ExpertStorageService $storage,
+        private readonly ExpertMaterialDuplicateChecker $duplicateChecker,
     ) {}
 
     public function index(ExpertProject $project)
     {
         $this->authorize('view', $project);
 
-        return MaterialResource::collection($project->materials()->latest()->get());
+        return MaterialResource::collection($project->materials()->with('volume')->latest()->get());
     }
 
     public function selectionLimits(ExpertProject $project)
@@ -43,9 +48,22 @@ class MaterialController extends Controller
     public function store(MaterialUploadRequest $request, ExpertProject $project)
     {
         $this->authorize('update', $project);
+        $file = $request->file('file');
+        $sha256 = $this->duplicateChecker->hashUploadedFile($file);
+        $duplicates = $this->duplicateChecker->findDuplicates($project, (int) $file->getSize(), $sha256);
+        if ($duplicates !== [] && ! $request->boolean('allow_duplicate')) {
+            return response()->json([
+                'code' => 'EXPERT_MATERIAL_DUPLICATE',
+                'message' => 'Файл с таким содержимым уже есть в этом деле.',
+                'duplicates' => $duplicates,
+            ], 409);
+        }
 
         try {
-            return response()->json(new MaterialResource($this->service->store($project, (int) $request->user()->id, $request->file('file'))), 201);
+            $material = $this->service->store($project, (int) $request->user()->id, $file);
+            $this->duplicateChecker->remember($material, $sha256);
+
+            return response()->json(new MaterialResource($material->load('volume')), 201);
         } catch (ExpertStorageQuotaException $exception) {
             $response = $exception->toApiResponse();
 
@@ -62,7 +80,33 @@ class MaterialController extends Controller
     {
         $this->authorize('view', $material->project);
 
-        return response()->json(new MaterialResource($material));
+        return response()->json(new MaterialResource($material->load('volume')));
+    }
+
+    public function updateReceipt(MaterialReceiptRequest $request, ExpertProjectMaterial $material)
+    {
+        $material->update($request->validated());
+
+        return response()->json(new MaterialResource($material->refresh()->load('volume')));
+    }
+
+    public function updateVolume(MaterialVolumeRequest $request, ExpertProjectMaterial $material)
+    {
+        $data = $request->validated();
+        if (array_key_exists('volume_public_id', $data)) {
+            $volumePublicId = $data['volume_public_id'];
+            $volume = $volumePublicId === null
+                ? null
+                : ExpertVolume::query()
+                    ->where('expert_project_id', $material->expert_project_id)
+                    ->where('public_id', $volumePublicId)
+                    ->firstOrFail();
+
+            $material->volume()->associate($volume);
+            $material->save();
+        }
+
+        return response()->json(new MaterialResource($material->refresh()->load('volume')));
     }
 
     public function content(Request $request, ExpertProjectMaterial $material)

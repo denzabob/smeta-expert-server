@@ -2,14 +2,18 @@
 
 use App\Http\Controllers\Api\Expert\ConversationContextController;
 use App\Http\Controllers\Api\Expert\ConversationController;
+use App\Http\Controllers\Api\Expert\DeadlineExtensionController;
 use App\Http\Controllers\Api\Expert\FindingController;
 use App\Http\Controllers\Api\Expert\MaterialController;
 use App\Http\Controllers\Api\Expert\MessageController;
 use App\Http\Controllers\Api\Expert\MessageFeedbackController;
 use App\Http\Controllers\Api\Expert\MessageStreamController;
 use App\Http\Controllers\Api\Expert\ProjectController;
+use App\Http\Controllers\Api\Expert\PartyController;
+use App\Http\Controllers\Api\Expert\QuestionController;
 use App\Http\Controllers\Api\Expert\ResearchObjectController;
 use App\Http\Controllers\Api\Expert\StorageController;
+use App\Http\Controllers\Api\Expert\VolumeController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('expert')->middleware('auth:sanctum')->group(function () {
@@ -25,6 +29,16 @@ Route::prefix('expert')->middleware('auth:sanctum')->group(function () {
     Route::post('projects/{project}/research-objects', [ResearchObjectController::class, 'store']);
     Route::patch('research-objects/{researchObject}', [ResearchObjectController::class, 'update']);
     Route::delete('research-objects/{researchObject}', [ResearchObjectController::class, 'destroy']);
+    Route::get('projects/{project}/parties', [PartyController::class, 'index']);
+    Route::post('projects/{project}/parties', [PartyController::class, 'store']);
+    Route::patch('parties/{party}', [PartyController::class, 'update']);
+    Route::delete('parties/{party}', [PartyController::class, 'destroy']);
+    Route::get('projects/{project}/questions', [QuestionController::class, 'index']);
+    Route::post('projects/{project}/questions', [QuestionController::class, 'store']);
+    Route::patch('projects/{project}/questions/{question}', [QuestionController::class, 'update']);
+    Route::delete('projects/{project}/questions/{question}', [QuestionController::class, 'destroy']);
+    Route::get('projects/{project}/deadline-history', [DeadlineExtensionController::class, 'index']);
+    Route::post('projects/{project}/deadline-extensions', [DeadlineExtensionController::class, 'store']);
     Route::get('projects/{project}/conversations', [ConversationController::class, 'index']);
     Route::post('projects/{project}/conversations', [ConversationController::class, 'store']);
     Route::get('projects/{project}/conversations/{conversation}/context', [ConversationContextController::class, 'show']);
@@ -39,9 +53,15 @@ Route::prefix('expert')->middleware('auth:sanctum')->group(function () {
     Route::delete('messages/{message}/feedback', [MessageFeedbackController::class, 'destroy']);
     Route::post('conversations/{conversation}/runs/{runId}/cancel', [MessageStreamController::class, 'cancel'])->whereUuid('runId');
     Route::get('projects/{project}/materials', [MaterialController::class, 'index']);
+    Route::get('projects/{project}/volumes', [VolumeController::class, 'index']);
+    Route::post('projects/{project}/volumes', [VolumeController::class, 'store']);
+    Route::patch('projects/{project}/volumes/{volume}', [VolumeController::class, 'update']);
+    Route::delete('projects/{project}/volumes/{volume}', [VolumeController::class, 'destroy']);
     Route::get('projects/{project}/material-selection-limits', [MaterialController::class, 'selectionLimits']);
     Route::post('projects/{project}/materials', [MaterialController::class, 'store']);
     Route::get('materials/{material}', [MaterialController::class, 'show']);
+    Route::patch('materials/{material}/receipt', [MaterialController::class, 'updateReceipt']);
+    Route::patch('materials/{material}/volume', [MaterialController::class, 'updateVolume']);
     Route::get('materials/{material}/content', [MaterialController::class, 'content']);
     Route::get('materials/{material}/thumbnail', [MaterialController::class, 'thumbnail']);
     Route::get('materials/{material}/download', [MaterialController::class, 'download']);

@@ -28,7 +28,20 @@ export interface ImportOptions {
 
 export interface ColumnMapping {
   column_index: number
-  field: 'width' | 'length' | 'qty' | 'name' | 'kind' | 'price_item_code' | 'height' | 'ignore' | null
+  field:
+    | 'width'
+    | 'length'
+    | 'qty'
+    | 'name'
+    | 'kind'
+    | 'price_item_code'
+    | 'height'
+    | 'position_id'
+    | 'edge_material_id'
+    | 'edge_material_name'
+    | 'edge_scheme'
+    | 'ignore'
+    | null
 }
 
 export interface MappingSummary {
@@ -41,6 +54,7 @@ export interface MappingSummary {
 
 export interface ImportResult {
   created_count: number
+  updated_count: number
   skipped_count: number
   errors_count: number
   errors: ImportError[]
@@ -101,11 +115,21 @@ export interface ImportPreviewItem {
     width: string | number | null
     length: string | number | null
     qty: string | number | null
+    position_id?: string | number | null
+    edge_material_id?: string | number | null
+    edge_material_name?: string | number | null
+    edge_scheme?: string | number | null
   }
   parsed: {
     width_mm: number | null
     length_mm: number | null
     qty: number | null
+    name?: string | null
+    kind?: 'panel' | 'facade'
+    position_id: number | null
+    action: 'create' | 'update'
+    edge_material_id: number | null
+    edge_scheme: string | null
   }
   status: 'ok' | 'error'
   error: string | null
