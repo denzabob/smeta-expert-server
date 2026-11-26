@@ -13,7 +13,9 @@ import type {
   ExpertPaymentDetails,
   ExpertPaymentStatus,
   ExpertMaterialKind,
+  ExpertMaterialPages,
   ExpertMaterialReceivedVia,
+  ExpertMaterialStatus,
   ExpertMaterialSource,
   ExpertMessage,
   ExpertMessageFeedback,
@@ -145,6 +147,31 @@ export type ExpertMaterialDto = {
   volume_public_id?: string | null
   created_at: string
   updated_at?: string
+}
+export type ExpertMaterialPagesDto = {
+  material_status: string
+  page_count: number
+  processing_summary?: {
+    status: string
+    page_count: number
+    text_extracted_pages?: number
+    ocr_extracted_pages?: number
+    needs_ocr_pages?: number
+    failed_pages?: number
+    rendered_pages?: number
+    render_failed_pages?: number
+    error_code?: string
+    updated_at?: string
+  } | null
+  pages: {
+    page_number: number
+    status: string
+    text_char_count: number
+    error_code?: string | null
+    render_status: string
+    render_error_code?: string | null
+    thumbnail_available: boolean
+  }[]
 }
 export type ExpertVolumeDto = {
   public_id: string
@@ -430,6 +457,14 @@ export function mapMessage(dto: ExpertMessageDto): ExpertMessage {
   }
 }
 
+export function mapMaterialStatus(status: string): ExpertMaterialStatus {
+  if (status === 'uploaded') return 'Загружен'
+  if (status === 'processing') return 'Обрабатывается'
+  if (status === 'needs_attention') return 'Требует внимания'
+  if (status === 'failed') return 'Ошибка'
+  return 'Обработан'
+}
+
 export function mapMaterial(dto: ExpertMaterialDto): ExpertProjectMaterial {
   const kind: ExpertMaterialKind = dto.mime_type.startsWith('image/')
     ? 'image'
@@ -443,6 +478,10 @@ export function mapMaterial(dto: ExpertMaterialDto): ExpertProjectMaterial {
     format: dto.extension,
     mimeType: dto.mime_type,
   })
+  const processingMetadata = dto.metadata?.page_processing as { status?: unknown } | undefined
+  const processingStatus = dto.extension.toLowerCase() === 'pdf' && typeof processingMetadata?.status === 'string'
+    ? processingMetadata.status
+    : dto.status
   return {
     id: dto.public_id,
     name: safeMaterialDisplayName(dto.original_name, dto.extension),
@@ -451,7 +490,8 @@ export function mapMaterial(dto: ExpertMaterialDto): ExpertProjectMaterial {
     meta: dto.mime_type,
     size: formatMaterialSize(dto.size),
     category: dto.category,
-    status: dto.status === 'uploaded' ? 'Загружен' : dto.status === 'processing' ? 'Обрабатывается' : dto.status === 'failed' ? 'Ошибка' : 'Обработан',
+    status: mapMaterialStatus(processingStatus),
+    pages: typeof dto.metadata?.page_count === 'number' && Number.isFinite(dto.metadata.page_count) ? dto.metadata.page_count : undefined,
     useInAi: false,
     icon: presentation.icon,
     mimeType: dto.mime_type,
@@ -1112,6 +1152,50 @@ export function createExpertApi(http?: AxiosInstance) {
     async getMaterialThumbnail(id: string) {
       const response = await (await resolveHttp()).get<Blob>(
         `/api/expert/materials/${encodeURIComponent(id)}/thumbnail`,
+        { responseType: 'blob' },
+      )
+      return response.data
+    },
+    async getMaterialPages(id: string): Promise<ExpertMaterialPages> {
+      const { data } = await (await resolveHttp()).get<ExpertMaterialPagesDto>(
+        `/api/expert/materials/${encodeURIComponent(id)}/pages`,
+      )
+      return {
+        materialStatus: data.material_status,
+        pageCount: data.page_count,
+        processingSummary: data.processing_summary ? {
+          status: data.processing_summary.status,
+          pageCount: data.processing_summary.page_count,
+          textExtractedPages: data.processing_summary.text_extracted_pages,
+          ocrExtractedPages: data.processing_summary.ocr_extracted_pages,
+          needsOcrPages: data.processing_summary.needs_ocr_pages,
+          failedPages: data.processing_summary.failed_pages,
+          renderedPages: data.processing_summary.rendered_pages,
+          renderFailedPages: data.processing_summary.render_failed_pages,
+          errorCode: data.processing_summary.error_code,
+          updatedAt: data.processing_summary.updated_at,
+        } : null,
+        pages: data.pages.map((page) => ({
+          pageNumber: page.page_number,
+          status: page.status as ExpertMaterialPages['pages'][number]['status'],
+          textCharCount: page.text_char_count,
+          errorCode: page.error_code,
+          renderStatus: page.render_status as ExpertMaterialPages['pages'][number]['renderStatus'],
+          renderErrorCode: page.render_error_code,
+          thumbnailAvailable: page.thumbnail_available,
+        })),
+      }
+    },
+    async getMaterialPageThumbnail(id: string, pageNumber: number) {
+      const response = await (await resolveHttp()).get<Blob>(
+        `/api/expert/materials/${encodeURIComponent(id)}/pages/${pageNumber}/thumbnail`,
+        { responseType: 'blob' },
+      )
+      return response.data
+    },
+    async getMaterialPageImage(id: string, pageNumber: number) {
+      const response = await (await resolveHttp()).get<Blob>(
+        `/api/expert/materials/${encodeURIComponent(id)}/pages/${pageNumber}/image`,
         { responseType: 'blob' },
       )
       return response.data

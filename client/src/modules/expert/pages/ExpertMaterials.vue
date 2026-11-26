@@ -90,6 +90,7 @@
       @action="handleDrawerAction"
       @receipt-saved="receiptSaved"
       @volume-changed="volumeChanged"
+      @processing-updated="processingUpdated"
       @image-error="selectedMaterial && markImagePreviewError(selectedMaterial.id)"
     />
 
@@ -464,6 +465,12 @@ function volumeChanged(material: ExpertProjectMaterial) {
     ...volume,
     materialsCount: props.project.materials.filter((item) => item.volumeId === volume.id).length,
   }))
+}
+
+function processingUpdated(material: ExpertProjectMaterial) {
+  const index = props.project.materials.findIndex((item) => item.id === material.id)
+  if (index >= 0) props.project.materials.splice(index, 1, material)
+  selectedMaterial.value = material
 }
 
 function volumeDeleted(id: string) {

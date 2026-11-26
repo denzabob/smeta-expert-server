@@ -97,6 +97,23 @@ services:
     networks:
       - smeta-network
 
+  expert-pdf-worker:
+    image: smeta-expert-runtime:latest
+    restart: unless-stopped
+    stop_grace_period: 45s
+    volumes:
+      - ./server:/var/www/html
+      - ./storage/app/public:/var/www/html/storage/app/public
+    working_dir: /var/www/html
+    command: php artisan queue:work expert-pdf --queue=expert-pdf --sleep=3 --tries=3 --timeout=3600 --max-time=3600
+    depends_on:
+      app:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+    networks:
+      - smeta-network
+
 volumes:
   smeta_db_data:
   playwright_browsers:

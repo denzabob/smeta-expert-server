@@ -12,6 +12,19 @@
       </div>
       <div class="expert-drawer__content">
         <dl><template v-for="item in details" :key="item.label"><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></template></dl>
+        <section v-if="isPdfMaterial && projectMode === 'real'" class="expert-material-drawer__pages" aria-live="polite">
+          <v-divider class="my-4" />
+          <div class="expert-material-drawer__receipt-heading"><h3>Обработка страниц</h3><v-progress-circular v-if="pageLoading" indeterminate size="18" width="2" aria-label="Обновляются статусы страниц" /></div>
+          <p>{{ pageProcessingLabel }}</p>
+          <v-alert v-if="pageStatusError" type="warning" variant="tonal" density="compact">{{ pageStatusError }}</v-alert>
+          <ul v-if="attentionPages.length" class="expert-material-drawer__page-list">
+            <li v-for="page in attentionPages" :key="page.pageNumber">
+              <button v-if="pageThumbnailUrls[page.pageNumber]" type="button" class="expert-material-drawer__page-thumb-button" :aria-label="`Открыть страницу ${page.pageNumber}`" @click="openPagePreview(page.pageNumber)"><img :src="pageThumbnailUrls[page.pageNumber]" :alt="`Миниатюра страницы ${page.pageNumber}`" class="expert-material-drawer__page-thumb" loading="lazy" /></button>
+              <span>Страница {{ page.pageNumber }} · {{ pageStatusLabel(page.status, page.errorCode) }}<span v-if="page.renderStatus === 'failed'"> · изображение недоступно</span><span v-if="page.textCharCount"> · {{ page.textCharCount }} симв.</span></span>
+            </li>
+          </ul>
+          <small v-if="hiddenAttentionPageCount">Показаны первые {{ attentionPages.length }} из {{ attentionPageCount }} страниц, требующих внимания.</small>
+        </section>
         <v-divider class="my-4" />
         <div class="expert-material-drawer__receipt">
           <div class="expert-material-drawer__receipt-heading"><h3>Учёт поступления</h3><v-btn v-if="projectMode === 'real'" size="small" variant="text" @click="openReceiptEditor">Изменить</v-btn></div>
@@ -74,13 +87,26 @@
       </v-dialog>
     </template>
   </v-navigation-drawer>
+  <v-dialog v-model="pagePreviewOpen" max-width="980">
+    <v-card>
+      <v-card-title class="d-flex align-center justify-space-between">
+        <span>Страница {{ pagePreviewNumber }}</span>
+        <v-btn icon="mdi-close" variant="text" aria-label="Закрыть просмотр страницы" @click="pagePreviewOpen = false" />
+      </v-card-title>
+      <v-card-text class="expert-material-drawer__page-preview">
+        <v-progress-circular v-if="pagePreviewLoading" indeterminate color="primary" aria-label="Загружается страница" />
+        <v-alert v-else-if="pagePreviewError" type="warning" variant="tonal">{{ pagePreviewError }}</v-alert>
+        <img v-else-if="pagePreviewUrl" :src="pagePreviewUrl" :alt="`Страница ${pagePreviewNumber}`" />
+      </v-card-text>
+    </v-card>
+  </v-dialog>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
-import { expertApi, mapExpertApiError } from '../../api'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { expertApi, mapExpertApiError, mapMaterialStatus } from '../../api'
 import type { ExpertMaterialImagePreview } from '../../composables/useExpertMaterialTransfers'
-import type { ExpertMaterialReceivedVia, ExpertMaterialSource, ExpertProjectMaterial, ExpertProjectMode, ExpertVolume } from '../../types'
+import type { ExpertMaterialPageStatus, ExpertMaterialReceivedVia, ExpertMaterialSource, ExpertProjectMaterial, ExpertProjectMode, ExpertVolume } from '../../types'
 
 const props = defineProps<{
   material: ExpertProjectMaterial | null
@@ -97,12 +123,27 @@ const emit = defineEmits<{
   (event: 'image-error'): void
   (event: 'receipt-saved', material: ExpertProjectMaterial): void
   (event: 'volume-changed', material: ExpertProjectMaterial): void
+  (event: 'processing-updated', material: ExpertProjectMaterial): void
 }>()
 const receiptOpen = ref(false)
 const savingReceipt = ref(false)
 const receiptError = ref('')
 const savingVolume = ref(false)
 const volumeError = ref('')
+const pageLoading = ref(false)
+const pageStatusError = ref('')
+const pageState = ref<Awaited<ReturnType<typeof expertApi.getMaterialPages>> | null>(null)
+const pageThumbnailUrls = ref<Record<number, string>>({})
+const requestedPageThumbnails = new Set<number>()
+const pagePreviewOpen = ref(false)
+const pagePreviewLoading = ref(false)
+const pagePreviewError = ref('')
+const pagePreviewUrl = ref('')
+const pagePreviewNumber = ref<number | null>(null)
+let pagePollTimer: ReturnType<typeof setTimeout> | undefined
+let pagePollAttempts = 0
+let pageRequestGeneration = 0
+let pagePreviewGeneration = 0
 const receiptDraft = reactive({ source: '' as ExpertMaterialSource | '', receivedAt: '', receivedVia: '' as ExpertMaterialReceivedVia | '', coverMaterialId: '' })
 const sourceOptions: { value: ExpertMaterialSource; title: string }[] = [
   { value: 'court', title: 'Суд' }, { value: 'party', title: 'Сторона' },
@@ -113,14 +154,174 @@ const receivedViaOptions: { value: ExpertMaterialReceivedVia; title: string }[] 
   { value: 'court_review', title: 'Ознакомление в суде' },
 ]
 const details = computed(() => props.material ? [
-  { label: 'Тип', value: props.material.format }, { label: 'Размер', value: props.material.size }, { label: 'Количество страниц', value: props.material.pages ?? '—' },
-  { label: 'Категория', value: props.material.category }, { label: 'Статус обработки', value: props.material.status },
+  { label: 'Тип', value: props.material.format }, { label: 'Размер', value: props.material.size }, { label: 'Количество страниц', value: pageState.value?.pageCount || props.material.pages || '—' },
+  { label: 'Категория', value: props.material.category }, { label: 'Статус обработки', value: pageState.value ? mapMaterialStatus(pageState.value.materialStatus) : props.material.status },
 ] : [])
+const isPdfMaterial = computed(() => props.material?.mimeType === 'application/pdf' || props.material?.format.toLowerCase() === 'pdf')
+const attentionPages = computed(() => pageState.value?.pages.filter((page) => page.status === 'needs_ocr' || page.status === 'failed' || page.renderStatus === 'failed').slice(0, 20) ?? [])
+const attentionPageCount = computed(() => pageState.value?.pages.filter((page) => page.status === 'needs_ocr' || page.status === 'failed' || page.renderStatus === 'failed').length ?? 0)
+const hiddenAttentionPageCount = computed(() => Math.max(0, attentionPageCount.value - attentionPages.value.length))
+const pageProcessingLabel = computed(() => {
+  const summary = pageState.value?.processingSummary
+  if (!pageState.value || !summary) {
+    return pageState.value?.materialStatus === 'failed'
+      ? 'Не удалось обработать PDF.'
+      : 'Ожидает постраничной обработки.'
+  }
+  const renderPending = pageState.value.pages.some((page) => page.renderStatus === 'pending' || page.renderStatus === 'processing')
+  if (renderPending && summary.status !== 'processing') {
+    return `Рендер страниц: ${summary.renderedPages ?? 0} из ${summary.pageCount} изображений готово.`
+  }
+  if (summary.status === 'failed') return 'Не удалось обработать PDF.'
+  const textProgress = `Страниц с текстовым слоем — ${summary.textExtractedPages ?? 0} из ${summary.pageCount}. Распознано OCR — ${summary.ocrExtractedPages ?? 0}.`
+  if (summary.status === 'processing') return `${textProgress} Изображений готово — ${summary.renderedPages ?? 0}.`
+  if (summary.needsOcrPages || summary.failedPages || summary.renderFailedPages) {
+    return `${textProgress} Требуют OCR или проверки — ${summary.needsOcrPages ?? 0}. Ошибок извлечения — ${summary.failedPages ?? 0}. Ошибок рендера — ${summary.renderFailedPages ?? 0}.`
+  }
+  return textProgress
+})
 const coverMaterial = computed(() => props.projectMaterials.find((item) => item.id === props.material?.coverMaterialId))
 const coverMaterials = computed(() => props.projectMaterials.filter((item) => item.kind === 'document' && item.id !== props.material?.id))
 const volumeOptions = computed(() => [...props.volumes].sort((a, b) => a.number - b.number).map((volume) => ({ value: volume.id, title: `Том ${volume.number} · ${volume.title}` })))
 const receiptComplete = computed(() => Boolean(props.material?.source && props.material.receivedAt && props.material.receivedVia))
 const downloadLabel = computed(() => !props.downloading ? 'Скачать' : props.downloadProgress === null || props.downloadProgress === undefined ? 'Скачивание…' : `Скачивание ${props.downloadProgress}%`)
+
+watch(() => [open.value, props.material?.id, props.projectMode, isPdfMaterial.value] as const, ([isOpen]) => {
+  clearPagePollTimer()
+  pageRequestGeneration++
+  pagePollAttempts = 0
+  pageState.value = null
+  releasePageThumbnails()
+  requestedPageThumbnails.clear()
+  pagePreviewOpen.value = false
+  pageStatusError.value = ''
+  if (isOpen && props.projectMode === 'real' && isPdfMaterial.value && props.material) {
+    void loadPageStatus(props.material.id, pageRequestGeneration)
+  }
+}, { immediate: true })
+
+onBeforeUnmount(() => {
+  clearPagePollTimer()
+  releasePageThumbnails()
+  releasePagePreview()
+})
+
+watch(pagePreviewOpen, (isOpen) => {
+  if (!isOpen) {
+    pagePreviewGeneration++
+    pagePreviewLoading.value = false
+    releasePagePreview()
+  }
+})
+
+function clearPagePollTimer() {
+  if (pagePollTimer) clearTimeout(pagePollTimer)
+  pagePollTimer = undefined
+}
+
+function releasePageThumbnails() {
+  for (const url of Object.values(pageThumbnailUrls.value)) URL.revokeObjectURL(url)
+  pageThumbnailUrls.value = {}
+}
+
+function releasePagePreview() {
+  if (pagePreviewUrl.value) URL.revokeObjectURL(pagePreviewUrl.value)
+  pagePreviewUrl.value = ''
+}
+
+async function openPagePreview(pageNumber: number) {
+  if (!props.material) return
+  pagePreviewGeneration++
+  const generation = pagePreviewGeneration
+  const materialId = props.material.id
+  releasePagePreview()
+  pagePreviewNumber.value = pageNumber
+  pagePreviewError.value = ''
+  pagePreviewLoading.value = true
+  pagePreviewOpen.value = true
+  try {
+    const blob = await expertApi.getMaterialPageImage(materialId, pageNumber)
+    if (!pagePreviewOpen.value || generation !== pagePreviewGeneration || props.material?.id !== materialId) return
+    pagePreviewUrl.value = URL.createObjectURL(blob)
+  } catch {
+    if (generation === pagePreviewGeneration) pagePreviewError.value = 'Не удалось загрузить изображение страницы.'
+  } finally {
+    if (generation === pagePreviewGeneration) pagePreviewLoading.value = false
+  }
+}
+
+async function loadPageThumbnails(materialId: string, pages: Awaited<ReturnType<typeof expertApi.getMaterialPages>>['pages'], generation: number) {
+  const targets = pages
+    .filter((page) => page.thumbnailAvailable && (page.status === 'needs_ocr' || page.status === 'failed' || page.renderStatus === 'failed'))
+    .slice(0, 20)
+  await Promise.all(targets.map(async (page) => {
+    if (requestedPageThumbnails.has(page.pageNumber)) return
+    requestedPageThumbnails.add(page.pageNumber)
+    try {
+      const blob = await expertApi.getMaterialPageThumbnail(materialId, page.pageNumber)
+      const url = URL.createObjectURL(blob)
+      if (!open.value || props.material?.id !== materialId || generation !== pageRequestGeneration) {
+        URL.revokeObjectURL(url)
+        return
+      }
+      pageThumbnailUrls.value = { ...pageThumbnailUrls.value, [page.pageNumber]: url }
+    } catch {
+      // Keep the page status visible if its optional thumbnail is unavailable.
+    }
+  }))
+}
+
+function pageStatusLabel(status: ExpertMaterialPageStatus, errorCode?: string | null): string {
+  if (status === 'text_extracted') return 'текст извлечён'
+  if (status === 'ocr_extracted') return 'текст распознан'
+  if (errorCode === 'page_ocr_low_quality') return 'низкое качество распознавания'
+  if (errorCode === 'page_ocr_empty') return 'текст не найден'
+  if (errorCode === 'page_ocr_unavailable') return 'распознавание недоступно'
+  if (errorCode === 'page_ocr_failed') return 'ошибка распознавания'
+  if (errorCode === 'page_ocr_text_limit') return 'превышен лимит текста'
+  if (status === 'needs_ocr') return 'требуется OCR'
+  if (status === 'failed') return 'ошибка обработки'
+  return 'обрабатывается'
+}
+
+function shouldContinuePagePolling(status?: string): boolean {
+  const materialStatus = status ?? props.material?.status
+  return materialStatus === 'uploaded' || materialStatus === 'processing'
+    || materialStatus === 'Загружен' || materialStatus === 'Обрабатывается'
+    || Boolean(pageState.value?.pages.some((page) => page.status === 'processing' || page.renderStatus === 'pending' || page.renderStatus === 'processing'))
+}
+
+async function loadPageStatus(materialId: string, generation: number) {
+  if (!open.value || props.material?.id !== materialId || generation !== pageRequestGeneration) return
+  pageLoading.value = true
+  pageStatusError.value = ''
+  try {
+    const next = await expertApi.getMaterialPages(materialId)
+    if (!open.value || props.material?.id !== materialId || generation !== pageRequestGeneration) return
+    pageState.value = next
+    void loadPageThumbnails(materialId, next.pages, generation)
+    const updated: ExpertProjectMaterial = {
+      ...props.material,
+      pages: next.pageCount || props.material.pages,
+      status: mapMaterialStatus(next.materialStatus),
+    }
+    if (updated.pages !== props.material.pages || updated.status !== props.material.status) emit('processing-updated', updated)
+    if (shouldContinuePagePolling(next.materialStatus) && pagePollAttempts < 60) {
+      pagePollAttempts++
+      pagePollTimer = setTimeout(() => void loadPageStatus(materialId, generation), 2000)
+    }
+  } catch (exception) {
+    if (!open.value || props.material?.id !== materialId || generation !== pageRequestGeneration) return
+    const failure = mapExpertApiError(exception)
+    pageStatusError.value = failure.message
+    if (shouldContinuePagePolling() && pagePollAttempts < 60) {
+      pagePollAttempts++
+      pagePollTimer = setTimeout(() => void loadPageStatus(materialId, generation), 3000)
+    }
+  } finally {
+    if (generation === pageRequestGeneration && props.material?.id === materialId) pageLoading.value = false
+  }
+}
 
 function sourceLabel(source?: ExpertMaterialSource): string {
   return sourceOptions.find((item) => item.value === source)?.title ?? 'Не указан'
@@ -202,6 +403,14 @@ async function updateVolume(volumeId: string | null) {
 .expert-drawer__content dd { margin: 0; font-size: .78rem; font-weight: 650; }
 .expert-material-drawer__receipt-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .expert-material-drawer__receipt-heading h3 { margin: 0; font-size: .82rem; }
+.expert-material-drawer__pages p { margin: 0 0 8px; color: rgba(var(--v-theme-on-surface-variant), .85); font-size: .75rem; }
+.expert-material-drawer__page-list { display: grid; gap: 5px; max-height: 180px; overflow: auto; margin: 0; padding-left: 18px; font-size: .72rem; }
+.expert-material-drawer__page-list li { display: flex; align-items: center; gap: 8px; }
+.expert-material-drawer__page-thumb { width: 36px; height: 50px; flex: 0 0 auto; object-fit: contain; border: 1px solid rgba(var(--v-theme-outline-variant), .8); border-radius: 3px; background: white; }
+.expert-material-drawer__page-thumb-button { display: block; flex: 0 0 auto; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+.expert-material-drawer__page-preview { display: grid; min-height: 180px; place-items: center; }
+.expert-material-drawer__page-preview img { display: block; max-width: 100%; max-height: 82vh; object-fit: contain; }
+.expert-material-drawer__pages small { display: block; margin-top: 7px; color: rgba(var(--v-theme-on-surface-variant), .75); font-size: .68rem; }
 .expert-material-drawer__receipt small { display: block; margin-top: 8px; color: rgba(var(--v-theme-on-surface-variant), .75); font-size: .72rem; }
 .expert-material-drawer__volume h3 { margin: 0 0 10px; font-size: .82rem; }
 .expert-drawer__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid rgba(var(--v-theme-outline-variant), .55); }

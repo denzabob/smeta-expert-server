@@ -79,6 +79,9 @@ else
   echo "Skipping SPA image build: client image inputs unchanged"
 fi
 
+# Keep PDF jobs out of schema changes and Composer reconciliation.
+docker compose $COMPOSE_FILES stop expert-pdf-worker
+
 # Images are built explicitly above. --no-build prevents Compose from
 # rebuilding unrelated services during the startup/reconcile phase.
 docker compose $COMPOSE_FILES up -d --no-build
@@ -142,6 +145,8 @@ docker compose $COMPOSE_FILES exec -T app php artisan optimize:clear
 docker compose $COMPOSE_FILES exec -T app php artisan config:cache
 docker compose $COMPOSE_FILES exec -T app php artisan route:cache
 docker compose $COMPOSE_FILES exec -T app php artisan view:cache
+
+docker compose $COMPOSE_FILES up -d --no-build --no-deps expert-pdf-worker
 
 echo "Waiting for smeta_app to become healthy..."
 APP_OK=0

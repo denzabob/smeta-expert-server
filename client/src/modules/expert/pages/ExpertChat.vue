@@ -186,7 +186,7 @@
         @confirm="confirmLibrarySelection"
       />
     </v-dialog>
-    <ExpertMaterialDrawer v-if="materialDrawerOpen" v-model="materialDrawerOpen" :material="selectedMaterial" :project-materials="project.materials" :volumes="projectVolumes" :project-mode="projectMode" :image-preview="selectedMaterial ? transfers.imagePreviews.value[selectedMaterial.id] : undefined" :downloading="selectedMaterial ? transfers.isDownloading(selectedMaterial.id) : false" @action="handleMaterialAction" @receipt-saved="receiptSaved" @volume-changed="volumeChanged" />
+    <ExpertMaterialDrawer v-if="materialDrawerOpen" v-model="materialDrawerOpen" :material="selectedMaterial" :project-materials="project.materials" :volumes="projectVolumes" :project-mode="projectMode" :image-preview="selectedMaterial ? transfers.imagePreviews.value[selectedMaterial.id] : undefined" :downloading="selectedMaterial ? transfers.isDownloading(selectedMaterial.id) : false" @action="handleMaterialAction" @receipt-saved="receiptSaved" @volume-changed="volumeChanged" @processing-updated="processingUpdated" />
 
     <v-snackbar v-model="snackbarOpen" :timeout="2600">{{ snackbarText }}</v-snackbar>
   </div>
@@ -1151,6 +1151,12 @@ function volumeChanged(material: ExpertProjectMaterial) {
   }))
   snackbarText.value = 'Том материала изменён.'
   snackbarOpen.value = true
+}
+
+function processingUpdated(material: ExpertProjectMaterial) {
+  const index = props.project.materials.findIndex((item) => item.id === material.id)
+  if (index >= 0) props.project.materials.splice(index, 1, material)
+  selectedMaterial.value = material
 }
 
 let volumeRequestSequence = 0

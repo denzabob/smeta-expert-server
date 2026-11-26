@@ -17,6 +17,52 @@ final class ExpertPdfOcrCache
         return 'expert/'.($material->project?->public_id ?? 'unknown').'/ocr/'.$material->public_id;
     }
 
+    public function rememberPage(
+        ExpertProjectMaterial $material,
+        int $pageNumber,
+        string $sourceSha256,
+        string $engine,
+        string $version,
+        callable $recognize,
+    ): array {
+        $identity = [
+            'source_sha256' => $sourceSha256,
+            'page_number' => $pageNumber,
+            'engine' => $engine,
+            'version' => $version,
+        ];
+        $key = hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR));
+        $path = $this->cacheDirectory($material).'/pages/'.$key.'.json';
+        $disk = $this->storage->cacheDisk();
+        $context = $this->storage->contextForMaterial($material);
+        $maxBytes = 4 * 1024 * 1024;
+
+        if ($this->storage->exists($disk, $path, $context) && $this->storage->size($disk, $path, $context) <= $maxBytes) {
+            $cached = json_decode($this->storage->read($disk, $path, $context), true);
+            $result = $cached['result'] ?? null;
+            if (($cached['identity'] ?? null) === $identity
+                && is_array($result)
+                && is_string($result['text'] ?? null)
+                && mb_check_encoding($result['text'], 'UTF-8')
+                && (is_int($result['confidence'] ?? null) || is_float($result['confidence'] ?? null))
+                && $result['confidence'] >= 0 && $result['confidence'] <= 100
+                && is_int($result['width'] ?? null) && $result['width'] > 0
+                && is_int($result['height'] ?? null) && $result['height'] > 0
+                && is_array($result['words'] ?? null)) {
+                return $result;
+            }
+        }
+
+        $result = $recognize();
+        $payload = json_encode(['identity' => $identity, 'result' => $result], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        if (strlen($payload) > $maxBytes) {
+            throw ExpertPdfOcrException::cacheInvalid();
+        }
+        $this->storage->put($disk, $path, $payload, $context);
+
+        return $result;
+    }
+
     public function path(ExpertPdfOcrCandidate $candidate): string
     {
         return 'expert/'.$candidate->projectPublicId

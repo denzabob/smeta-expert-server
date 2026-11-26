@@ -60,6 +60,9 @@ Route::prefix('expert')->middleware('auth:sanctum')->group(function () {
     Route::get('projects/{project}/material-selection-limits', [MaterialController::class, 'selectionLimits']);
     Route::post('projects/{project}/materials', [MaterialController::class, 'store']);
     Route::get('materials/{material}', [MaterialController::class, 'show']);
+    Route::get('materials/{material}/pages', [MaterialController::class, 'pages']);
+    Route::get('materials/{material}/pages/{pageNumber}/image', [MaterialController::class, 'pageImage'])->whereNumber('pageNumber');
+    Route::get('materials/{material}/pages/{pageNumber}/thumbnail', [MaterialController::class, 'pageThumbnail'])->whereNumber('pageNumber');
     Route::patch('materials/{material}/receipt', [MaterialController::class, 'updateReceipt']);
     Route::patch('materials/{material}/volume', [MaterialController::class, 'updateVolume']);
     Route::get('materials/{material}/content', [MaterialController::class, 'content']);

@@ -19,6 +19,7 @@ class ExpertProjectMaterial extends Model
     public function uploader() { return $this->belongsTo(User::class, 'uploaded_by'); }
     public function coveringDocument() { return $this->belongsTo(self::class, 'cover_material_public_id', 'public_id'); }
     public function volume() { return $this->belongsTo(ExpertVolume::class, 'expert_volume_id'); }
+    public function pages() { return $this->hasMany(ExpertMaterialPage::class, 'expert_project_material_id')->orderBy('page_number'); }
     public function findings() { return $this->belongsToMany(ExpertFinding::class, 'expert_finding_material'); }
     public function identity() { return $this->hasOne(ExpertMaterialIdentity::class, 'expert_project_material_id'); }
     public function storageMigration() { return $this->hasOne(ExpertStorageMigration::class, 'material_id'); }

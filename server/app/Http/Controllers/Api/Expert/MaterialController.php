@@ -7,7 +7,9 @@ use App\Http\Requests\Expert\MaterialUploadRequest;
 use App\Http\Requests\Expert\MaterialReceiptRequest;
 use App\Http\Requests\Expert\MaterialVolumeRequest;
 use App\Http\Resources\Expert\MaterialResource;
+use App\Jobs\Expert\IndexExpertPdfMaterial;
 use App\Models\Expert\ExpertProject;
+use App\Models\Expert\ExpertMaterialPage;
 use App\Models\Expert\ExpertProjectMaterial;
 use App\Models\Expert\ExpertVolume;
 use App\Services\Expert\ExpertMaterialService;
@@ -62,6 +64,9 @@ class MaterialController extends Controller
         try {
             $material = $this->service->store($project, (int) $request->user()->id, $file);
             $this->duplicateChecker->remember($material, $sha256);
+            if (strtolower((string) $material->extension) === 'pdf') {
+                IndexExpertPdfMaterial::dispatch((int) $material->id)->afterCommit();
+            }
 
             return response()->json(new MaterialResource($material->load('volume')), 201);
         } catch (ExpertStorageQuotaException $exception) {
@@ -81,6 +86,55 @@ class MaterialController extends Controller
         $this->authorize('view', $material->project);
 
         return response()->json(new MaterialResource($material->load('volume')));
+    }
+
+    public function pages(ExpertProjectMaterial $material)
+    {
+        $this->authorize('view', $material->project);
+
+        $metadata = is_array($material->metadata) ? $material->metadata : [];
+        $summary = $metadata['page_processing'] ?? null;
+        $pages = ExpertMaterialPage::query()
+            ->where('expert_project_material_id', $material->id)
+            ->orderBy('page_number')
+            ->get(['page_number', 'status', 'text_char_count', 'error_code', 'render_status', 'render_error_code', 'render_thumbnail_path'])
+            ->map(fn (ExpertMaterialPage $page) => [
+                'page_number' => (int) $page->page_number,
+                'status' => $page->status,
+                'text_char_count' => (int) $page->text_char_count,
+                'error_code' => $page->error_code,
+                'render_status' => $page->render_status,
+                'render_error_code' => $page->render_error_code,
+                'thumbnail_available' => $page->render_status === 'rendered' && is_string($page->render_thumbnail_path) && $page->render_thumbnail_path !== '',
+            ]);
+        if (is_array($summary) && ($summary['status'] ?? null) === 'processing') {
+            $summary['page_count'] = max((int) ($summary['page_count'] ?? 0), $pages->count());
+            $summary['text_extracted_pages'] = $pages->where('status', 'text_extracted')->count();
+            $summary['ocr_extracted_pages'] = $pages->where('status', 'ocr_extracted')->count();
+            $summary['needs_ocr_pages'] = $pages->where('status', 'needs_ocr')->count();
+            $summary['failed_pages'] = $pages->where('status', 'failed')->count();
+            $summary['rendered_pages'] = $pages->where('render_status', 'rendered')->count();
+            $summary['render_failed_pages'] = $pages->where('render_status', 'failed')->count();
+        }
+
+        return response()->json([
+            'material_status' => is_array($summary) && is_string($summary['status'] ?? null)
+                ? $summary['status']
+                : $material->status,
+            'page_count' => max((int) ($metadata['page_count'] ?? 0), $pages->count()),
+            'processing_summary' => $summary,
+            'pages' => $pages,
+        ]);
+    }
+
+    public function pageImage(Request $request, ExpertProjectMaterial $material, int $pageNumber)
+    {
+        return $this->pageRenderResponse($request, $material, $pageNumber, thumbnail: false);
+    }
+
+    public function pageThumbnail(Request $request, ExpertProjectMaterial $material, int $pageNumber)
+    {
+        return $this->pageRenderResponse($request, $material, $pageNumber, thumbnail: true);
     }
 
     public function updateReceipt(MaterialReceiptRequest $request, ExpertProjectMaterial $material)
@@ -204,5 +258,40 @@ class MaterialController extends Controller
         $response->headers->set('Cache-Control', (string) ($headers['Cache-Control'] ?? 'private, max-age=3600, must-revalidate'));
 
         return $response;
+    }
+
+    private function pageRenderResponse(Request $request, ExpertProjectMaterial $material, int $pageNumber, bool $thumbnail)
+    {
+        $this->authorize('view', $material->project);
+        abort_unless($pageNumber > 0, 404);
+        $page = ExpertMaterialPage::query()
+            ->where('expert_project_material_id', $material->id)
+            ->where('page_number', $pageNumber)
+            ->where('render_status', 'rendered')
+            ->first();
+        abort_unless($page !== null, 404);
+
+        $path = $thumbnail ? $page->render_thumbnail_path : $page->render_image_path;
+        abort_unless(is_string($path) && $path !== '', 404);
+        $disk = $this->storage->cacheDisk();
+        $context = $this->storage->contextForMaterial($material);
+        abort_unless($this->storage->exists($disk, $path, $context), 404);
+        $fingerprint = hash('sha256', implode('|', [
+            (string) $page->render_source_sha256,
+            (string) $page->render_version,
+            (string) $page->page_number,
+            $thumbnail ? 'thumbnail' : 'page',
+        ]));
+
+        return $this->privateImageResponse(
+            $request,
+            $disk,
+            $path,
+            'image/jpeg',
+            ($thumbnail ? 'page-' : 'page-full-').$pageNumber.'.jpg',
+            $material,
+            $fingerprint,
+            $page->rendered_at?->timestamp,
+        );
     }
 }

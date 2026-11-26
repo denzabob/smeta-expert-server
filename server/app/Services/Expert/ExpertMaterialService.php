@@ -17,6 +17,7 @@ class ExpertMaterialService
         private readonly \App\Services\Storage\StorageUsageService $storageUsage,
         private readonly ExpertMaterialThumbnailService $thumbnails,
         private readonly ExpertPdfOcrCache $ocrCache,
+        private readonly ExpertPdfPageRenderService $pageRenders,
     ) {}
 
     public function store(ExpertProject $project, int $userId, UploadedFile $file): ExpertProjectMaterial
@@ -170,6 +171,7 @@ class ExpertMaterialService
                 $tasks = [
                     $this->storageCleanup->scheduleDirectory($this->thumbnails->cacheDirectory($target), $cacheDisk),
                     $this->storageCleanup->scheduleDirectory($this->ocrCache->cacheDirectory($target), $cacheDisk),
+                    $this->storageCleanup->scheduleDirectory($this->pageRenders->cacheDirectory($target), $cacheDisk),
                 ];
                 if (!$shared) {
                     $tasks[] = $this->storageCleanup->scheduleFile($key, $disk);
@@ -188,6 +190,7 @@ class ExpertMaterialService
                     ...($shared ? [] : [['kind' => 'file', 'path' => $key, 'disk' => $disk]]),
                     ['kind' => 'directory', 'path' => $this->thumbnails->cacheDirectory($target), 'disk' => $cacheDisk],
                     ['kind' => 'directory', 'path' => $this->ocrCache->cacheDirectory($target), 'disk' => $cacheDisk],
+                    ['kind' => 'directory', 'path' => $this->pageRenders->cacheDirectory($target), 'disk' => $cacheDisk],
                 ],
             ];
         }, 3);

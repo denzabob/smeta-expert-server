@@ -10,6 +10,10 @@ RUN apt-get update && apt-get install -y \
     ca-certificates \
     unzip \
     unar \
+    poppler-utils \
+    tesseract-ocr \
+    tesseract-ocr-eng \
+    tesseract-ocr-rus \
     libpng-dev \
     libjpeg-dev \
     libwebp-dev \
@@ -33,7 +37,7 @@ RUN apt-get update && apt-get install -y \
     libcups2 \
     default-mysql-client \
     && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
-    && docker-php-ext-install pdo_mysql mbstring zip gd bcmath \
+    && docker-php-ext-install pdo_mysql mbstring zip gd bcmath pcntl \
     && printf '[client]\nskip-ssl\n' > /etc/mysql/conf.d/99-prism-local.cnf \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*

@@ -70,7 +70,9 @@ export interface ExpertConversation {
 }
 
 export type ExpertMaterialKind = 'document' | 'image' | 'spreadsheet' | 'video' | 'other'
-export type ExpertMaterialStatus = 'Загружен' | 'Обработан' | 'Обрабатывается' | 'Ошибка'
+export type ExpertMaterialStatus = 'Загружен' | 'Обработан' | 'Обрабатывается' | 'Требует внимания' | 'Ошибка'
+export type ExpertMaterialPageStatus = 'processing' | 'text_extracted' | 'ocr_extracted' | 'needs_ocr' | 'failed'
+export type ExpertMaterialRenderStatus = 'pending' | 'processing' | 'rendered' | 'failed'
 export type ExpertMaterialSource = 'court' | 'party' | 'customer' | 'expert'
 export type ExpertMaterialReceivedVia = 'paper' | 'electronic' | 'court_review'
 
@@ -95,6 +97,36 @@ export interface ExpertProjectMaterial {
   receivedVia?: ExpertMaterialReceivedVia
   coverMaterialId?: string
   volumeId?: string
+}
+
+export interface ExpertMaterialPage {
+  pageNumber: number
+  status: ExpertMaterialPageStatus
+  textCharCount: number
+  errorCode?: string | null
+  renderStatus: ExpertMaterialRenderStatus
+  renderErrorCode?: string | null
+  thumbnailAvailable: boolean
+}
+
+export interface ExpertMaterialPageProcessingSummary {
+  status: string
+  pageCount: number
+  textExtractedPages?: number
+  ocrExtractedPages?: number
+  needsOcrPages?: number
+  failedPages?: number
+  renderedPages?: number
+  renderFailedPages?: number
+  errorCode?: string
+  updatedAt?: string
+}
+
+export interface ExpertMaterialPages {
+  materialStatus: string
+  pageCount: number
+  processingSummary?: ExpertMaterialPageProcessingSummary | null
+  pages: ExpertMaterialPage[]
 }
 
 export interface ExpertVolume {
