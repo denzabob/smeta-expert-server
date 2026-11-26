@@ -3,12 +3,10 @@
     <PageHeader
       title="Детали идеи"
       subtitle="Обсуждение, голосование и статус внедрения."
+      :breadcrumbs="[{ title: 'Идеи и предложения', to: { name: 'ideas' } }]"
     >
       <template #actions>
         <div class="idea-detail-header-actions">
-          <v-btn variant="text" prepend-icon="mdi-arrow-left" @click="router.push({ name: 'ideas' })">
-            Назад к списку
-          </v-btn>
           <v-btn
             v-if="canDelete"
             color="error"

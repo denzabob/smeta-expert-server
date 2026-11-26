@@ -85,9 +85,9 @@
           <a
             v-else
             class="pj-case-link"
-            href="#"
+            :href="router.resolve(projectEditorUrl(item)).href"
             :title="`Открыть проект ${item.number || '—'}`"
-            @click.prevent="goToEditor(item)"
+            @click="onCaseLinkClick($event, item)"
           >{{ item.number || '—' }}</a>
         </template>
 
@@ -697,8 +697,28 @@ const handleProjectRowAction = (item: any, action: string) => {
   }
 }
 
+// Ctrl/Cmd/Shift/средняя кнопка — открыть проект в новой вкладке, как у обычной ссылки
+const opensNewTab = (event: MouseEvent) =>
+  event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1
+
+type ProjectLinkTarget = { id: number | string; public_id?: string | null }
+
+const openEditorInNewTab = (item: ProjectLinkTarget) => {
+  window.open(router.resolve(projectEditorUrl(item)).href, '_blank', 'noopener')
+}
+
+const onCaseLinkClick = (event: MouseEvent, item: ProjectLinkTarget) => {
+  event.stopPropagation()
+  if (opensNewTab(event)) return
+  event.preventDefault()
+  goToEditor(item)
+}
+
 const rowProps = ({ item }: { item: any }) => ({
-  onClick: () => goToEditor(item),
+  onClick: (event: MouseEvent) => (opensNewTab(event) ? openEditorInNewTab(item) : goToEditor(item)),
+  onAuxclick: (event: MouseEvent) => {
+    if (event.button === 1 && !(event.target as HTMLElement | null)?.closest('a, button')) openEditorInNewTab(item)
+  },
   style: { cursor: navigatingId.value ? 'wait' : 'pointer' },
 })
 

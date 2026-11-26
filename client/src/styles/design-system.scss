@@ -257,6 +257,39 @@ a {
   flex: 1 1 auto;
 }
 
+.saas-page-header__breadcrumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0 0 var(--ds-space-8);
+  padding: 0;
+  list-style: none;
+  color: var(--ds-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.saas-page-header__breadcrumbs li::after {
+  content: "/";
+  margin: 0 var(--ds-space-8);
+  color: var(--ds-text-tertiary);
+}
+
+.saas-page-header__breadcrumbs a {
+  color: inherit;
+  border-radius: 4px;
+}
+
+.saas-page-header__breadcrumbs a:hover {
+  color: rgb(var(--v-theme-primary));
+  text-decoration: underline;
+}
+
+.saas-page-header__breadcrumbs a:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+}
+
 .saas-page-header__title-row {
   display: inline-flex;
   align-items: center;

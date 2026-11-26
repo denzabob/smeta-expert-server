@@ -4,12 +4,9 @@
       v-if="supplier"
       class="top-bar"
       :title="supplier.name"
+      :breadcrumbs="[{ title: 'Поставщики', to: { name: 'suppliers' } }]"
       :subtitle="`Прайс-листов: ${supplier?.price_lists_count || 0} · Активных версий: ${supplier?.active_versions_count || 0} · Последнее обновление: ${supplier?.last_version_at ? formatDateOnly(supplier.last_version_at) : '—'}`"
     >
-      <template #prefix>
-        <v-btn icon="mdi-arrow-left" variant="text" size="small" :to="{ name: 'suppliers' }" />
-      </template>
-
       <template #title-extra>
         <StatusChip
           :status="supplier.is_active ? 'active' : 'inactive'"

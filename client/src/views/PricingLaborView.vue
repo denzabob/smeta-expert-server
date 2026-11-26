@@ -3,13 +3,8 @@
     <PageHeader
       title="Цены / Труд"
       subtitle="Управление источниками обоснования ставок труда, профилями работ и каталогом сайтов"
-    >
-      <template #actions>
-        <v-btn variant="text" prepend-icon="mdi-arrow-left" :to="{ name: 'pricing' }">
-          К разделам
-        </v-btn>
-      </template>
-    </PageHeader>
+      :breadcrumbs="[{ title: 'Цены', to: { name: 'pricing' } }]"
+    />
 
     <AppTabs
       v-model="activeTab"

@@ -11,7 +11,11 @@
 
         <div class="idea-card__content">
           <div class="idea-card__title-row">
-            <div class="idea-card__title">{{ idea.title }}</div>
+            <router-link
+              class="idea-card__title"
+              :to="{ name: 'ideas-detail', params: { id: idea.id } }"
+              @click.stop
+            >{{ idea.title }}</router-link>
             <v-chip size="small" variant="tonal" class="idea-card__status">
               {{ formatIdeaStatus(idea.status) }}
             </v-chip>
@@ -107,6 +111,7 @@ const previewDescription = computed(() => {
 }
 
 .idea-card__title {
+  display: block;
   font-size: 18px;
   font-weight: 700;
   line-height: 1.3;

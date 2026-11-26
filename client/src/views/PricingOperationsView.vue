@@ -2,6 +2,7 @@
   <PageContainer>
     <PageHeader
       title="Цены операций"
+      :breadcrumbs="[{ title: 'Цены', to: { name: 'pricing' } }]"
       subtitle="Здесь вы задаёте цены операций и их обоснования"
     >
       <template #actions>
@@ -13,13 +14,6 @@
             @click="openCreateOperationDialog"
           >
             Добавить операцию
-          </v-btn>
-          <v-btn
-            variant="text"
-            prepend-icon="mdi-arrow-left"
-            :to="{ name: 'pricing' }"
-          >
-            К разделам
           </v-btn>
         </ButtonGroup>
       </template>

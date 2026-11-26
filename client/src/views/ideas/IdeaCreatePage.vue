@@ -3,18 +3,8 @@
     <PageHeader
       title="Создать идею"
       subtitle="Опишите задачу и пользу — так команда быстрее оценит предложение."
-    >
-      <template #actions>
-        <v-btn
-          variant="text"
-          prepend-icon="mdi-arrow-left"
-          :disabled="loading"
-          @click="router.push({ name: 'ideas' })"
-        >
-          Назад к списку
-        </v-btn>
-      </template>
-    </PageHeader>
+      :breadcrumbs="[{ title: 'Идеи и предложения', to: { name: 'ideas' } }]"
+    />
 
     <AppStateBlock
       class="idea-create-hero"

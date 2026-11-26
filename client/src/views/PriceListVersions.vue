@@ -1,15 +1,13 @@
 <template>
   <PageContainer>
-    <PageHeader title="Версии прайс-листа" :subtitle="priceList?.title">
-      <template #prefix>
-        <v-btn
-          icon="mdi-arrow-left"
-          variant="text"
-          size="small"
-          @click="goBack"
-        />
-      </template>
-
+    <PageHeader
+      title="Версии прайс-листа"
+      :subtitle="priceList?.title"
+      :breadcrumbs="[
+        { title: 'Поставщики', to: { name: 'suppliers' } },
+        { title: 'Поставщик', to: { name: 'supplier-show', params: { id: route.params.supplierId } } },
+      ]"
+    >
       <template #actions>
         <ButtonGroup>
           <v-btn
@@ -340,13 +338,6 @@ const viewVersionDetails = (version: PriceListVersion) => {
       priceListId: route.params.priceListId,
       versionId: version.id
     }
-  })
-}
-
-const goBack = () => {
-  router.push({
-    name: 'supplier-show',
-    params: { id: route.params.supplierId }
   })
 }
 
