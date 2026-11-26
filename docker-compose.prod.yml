@@ -1,7 +1,4 @@
 services:
-  expert-pdf-worker:
-    profiles: ["expert-pdf"]
-
   web:
     ports:
       - "127.0.0.1:8000:80"

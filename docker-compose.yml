@@ -105,7 +105,13 @@ services:
       - ./server:/var/www/html
       - ./storage/app/public:/var/www/html/storage/app/public
     working_dir: /var/www/html
-    command: php artisan queue:work expert-pdf --queue=expert-pdf --sleep=3 --tries=3 --timeout=3600 --max-time=3600
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        until php artisan migrate:status --path=database/migrations/2026_11_26_000013_add_render_fields_to_expert_material_pages.php --no-ansi --no-interaction | grep -q '[[:space:]]Ran[[:space:]]*$'; do
+          sleep 5
+        done
+        exec php artisan queue:work expert-pdf --queue=expert-pdf --sleep=3 --tries=3 --timeout=3600 --max-time=3600
     depends_on:
       app:
         condition: service_healthy
