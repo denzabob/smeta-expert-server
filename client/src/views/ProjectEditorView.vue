@@ -2219,7 +2219,7 @@
     </v-dialog>
 
     <!-- Диалог позиции -->
-    <v-dialog v-model="positionDialog" max-width="980" class="position-editor-dialog">
+    <v-dialog v-model="positionDialog" max-width="980" class="position-editor-dialog" v-bind="positionDialogProps">
       <v-card class="position-sheet position-sheet--editor">
         <div class="position-dialog-header">
           <div class="position-dialog-title">{{ editingPosition ? 'Редактировать позицию' : 'Новая позиция' }}</div>
@@ -2274,8 +2274,9 @@
                           />
                         </template>
                         <template #append-item>
-                          <v-list-item @click="$router.push('/detail-types')">
+                          <v-list-item append-icon="mdi-open-in-new" @click="openDetailTypesInNewTab">
                             <v-list-item-title>Управление типами</v-list-item-title>
+                            <v-list-item-subtitle>Откроется в новой вкладке</v-list-item-subtitle>
                           </v-list-item>
                         </template>
                       </v-autocomplete>
@@ -2637,7 +2638,7 @@
         </v-card-text>
         <v-card-actions class="position-sheet-actions">
           <v-spacer />
-          <v-btn variant="text" @click="positionDialog = false" :disabled="positionSaving">Отмена</v-btn>
+          <v-btn variant="text" @click="closePositionDialog" :disabled="positionSaving">Отмена</v-btn>
           <v-btn
             color="primary"
             variant="flat"
@@ -3528,6 +3529,7 @@
 
 
 <script setup lang="ts">
+import { useDialogGuard } from '@/composables/useUnsavedGuard'
 import { ref, onMounted, onBeforeUnmount, computed, watch, reactive, nextTick } from 'vue'
 import { useDisplay } from 'vuetify'
 import { useRoute, useRouter } from 'vue-router'
@@ -3982,10 +3984,27 @@ watch(positionDrawer, (opened, wasOpen) => {
   if (opened && compactLayout.value) {
     settingsDrawer.value = false
   }
+  if (opened && !wasOpen) {
+    drawerSaveState.saved = 0
+    drawerSaveState.failed = 0
+    drawerSaveState.reportOnSettle = false
+  }
   if (!opened && wasOpen) {
-    showNotification('Все изменения сохранены', 'success', 3000)
+    drawerSaveState.reportOnSettle = true
+    reportDrawerSaveState()
   }
 })
+
+// Поля «Деталей позиции» сохраняются сразу. При закрытии сообщаем о сохранении,
+// только если что-то действительно сохранилось и ошибок не было; ждём запросы в пути.
+const drawerSaveState = { pending: 0, saved: 0, failed: 0, reportOnSettle: false }
+function reportDrawerSaveState() {
+  if (!drawerSaveState.reportOnSettle || drawerSaveState.pending > 0) return
+  drawerSaveState.reportOnSettle = false
+  if (drawerSaveState.failed === 0 && drawerSaveState.saved > 0) {
+    showNotification('Изменения сохранены', 'success', 3000)
+  }
+}
 
 const selectedPosition = ref<Position | null>(null)
 // Guard: close position drawer if selection is cleared while drawer is open
@@ -5152,6 +5171,13 @@ watch(() => positionFormModel.value.kind, (kind) => {
     applyFacadeAllowance.value = false
   }
 })
+
+// Защита окна позиции от случайного закрытия (клик мимо, Escape, «Отмена») с введёнными данными.
+// Учитываем и недописанный текст в полях размеров, который попадает в модель только при потере фокуса.
+const { dialogProps: positionDialogProps, requestClose: closePositionDialog } = useDialogGuard(
+  positionDialog,
+  () => [positionFormModel.value, dialogDimensionInputDirty.value],
+)
 
 const fittingForm = ref<Fitting>({
   id: 0, project_id: projectId,
@@ -6418,19 +6444,28 @@ const updatePositionField = async (item: Position, field: string, value: any) =>
     item.edge_material_id = null
   }
 
+  const trackForDrawer = positionDrawer.value
+  if (trackForDrawer) drawerSaveState.pending += 1
   try {
     const response = await api.put(`/api/project-positions/${item.id}`, payload)
     if (response?.data && typeof response.data === 'object') {
       Object.assign(item, response.data)
     }
+    if (trackForDrawer) drawerSaveState.saved += 1
     // trigger operations recalculation after position change
     scheduleRecalc()
   } catch (e: any) {
+    if (trackForDrawer) drawerSaveState.failed += 1
     if (showBillingLockedError(e)) return
 
     console.error(e)
     showNotification('Ошибка сохранения позиции', 'error')
     await fetchData()
+  } finally {
+    if (trackForDrawer) {
+      drawerSaveState.pending -= 1
+      reportDrawerSaveState()
+    }
   }
 }
 
