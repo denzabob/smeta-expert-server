@@ -149,13 +149,17 @@
         </template>
 
       <!-- Data table -->
-      <v-data-table
+      <!-- Серверная пагинация: страницы листает v-pagination ниже, таблица строки не режет
+           (раньше на 2-й странице она искала строки 51–100 среди 50 загруженных и была пустой) -->
+      <AppDataTable
+        server
+        disable-sort
         :headers="tableHeaders"
         :items="store.materials"
         :loading="store.loading"
         class="catalog-table"
         item-key="id"
-        density="comfortable"
+        :items-length="store.totalItems"
         :items-per-page="store.perPage"
         :page="store.page"
       >
@@ -350,7 +354,7 @@
             />
           </div>
         </template>
-      </v-data-table>
+      </AppDataTable>
       </AppDataTableShell>
     </SectionCard>
 
@@ -398,6 +402,7 @@
 </template>
 
 <script setup lang="ts">
+import AppDataTable from '@/components/layout/AppDataTable.vue'
 import { notifyByColor } from '@/composables/useNotify'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

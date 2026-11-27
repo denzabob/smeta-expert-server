@@ -112,15 +112,21 @@
       </v-expand-transition>
 
       <!-- Table -->
-      <v-data-table
+      <!-- Серверная пагинация: v-data-table из Vuetify 3 не знает server-items-length
+           и листал только загруженную страницу. Сортировка — через селект выше. -->
+      <AppDataTable
+        server
+        disable-sort
         :headers="headers"
         :items="store.facades"
         :loading="store.loading"
         class="elevation-1"
         item-key="id"
+        :items-length="store.totalItems"
         :items-per-page="store.perPage"
-        :server-items-length="store.totalItems"
+        :page="store.currentPage"
         @update:page="onPageChange"
+        @update:items-per-page="onPerPageChange"
         @click:row="(_e: any, { item }: any) => openEditDialog(item)"
       >
         <template #item.facade_class="{ item }">
@@ -166,7 +172,7 @@
             <v-icon>mdi-delete</v-icon>
           </v-btn>
         </template>
-      </v-data-table>
+      </AppDataTable>
     </v-sheet>
 
     <!-- Create/Edit Dialog -->
@@ -233,6 +239,7 @@
 </template>
 
 <script setup lang="ts">
+import AppDataTable from '@/components/layout/AppDataTable.vue'
 import { notifyByColor } from '@/composables/useNotify'
 import { ref, computed, onMounted } from 'vue'
 import { useFinishedProductsStore } from '@/stores/finishedProducts'
@@ -385,6 +392,11 @@ function resetFilters() {
 function onPageChange(page: number) {
   store.setFilters({ page })
   store.fetchFacades({ page })
+}
+
+function onPerPageChange(perPage: number) {
+  store.setFilters({ per_page: perPage })
+  store.fetchFacades({ per_page: perPage, page: 1 })
 }
 
 function openCreateDialog() {

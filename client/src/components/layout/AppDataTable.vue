@@ -1,5 +1,6 @@
 <template>
-  <v-data-table
+  <component
+    :is="server ? VDataTableServer : VDataTable"
     v-bind="{ ...$attrs, ...pagingProps }"
     :density="density"
     :no-data-text="noDataText"
@@ -11,11 +12,12 @@
     <template v-for="(_, name) in $slots" #[name]="slotProps">
       <slot :name="name" v-bind="slotProps || {}" />
     </template>
-  </v-data-table>
+  </component>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, useAttrs, watch } from 'vue'
+import { VDataTable, VDataTableServer } from 'vuetify/components/VDataTable'
 
 /**
  * Единая таблица реестров (UI_UX_ROADMAP.md, блок 2.5; концепция §6.3).
@@ -33,12 +35,18 @@ const props = withDefaults(
     density?: 'default' | 'comfortable' | 'compact'
     noDataText?: string
     defaultItemsPerPage?: number
+    /**
+     * Серверная пагинация: строки приходят страницами с API, таблица их не режет.
+     * Страница передаёт `items-length`, `page`, `items-per-page` и слушает их изменения.
+     */
+    server?: boolean
   }>(),
   {
     storageKey: undefined,
     density: 'compact',
     noDataText: 'Ничего не найдено',
     defaultItemsPerPage: 50,
+    server: false,
   },
 )
 
@@ -66,8 +74,11 @@ const itemsPerPage = ref(readStoredPerPage())
 // Если число строк задаёт сама страница (серверная пагинация), не перехватываем его
 const attrs = useAttrs()
 const controlledPaging = computed(() => 'itemsPerPage' in attrs || 'items-per-page' in attrs)
+// «Все» для серверной таблицы не предлагаем: это выгрузка всего справочника одним запросом
+const serverItemsPerPageOptions = itemsPerPageOptions.filter((option) => option.value !== -1)
+
 const pagingProps = computed(() => (controlledPaging.value
-  ? {}
+  ? { itemsPerPageOptions: props.server ? serverItemsPerPageOptions : itemsPerPageOptions }
   : {
       itemsPerPage: itemsPerPage.value,
       itemsPerPageOptions,

@@ -71,17 +71,21 @@
         {{ store.error }}
       </v-alert>
 
-      <v-data-table
+      <!-- Серверная пагинация (см. FacadeProductsModule): страницы приходят с API -->
+      <AppDataTable
+        server
+        disable-sort
         :headers="headers"
         :items="store.items"
         :loading="store.loading"
+        :items-length="store.totalItems"
         :items-per-page="store.perPage"
-        :server-items-length="store.totalItems"
+        :page="store.currentPage"
         item-key="id"
         class="fp-specs-table"
-        hover
         @click:row="(_event: unknown, payload: any) => openEditDialog(payload.item)"
         @update:page="onPageChange"
+        @update:items-per-page="onPerPageChange"
       >
         <template #loading>
           <v-skeleton-loader type="table-row@6" class="pa-4" />
@@ -177,7 +181,7 @@
             </template>
           </AppStateBlock>
         </template>
-      </v-data-table>
+      </AppDataTable>
       </AppDataTableShell>
     </SectionCard>
 
@@ -204,6 +208,7 @@
 </template>
 
 <script setup lang="ts">
+import AppDataTable from '@/components/layout/AppDataTable.vue'
 import { notifyByColor } from '@/composables/useNotify'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -353,6 +358,11 @@ function resetFilters() {
 
 function onPageChange(page: number) {
   store.setFilters({ page })
+  store.fetchItems()
+}
+
+function onPerPageChange(perPage: number) {
+  store.setFilters({ per_page: perPage, page: 1 })
   store.fetchItems()
 }
 

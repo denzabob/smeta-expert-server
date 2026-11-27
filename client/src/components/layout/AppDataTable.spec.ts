@@ -3,6 +3,10 @@ import { createApp, h, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('vuetify/components/VDataTable', () => ({
+  VDataTableServer: {
+    props: ['itemsPerPage', 'itemsPerPageOptions', 'itemsLength'],
+    template: `<div class="table table--server" :data-per-page="itemsPerPage" :data-length="itemsLength" :data-options="itemsPerPageOptions.map((o) => o.value).join(',')" />`,
+  },
   VDataTable: {
     props: ['itemsPerPage', 'itemsPerPageOptions', 'density', 'noDataText', 'items'],
     emits: ['update:itemsPerPage'],
@@ -70,5 +74,17 @@ describe('AppDataTable с внешней пагинацией', () => {
     window.localStorage.setItem('app-table:server:per-page', '100')
     const table = mountTable({ storageKey: 'server', itemsPerPage: 20 }).querySelector('.table') as HTMLElement
     expect(table.dataset.perPage).toBe('20')
+  })
+})
+
+describe('AppDataTable в серверном режиме', () => {
+  afterEach(() => unmount?.())
+
+  it('рисует серверную таблицу с общим числом записей и без варианта «Все»', () => {
+    const table = mountTable({ server: true, itemsPerPage: 25, itemsLength: 240 }).querySelector('.table--server') as HTMLElement
+    expect(table).not.toBeNull()
+    expect(table.dataset.perPage).toBe('25')
+    expect(table.dataset.length).toBe('240')
+    expect(table.dataset.options).toBe('25,50,100')
   })
 })
