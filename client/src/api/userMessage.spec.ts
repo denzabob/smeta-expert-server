@@ -18,6 +18,8 @@ describe('isTechnicalMessage', () => {
     'Illuminate\\Database\\QueryException',
     'Undefined array key "price"',
     'Error in /var/www/html/app/Services/X.php on line 12',
+    // Laravel ModelNotFoundException на 404 (видели в Эксперте на несуществующем проекте)
+    'No query results for model [App\\Models\\Expert\\ExpertProject] 00000000-0000-0000-0000-000000000000',
   ])('распознаёт технический текст: %s', (text) => {
     expect(isTechnicalMessage(text)).toBe(true)
   })
