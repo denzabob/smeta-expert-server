@@ -421,7 +421,8 @@ a {
   border-radius: var(--radius-lg) !important;
   border: 1px solid rgba(var(--v-theme-outline-variant), 0.75) !important;
   box-shadow: none !important;
-  background: var(--md-sys-color-surface-container-low) !important;
+  /* «Одна поверхность» (концепция §4.1): белая поверхность на сером фоне страницы */
+  background: rgb(var(--v-theme-surface)) !important;
 }
 
 .v-card--variant-flat,
@@ -1128,9 +1129,23 @@ a {
 .v-data-table {
   border-radius: var(--md-sys-shape-corner-large) !important;
   border: 1px solid rgba(var(--v-theme-outline-variant), 0.72) !important;
-  background: var(--md-sys-color-surface-container-low) !important;
+  background: rgb(var(--v-theme-surface)) !important;
   box-shadow: none !important;
   overflow: hidden;
+}
+
+/* Таблица внутри карточки — часть её поверхности: без второй рамки и своего фона */
+.v-card .v-table,
+.v-card .v-data-table {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+
+/* …в том числе рамки, которые экраны рисуют на обёртке таблицы локально */
+.v-card .v-table > .v-table__wrapper {
+  border: 0 !important;
+  border-radius: 0 !important;
 }
 
 .v-table .v-table__wrapper > table > thead > tr > th,
