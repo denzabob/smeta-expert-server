@@ -33,7 +33,7 @@
       <v-progress-linear v-if="loading" indeterminate color="primary" />
       <v-alert v-else-if="errorMessage" type="error" variant="tonal" class="ma-4" closable @click:close="errorMessage = ''">{{ errorMessage }} <v-btn variant="text" size="small" @click="loadProjects">Повторить</v-btn></v-alert>
       <v-alert v-else-if="!realProjects.length" type="info" variant="tonal" class="ma-4">Реальных проектов пока нет. Создайте первое исследование.</v-alert>
-      <div class="expert-projects__table" role="table" aria-label="Последние проекты">
+      <div v-if="realProjects.length" class="expert-projects__table" role="table" aria-label="Последние проекты">
         <div class="expert-projects__row expert-projects__row--head" role="row">
           <span>Название</span><span>Направление</span><span>Вид работы</span><span>Статус</span><span>Обновлён</span>
         </div>

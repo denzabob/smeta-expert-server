@@ -1,7 +1,7 @@
 <template>
   <div class="expert-page expert-overview">
     <div class="expert-page__heading">
-      <div><span class="expert-page__eyebrow">Обзор проекта</span><h1>{{ project.title }}</h1><p>Ключевые данные и готовность экспертного исследования.</p></div>
+      <div><h1>Обзор</h1><p>Ключевые данные и готовность экспертного исследования.</p></div>
       <v-btn color="primary" variant="tonal" prepend-icon="mdi-message-text-outline" :to="projectRoute('expert-project-chat')">{{ projectMode === 'demo' ? 'Продолжить в чате' : 'Открыть чат' }}</v-btn>
     </div>
 
@@ -225,7 +225,12 @@ async function removeObject(item:ExpertResearchObject){deletingId.value=item.id;
 .expert-overview__layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, .8fr); gap: 18px; }
 .expert-overview__side { display: grid; align-content: start; gap: 18px; }
 .expert-panel { padding: 20px; border: 1px solid rgba(var(--v-theme-outline-variant), .65); border-radius: var(--md-sys-shape-corner-large); background: rgb(var(--v-theme-surface)); }
-.expert-panel__title { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; font-size: .92rem; font-weight: 800; }
+.expert-panel__title { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; font-size: var(--font-size-subtitle); font-weight: 700; }
+/* Заголовки секций «Обзора» — одна ступень (15px), в том числе во вложенных карточках:
+   раньше «Реквизиты дела» был браузерным h2 (24px), остальные — 14–16px */
+.expert-overview__info :deep(h2),
+.expert-overview__info :deep(.expert-panel__title) { margin-top: 0; font-size: var(--font-size-subtitle); font-weight: 700; line-height: 22px; }
+.expert-overview__info :deep(h2) { margin-bottom: 0; }
 .expert-overview__info dl { display: grid; grid-template-columns: 150px 1fr; gap: 11px 18px; margin: 0; }
 .expert-overview__info dt { color: rgba(var(--v-theme-on-surface-variant), .72); font-size: .78rem; }
 .expert-overview__info dd { margin: 0; font-size: .84rem; font-weight: 600; }
