@@ -4,7 +4,7 @@
     <div class="expert-project-shell__body">
       <ExpertProjectSidebar v-if="!mdAndDown" :project-id="project.id" :project-mode="projectMode" />
       <main class="expert-project-shell__workspace">
-        <v-empty-state v-if="projectMode === 'real' && deferredSection" :icon="deferredSection.icon" :title="deferredSection.title" text="Раздел находится в разработке и скоро появится." />
+        <AppStateBlock v-if="projectMode === 'real' && deferredSection" :icon="deferredSection.icon" :title="deferredSection.title" description="Раздел находится в разработке и скоро появится." />
         <router-view v-else :project="project" :project-mode="projectMode" />
       </main>
     </div>
@@ -13,13 +13,14 @@
       <ExpertProjectSidebar :project-id="project.id" :project-mode="projectMode" @navigated="navigationOpen = false" />
     </v-navigation-drawer>
   </div>
-  <div v-else-if="loading" class="expert-project-shell__state"><v-progress-circular indeterminate color="primary"/><span>Загружаем проект…</span></div>
-  <v-empty-state v-else icon="mdi-folder-alert-outline" :title="notFound ? 'Проект не найден' : 'Не удалось открыть проект'" :text="errorMessage">
-    <template #actions><v-btn color="primary" :to="{ name: 'expert-dashboard' }">К проектам</v-btn></template>
-  </v-empty-state>
+  <AppStateBlock v-else-if="loading" loading title="Загружаем проект…" class="expert-project-shell__state" />
+  <AppStateBlock v-else icon="mdi-folder-alert-outline" tone="error" :title="notFound ? 'Проект не найден' : 'Не удалось открыть проект'" :description="errorMessage" class="expert-project-shell__state">
+    <template #actions><v-btn color="primary" variant="flat" :to="{ name: 'expert-dashboard' }">К проектам</v-btn></template>
+  </AppStateBlock>
 </template>
 
 <script setup lang="ts">
+import AppStateBlock from '@/components/layout/AppStateBlock.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'

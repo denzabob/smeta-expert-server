@@ -1,5 +1,5 @@
 <template>
-  <v-empty-state v-if="projectMode === 'real'" icon="mdi-book-clock-outline" title="Нормативы скоро появятся" text="Подключение нормативной базы находится в разработке." />
+  <AppStateBlock v-if="projectMode === 'real'" icon="mdi-book-clock-outline" title="Нормативы скоро появятся" description="Подключение нормативной базы находится в разработке." />
   <div v-else class="expert-normatives">
     <div class="expert-normatives__header"><div><span>Связанные источники</span><h1>Нормативы проекта</h1><p>Нормативные документы, используемые в исследовании и заключении.</p></div><v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="notify('Добавление норматива')">Добавить норматив</v-btn></div>
     <section><h2>Подключённые</h2><div class="expert-normatives__grid"><article v-for="normative in connected" :key="normative.id" class="expert-normative-card"><div class="expert-normative-card__icon"><v-icon icon="mdi-book-check-outline" /></div><div><strong>{{ normative.code }}</strong><h3>{{ normative.title }}</h3><p>{{ normative.applicability }}</p></div><v-menu><template #activator="{ props: menuProps }"><v-btn v-bind="menuProps" icon="mdi-dots-vertical" variant="text" size="small" /></template><v-list density="compact"><v-list-item title="Открыть" prepend-icon="mdi-open-in-new" @click="notify('Открытие норматива')"/><v-list-item title="Отключить" prepend-icon="mdi-link-off" @click="notify('Отключение норматива')"/></v-list></v-menu></article></div></section>
@@ -8,6 +8,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import AppStateBlock from '@/components/layout/AppStateBlock.vue'
 import { notifyByColor } from '@/composables/useNotify'
 import { computed } from 'vue'; import type { ExpertProject, ExpertProjectMode } from '../types'; const props = defineProps<{ project: ExpertProject; projectMode: ExpertProjectMode }>(); const connected = computed(() => props.project.normatives.filter((item) => item.connected)); const recommended = computed(() => props.project.normatives.filter((item) => item.recommended)); function notify(action: string) { notifyByColor(`${action}: скоро будет доступно`) }
 </script>

@@ -1,19 +1,15 @@
 <template>
-  <div class="ds-empty-state md3-empty-state">
-    <div class="md3-empty-state__icon-wrap">
-      <v-icon :icon="icon" size="40" color="primary" />
-    </div>
-    <p class="ds-empty-state__title md3-empty-state__title">{{ title }}</p>
-    <p v-if="description" class="ds-empty-state__description md3-empty-state__description">
-      {{ description }}
-    </p>
-    <div v-if="$slots.actions" class="mt-4 md3-empty-state__actions">
+  <!-- Тонкая обёртка: единый вид состояний задаёт AppStateBlock (дорожная карта, блок 2.4) -->
+  <AppStateBlock :icon="icon" :title="title" :description="description">
+    <template v-if="$slots.actions" #actions>
       <slot name="actions" />
-    </div>
-  </div>
+    </template>
+  </AppStateBlock>
 </template>
 
 <script setup lang="ts">
+import AppStateBlock from './AppStateBlock.vue'
+
 withDefaults(
   defineProps<{
     icon?: string
