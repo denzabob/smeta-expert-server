@@ -63,7 +63,7 @@ async function runAction() {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 0.875rem;
+  font-size: var(--font-size-body);
   line-height: 1.4;
 }
 </style>

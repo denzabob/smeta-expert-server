@@ -80,6 +80,7 @@ const drawerWidth = computed(() => {
 
 <style scoped>
 .app-detail-drawer {
+  /* stylelint-disable-next-line declaration-no-important -- перебивает глобальную рамку v-navigation-drawer */
   border-left: 1px solid var(--ds-border-color) !important;
 }
 
@@ -104,7 +105,7 @@ const drawerWidth = computed(() => {
 
 .app-detail-drawer__title {
   color: var(--ds-text-primary);
-  font-size: 0.98rem;
+  font-size: var(--font-size-title);
   font-weight: 700;
   line-height: 1.35;
 }
@@ -112,7 +113,7 @@ const drawerWidth = computed(() => {
 .app-detail-drawer__subtitle {
   margin-top: var(--ds-space-4);
   color: var(--ds-text-secondary);
-  font-size: 0.82rem;
+  font-size: var(--font-size-small);
   line-height: 1.45;
 }
 

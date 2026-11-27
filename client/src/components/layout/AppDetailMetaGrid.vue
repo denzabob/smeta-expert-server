@@ -49,7 +49,7 @@ withDefaults(
 
 .app-detail-meta-grid__label {
   color: var(--ds-text-tertiary);
-  font-size: 0.7rem;
+  font-size: var(--font-size-caption);
   font-weight: 700;
   line-height: 1.3;
   text-transform: uppercase;
@@ -58,7 +58,7 @@ withDefaults(
 .app-detail-meta-grid__value {
   margin-top: var(--ds-space-4);
   color: var(--ds-text-primary);
-  font-size: 0.85rem;
+  font-size: var(--font-size-body);
   font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;

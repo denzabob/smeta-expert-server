@@ -78,14 +78,14 @@ const iconColor = computed(() => {
 
 .app-state-block__title {
   color: var(--ds-text-primary);
-  font-size: 0.95rem;
+  font-size: var(--font-size-subtitle);
   font-weight: 700;
   line-height: 1.35;
 }
 
 .app-state-block__description {
   color: var(--ds-text-secondary);
-  font-size: 0.875rem;
+  font-size: var(--font-size-body);
   line-height: 1.5;
 }
 

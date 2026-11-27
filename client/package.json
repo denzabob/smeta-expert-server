@@ -16,6 +16,7 @@
     "test:unit": "vitest run",
     "test:public-price-indices": "vitest run src/public-price-indices/public-price-indices.spec.ts",
     "lint": "eslint . --fix --cache",
+    "lint:style": "stylelint \"src/components/layout/**/*.vue\"",
     "format": "prettier --write --experimental-cli src/"
   },
   "dependencies": {
@@ -50,8 +51,11 @@
     "jiti": "^2.6.1",
     "jsdom": "^29.1.1",
     "npm-run-all2": "^8.0.4",
+    "postcss-html": "2.0.0",
+    "postcss-scss": "4.0.9",
     "prettier": "3.6.2",
     "sass-embedded": "^1.97.1",
+    "stylelint": "17.16.0",
     "typescript": "~5.9.0",
     "vite": "^7.2.4",
     "vite-plugin-vue-devtools": "^8.0.5",

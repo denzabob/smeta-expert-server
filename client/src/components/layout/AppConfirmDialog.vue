@@ -33,7 +33,7 @@ const textId = 'app-confirm-text'
 <style scoped>
 .app-confirm__title {
   padding: 20px 24px 8px;
-  font-size: 1.125rem;
+  font-size: var(--font-size-title);
   font-weight: 600;
   line-height: 1.4;
   white-space: normal;
@@ -42,7 +42,7 @@ const textId = 'app-confirm-text'
 .app-confirm__text {
   padding: 0 24px 8px;
   color: var(--ds-text-secondary, rgba(var(--v-theme-on-surface), 0.72));
-  font-size: 0.875rem;
+  font-size: var(--font-size-body);
   line-height: 1.5;
   white-space: pre-line;
 }

@@ -43,7 +43,7 @@ withDefaults(
 .app-action-footer__status {
   min-width: 0;
   color: var(--ds-text-secondary);
-  font-size: 0.82rem;
+  font-size: var(--font-size-small);
   line-height: 1.4;
 }
 

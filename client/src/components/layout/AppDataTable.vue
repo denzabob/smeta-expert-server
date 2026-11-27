@@ -96,9 +96,11 @@ watch(itemsPerPage, (value) => {
 </script>
 
 <style scoped>
+/* stylelint-disable declaration-no-important -- глобальные правила таблиц (design-system.scss) заданы с !important */
+
 /* Заголовки колонок: 12px, без капса (концепция §4.2) */
 .app-data-table :deep(thead th) {
-  font-size: 0.75rem !important;
+  font-size: var(--font-size-caption) !important;
   font-weight: 600 !important;
   letter-spacing: 0 !important;
   text-transform: none !important;
@@ -109,6 +111,8 @@ watch(itemsPerPage, (value) => {
 .app-data-table--compact :deep(tbody td) {
   height: var(--ds-table-row-height-compact) !important;
 }
+
+/* stylelint-enable declaration-no-important */
 
 /* Числа в колонках, выровненных вправо, — табличными цифрами, чтобы разряды стояли ровно */
 .app-data-table :deep(td.v-data-table-column--align-end),

@@ -62,7 +62,7 @@ withDefaults(
 
 .app-form-section__title {
   color: var(--ds-text-primary);
-  font-size: 0.95rem;
+  font-size: var(--font-size-subtitle);
   font-weight: 700;
   line-height: 1.35;
 }
@@ -70,7 +70,7 @@ withDefaults(
 .app-form-section__description {
   margin-top: var(--ds-space-4);
   color: var(--ds-text-secondary);
-  font-size: 0.83rem;
+  font-size: var(--font-size-small);
   line-height: 1.5;
 }
 
