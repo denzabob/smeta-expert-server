@@ -72,12 +72,12 @@
           </TableToolbar>
         </template>
 
-        <v-data-table
+        <AppDataTable
+        storage-key="supplier-sources"
         :headers="sourceHeaders"
         :items="filteredSources"
         :loading="loadingAll"
         class="supplier-sources-table"
-        density="comfortable"
         item-key="row_key"
         item-value="row_key"
         item-selectable="selectable"
@@ -213,7 +213,7 @@
             </template>
           </AppStateBlock>
         </template>
-        </v-data-table>
+        </AppDataTable>
       </AppDataTableShell>
 
       <AppActionFooter class="supplier-sources-footer">
@@ -406,6 +406,8 @@
 </template>
 
 <script setup lang="ts">
+import { useQueryState } from '@/composables/useQueryState'
+import AppDataTable from '@/components/layout/AppDataTable.vue'
 import { notifyByColor } from '@/composables/useNotify'
 import { confirmAction } from '@/composables/useConfirm'
 import { computed, ref, onMounted } from 'vue'
@@ -459,9 +461,10 @@ const supplier = ref<Supplier | null>(null)
 const priceLists = ref<PriceList[]>([])
 const priceDocuments = ref<PriceDocumentRow[]>([])
 
-const domainFilter = ref<DomainFilter>('all')
-const formatFilter = ref<SourceFilter>('all')
-const search = ref('')
+// Поиск и фильтры живут в адресе (?q=…&domain=…&format=…)
+const domainFilter = useQueryState<DomainFilter>('domain', 'all', ['all', 'operations', 'materials', 'products'])
+const formatFilter = useQueryState<SourceFilter>('format', 'all', ['all', 'table', 'document'])
+const search = useQueryState('q', '')
 
 const showAddSourceDialog = ref(false)
 const addSourceKind = ref<'table' | 'document'>('table')

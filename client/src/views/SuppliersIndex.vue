@@ -71,13 +71,13 @@
         </template>
       </TableToolbar>
 
-      <v-data-table
+      <AppDataTable
+        storage-key="suppliers"
         :headers="headers"
         :items="filteredSuppliers"
         :loading="loading"
         class="soft-data-table"
         item-key="id"
-        density="comfortable"
       >
         <!-- Название -->
         <template #item.name="{ item }">
@@ -185,7 +185,7 @@
             </v-menu>
           </AppRowActions>
         </template>
-      </v-data-table>
+      </AppDataTable>
       </AppDataTableShell>
     </SectionCard>
 
@@ -295,6 +295,8 @@
 </template>
 
 <script setup lang="ts">
+import { useQueryState } from '@/composables/useQueryState'
+import AppDataTable from '@/components/layout/AppDataTable.vue'
 import { notifyByColor } from '@/composables/useNotify'
 import { confirmAction } from '@/composables/useConfirm'
 import { ref, computed, onMounted, watch } from 'vue'
@@ -316,9 +318,14 @@ import TableToolbar from '@/components/layout/TableToolbar.vue'
 const loading = ref(false)
 const saving = ref(false)
 const suppliers = ref<Supplier[]>([])
-const search = ref('')
-const statusFilter = ref<boolean | null>(null)
-const typeFilter = ref<string | null>(null)
+// Поиск и фильтры живут в адресе (?q=…&status=active|inactive&type=…)
+const search = useQueryState('q', '')
+const statusQuery = useQueryState<'active' | 'inactive' | null>('status', null, ['active', 'inactive'])
+const statusFilter = computed<boolean | null>({
+  get: () => (statusQuery.value === 'active' ? true : statusQuery.value === 'inactive' ? false : null),
+  set: (value) => { statusQuery.value = value === true ? 'active' : value === false ? 'inactive' : null },
+})
+const typeFilter = useQueryState<string | null>('type', null, ['operations', 'materials'])
 const showDialog = ref(false)
 const editMode = ref(false)
 const currentSupplier = ref<Supplier | null>(null)

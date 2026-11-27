@@ -89,11 +89,11 @@
           </v-btn>
         </template>
 
-      <v-data-table
+      <AppDataTable
+        storage-key="pricing-operations"
         :headers="headers"
         :items="operations"
         :loading="loading"
-        density="compact"
         :search="search"
         class="pricing-operations-table"
       >
@@ -192,7 +192,7 @@
             </v-btn>
           </AppRowActions>
         </template>
-      </v-data-table>
+      </AppDataTable>
       </AppDataTableShell>
     </SectionCard>
 
@@ -533,6 +533,8 @@
 </template>
 
 <script setup lang="ts">
+import { useQueryState } from '@/composables/useQueryState'
+import AppDataTable from '@/components/layout/AppDataTable.vue'
 import { notifyByColor } from '@/composables/useNotify'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import type { AxiosError } from 'axios'
@@ -668,7 +670,7 @@ interface PreviewProjectOption {
 
 const operations = ref<OperationRow[]>([])
 const loading = ref(false)
-const search = ref('')
+const search = useQueryState('q', '')
 const sourceActionInfo = ref<string | null>(null)
 const operationSummaryCache = ref<Record<number, OperationSummary>>({})
 const summaryLoadingById = ref<Record<number, boolean>>({})

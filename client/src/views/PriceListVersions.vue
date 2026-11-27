@@ -28,13 +28,13 @@
       subtitle="Версии прайс-листа: статусы, источники и связанные обоснования."
     >
       <AppDataTableShell>
-      <v-data-table
+      <AppDataTable
+        storage-key="price-list-versions"
         :headers="headers"
         :items="versions"
         :loading="loading"
         class="price-list-versions-table"
         item-key="id"
-        density="comfortable"
       >
         <!-- Статус -->
         <template #item.status="{ item }">
@@ -171,7 +171,7 @@
             </template>
           </AppStateBlock>
         </template>
-      </v-data-table>
+      </AppDataTable>
       </AppDataTableShell>
     </SectionCard>
 
@@ -188,6 +188,7 @@
 </template>
 
 <script setup lang="ts">
+import AppDataTable from '@/components/layout/AppDataTable.vue'
 import { notifyByColor } from '@/composables/useNotify'
 import { confirmAction } from '@/composables/useConfirm'
 import { ref, onMounted, reactive } from 'vue'

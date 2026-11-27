@@ -161,12 +161,12 @@
             </template>
           </v-alert>
 
-          <v-data-table
+          <AppDataTable
+            storage-key="detail-types"
             v-model="selectedDetailTypeIds"
             :headers="headers"
             :items="filteredDetailTypes"
             :loading="loading"
-            density="comfortable"
             hover
             class="soft-data-table detail-types-view__table"
             item-value="id"
@@ -255,7 +255,7 @@
                 </template>
               </AppStateBlock>
             </template>
-          </v-data-table>
+          </AppDataTable>
         </AppDataTableShell>
 
         <div class="detail-types-mobile-list">
@@ -488,6 +488,8 @@
 </template>
 
 <script setup lang="ts">
+import { useQueryState } from '@/composables/useQueryState'
+import AppDataTable from '@/components/layout/AppDataTable.vue'
 import { notify } from '@/composables/useNotify'
 import { confirmAction } from '@/composables/useConfirm'
 import { ref, onMounted, nextTick, computed, defineComponent, h } from 'vue'
@@ -575,10 +577,11 @@ const dialog = ref(false)
 const editing = ref(false)
 const currentTemplate = ref<DetailTemplate | null>(null)
 
-const searchQuery = ref('')
-const edgeFilter = ref<'all' | string>('all')
-const originFilter = ref<OriginFilter>('all')
-const usageFilter = ref<UsageFilter>('all')
+// Поиск и фильтры живут в адресе (?q=…&edge=…&origin=…&usage=…)
+const searchQuery = useQueryState('q', '')
+const edgeFilter = useQueryState('edge', 'all')
+const originFilter = useQueryState<OriginFilter>('origin', 'all', ['all', 'system', 'user'])
+const usageFilter = useQueryState<UsageFilter>('usage', 'all', ['all', 'used', 'unused'])
 
 const loading = ref(false)
 const bulkProcessing = ref(false)

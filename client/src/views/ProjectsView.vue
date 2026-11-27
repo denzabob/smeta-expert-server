@@ -66,14 +66,13 @@
           />
         </template>
 
-        <v-data-table
+        <AppDataTable
+          storage-key="projects"
           :headers="headers"
           :items="filteredProjects"
           :loading="loading"
-          :hover="true"
           :row-props="rowProps"
           item-value="id"
-          :items-per-page="25"
           class="projects-table"
         >
         <!-- Case number: primary anchor + navigation loading state ───────── -->
@@ -173,7 +172,7 @@
             </EmptyState>
           </template>
         </template>
-        </v-data-table>
+        </AppDataTable>
       </AppDataTableShell>
     </SectionCard>
 
@@ -447,7 +446,9 @@ import api from '@/api/axios'
 import { getMyBillingPreview } from '@/api/billing'
 import { consumeProjectsFlashMessage } from '@/router/projectAccess'
 import { useBillingCapabilitiesStore } from '@/stores/billingCapabilities'
+import AppDataTable from '@/components/layout/AppDataTable.vue'
 import AppDataTableShell from '@/components/layout/AppDataTableShell.vue'
+import { useQueryState } from '@/composables/useQueryState'
 import AppRowActions, { type AppRowAction } from '@/components/layout/AppRowActions.vue'
 import ButtonGroup from '@/components/layout/ButtonGroup.vue'
 import PageContainer from '@/components/layout/PageContainer.vue'
@@ -475,8 +476,9 @@ const deleteConfirmText = ref('')
 const deleteTarget = ref<any | null>(null)
 const DELETE_CONFIRM_PHRASE = 'УДАЛИТЬ'
 
-const searchQuery = ref('')
-const statusFilter = ref<string | null>(null)
+// Поиск и фильтр статуса живут в адресе (?q=…&status=…): ссылку с фильтром можно отправить
+const searchQuery = useQueryState('q', '')
+const statusFilter = useQueryState<string | null>('status', null)
 
 const projectLimit = ref<{ used: number, limit: number | null } | null>(null)
 
@@ -510,7 +512,7 @@ const headers = [
   { title: '№ дела',   key: 'number',                width: '120px' },
   { title: 'Адрес',    key: 'address',               minWidth: '180px' },
   { title: 'Статус',   key: 'latest_revision_status', width: '148px' },
-  { title: 'Рев.',     key: 'revisions_count',        width: '58px',  align: 'center' as const },
+  { title: 'Рев.',     key: 'revisions_count',        width: '58px',  align: 'end' as const },
   { title: 'Ревизия',  key: 'latest_revision_at',     width: '108px' },
   { title: 'Изменено', key: 'updated_at',             width: '108px' },
   { title: 'Эксперт',  key: 'expert_name',           minWidth: '140px' },
