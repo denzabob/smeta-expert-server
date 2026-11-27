@@ -55,10 +55,20 @@
             label="Пароль"
             :type="showPassword ? 'text' : 'password'"
             autocomplete="current-password"
-            :append-inner-icon="showPassword ? 'mdi-eye-off' : 'mdi-eye'"
-            @click:append-inner="showPassword = !showPassword"
             @keydown.enter="onSubmit"
-          />
+          >
+            <template #append-inner>
+              <v-btn
+                :icon="showPassword ? 'mdi-eye-off' : 'mdi-eye'"
+                variant="text"
+                size="small"
+                density="comfortable"
+                :aria-label="showPassword ? 'Скрыть пароль' : 'Показать пароль'"
+                :aria-pressed="showPassword"
+                @click="showPassword = !showPassword"
+              />
+            </template>
+          </v-text-field>
           <v-checkbox
             v-model="trustDevice"
             label="Доверять этому устройству"

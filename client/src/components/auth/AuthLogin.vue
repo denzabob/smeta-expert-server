@@ -28,10 +28,20 @@
         :type="showPassword ? 'text' : 'password'"
         autocomplete="current-password"
         :rules="[rules.required]"
-        :append-inner-icon="showPassword ? 'mdi-eye-off' : 'mdi-eye'"
         class="md3-auth-form__field"
-        @click:append-inner="showPassword = !showPassword"
-      />
+      >
+        <template #append-inner>
+          <v-btn
+            :icon="showPassword ? 'mdi-eye-off' : 'mdi-eye'"
+            variant="text"
+            size="small"
+            density="comfortable"
+            :aria-label="showPassword ? 'Скрыть пароль' : 'Показать пароль'"
+            :aria-pressed="showPassword"
+            @click="showPassword = !showPassword"
+          />
+        </template>
+      </v-text-field>
 
       <div class="md3-auth-form__actions">
         <v-btn
@@ -47,7 +57,8 @@
         </v-btn>
 
         <v-btn
-          variant="tonal"
+          variant="text"
+          color="primary"
           size="small"
           class="text-none justify-start"
           @click="emit('forgot')"

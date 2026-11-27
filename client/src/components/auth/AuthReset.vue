@@ -19,9 +19,19 @@
         :type="showPassword ? 'text' : 'password'"
         autocomplete="new-password"
         :rules="[rules.required, rules.minLength(8)]"
-        :append-inner-icon="showPassword ? 'mdi-eye-off' : 'mdi-eye'"
-        @click:append-inner="showPassword = !showPassword"
-      />
+      >
+        <template #append-inner>
+          <v-btn
+            :icon="showPassword ? 'mdi-eye-off' : 'mdi-eye'"
+            variant="text"
+            size="small"
+            density="comfortable"
+            :aria-label="showPassword ? 'Скрыть пароль' : 'Показать пароль'"
+            :aria-pressed="showPassword"
+            @click="showPassword = !showPassword"
+          />
+        </template>
+      </v-text-field>
 
       <v-text-field
         v-model="form.passwordConfirm"
@@ -29,9 +39,19 @@
         :type="showPasswordConfirm ? 'text' : 'password'"
         autocomplete="new-password"
         :rules="[rules.required, rules.passwordMatch]"
-        :append-inner-icon="showPasswordConfirm ? 'mdi-eye-off' : 'mdi-eye'"
-        @click:append-inner="showPasswordConfirm = !showPasswordConfirm"
-      />
+      >
+        <template #append-inner>
+          <v-btn
+            :icon="showPasswordConfirm ? 'mdi-eye-off' : 'mdi-eye'"
+            variant="text"
+            size="small"
+            density="comfortable"
+            :aria-label="showPasswordConfirm ? 'Скрыть пароль' : 'Показать пароль'"
+            :aria-pressed="showPasswordConfirm"
+            @click="showPasswordConfirm = !showPasswordConfirm"
+          />
+        </template>
+      </v-text-field>
 
       <div class="d-flex justify-end mt-2">
         <v-btn

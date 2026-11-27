@@ -3,6 +3,10 @@
       <v-row class="auth-content md3-auth-shell ma-0" align="center" justify="center">
       
         <v-col cols="12" class="auth-col">
+          <div class="login-brand">
+            <img :src="brandLogo" alt="" class="login-brand__logo" width="40" height="40" />
+            <span class="login-brand__name">ПРИЗМА</span>
+          </div>
           <v-card class="login-card md3-auth-card">
           <v-card-title class="text-h5">{{ cardTitle }}</v-card-title>
 
@@ -154,6 +158,9 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useTheme } from 'vuetify'
+import logoLight from '@/assets/logo.svg'
+import logoDark from '@/assets/logo_wh.svg'
 import AuthLogin from '@/components/auth/AuthLogin.vue'
 import AuthForgot from '@/components/auth/AuthForgot.vue'
 import AuthRegister from '@/components/auth/AuthRegister.vue'
@@ -170,6 +177,10 @@ import type { VerifyCodeResponse } from '@/api/phoneAuth'
 type AuthMode = 'login' | 'pin' | 'forgot' | 'forgot-pin' | 'register' | 'phone' | 'onboarding'
 
 const router = useRouter()
+// Логотип и название над формой (аудит P2-14); вариант логотипа — под тему
+const theme = useTheme()
+const brandLogo = computed(() => (theme.global.current.value.dark ? logoDark : logoLight))
+
 const route = useRoute()
 
 const mode = ref<AuthMode>('login')
@@ -449,6 +460,26 @@ const navigateAfterLogin = async () => {
 </script>
 
 <style scoped>
+.login-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.login-brand__logo {
+  width: 40px;
+  height: 40px;
+}
+
+.login-brand__name {
+  color: rgb(var(--v-theme-on-surface));
+  font-size: var(--font-size-title);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
 .auth-card-text {
   padding: 12px;
 }
