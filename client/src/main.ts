@@ -26,3 +26,13 @@ setupAxiosInterceptors({
 
 app.provide('axios', axiosInstance)
 app.mount('#app')
+
+// Заставка из index.html держится, пока первая навигация не завершится (проверка входа в guard).
+// Если навигация упала — тоже убираем: страница ошибки или вход важнее заставки.
+const removeBootScreen = () => {
+	const boot = document.getElementById('app-boot')
+	if (!boot) return
+	boot.classList.add('app-boot--hidden')
+	window.setTimeout(() => boot.remove(), 200)
+}
+router.isReady().then(removeBootScreen, removeBootScreen)

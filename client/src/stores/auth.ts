@@ -34,16 +34,17 @@ export const useAuthStore = defineStore('auth', () => {
     console.log('[AUTH] Checking authentication...');
 
     try {
-      // Убедимся, что CSRF токен инициализирован (может помочь при повторных проверках)
-      try {
-        await ensureCsrfCookie(2000)
-        console.log('[AUTH] CSRF token refreshed');
-      } catch (e) {
-        // Это не критично, может быть offline или уже есть токен
-        console.debug('[AUTH] CSRF cookie note:', (e as any).message)
-      }
-      
-      // Теперь проверяем авторизацию
+      // Обновляем CSRF-cookie параллельно, не задерживая /api/me: для GET-запроса CSRF не нужен,
+      // а до ответа /api/me приложение ничего не рисует. POST-запросы защищены отдельно:
+      // вход сам запрашивает cookie, а на 419 перехватчик axios получает её и повторяет запрос.
+      void ensureCsrfCookie(2000)
+        .then(() => console.log('[AUTH] CSRF token refreshed'))
+        .catch((e: unknown) => {
+          // Это не критично, может быть offline или уже есть токен
+          console.debug('[AUTH] CSRF cookie note:', e instanceof Error ? e.message : e)
+        })
+
+      // Проверяем авторизацию
       console.log('[AUTH] Requesting /api/me...');
       const response = await api.get('/api/me', { timeout: 5000 })
       user.value = response.data
