@@ -187,7 +187,7 @@
         <template #item.price="{ item }">
           <div v-if="item.latest_price">
             <span class="font-weight-medium">
-              {{ formatPrice(item.latest_price.price_per_unit) }} ₽
+              {{ formatMoney(item.latest_price.price_per_unit, { currency: true }) }}
               <v-progress-circular
                 v-if="refreshingId === item.id"
                 indeterminate
@@ -204,7 +204,7 @@
           </div>
           <div v-else>
             <span class="font-weight-medium">
-              {{ formatPrice(item.price_per_unit) }} ₽
+              {{ formatMoney(item.price_per_unit, { currency: true }) }}
               <v-progress-circular
                 v-if="refreshingId === item.id"
                 indeterminate
@@ -418,6 +418,7 @@ import SectionCard from '@/components/layout/SectionCard.vue'
 import StatusChip from '@/components/layout/StatusChip.vue'
 import TableToolbar from '@/components/layout/TableToolbar.vue'
 import TrustBadge from '@/components/catalog/TrustBadge.vue'
+import { formatMoney } from '@/utils/numberFormat'
 import AddMaterialDialog from '@/components/catalog/AddMaterialDialog.vue'
 import PriceObservationDialog from '@/components/catalog/PriceObservationDialog.vue'
 import PriceHistoryDialog from '@/components/catalog/PriceHistoryDialog.vue'
@@ -767,10 +768,6 @@ function onMaterialEdited() {
 
 // ===== Helpers =====
 
-function formatPrice(v: number | string): string {
-  const num = typeof v === 'string' ? parseFloat(v) : v
-  return num.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
 
 function formatDate(d: string | null): string {
   if (!d) return '—'

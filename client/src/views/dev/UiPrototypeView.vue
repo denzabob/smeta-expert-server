@@ -163,6 +163,18 @@
               <div class="ui-proto-number">Числа: 1 234 567,89 ₽ · 2 750 × 1 830 мм</div>
             </div>
           </div>
+
+          <div class="ui-proto-surface ui-proto-pad">
+            <h2 class="ui-proto-title">Числовые поля</h2>
+            <div class="ui-proto-stack">
+              <AppNumberField v-model="numbers.width" label="Ширина" suffix="мм" integer :min="1" :max="5000" />
+              <AppNumberField v-model="numbers.qty" label="Площадь" suffix="м²" :decimals="3" />
+              <AppMoneyField v-model="numbers.price" label="Цена за единицу" required />
+              <div class="ui-proto-caption ui-proto-number">
+                v-model: {{ numbers.width ?? 'null' }} · {{ numbers.qty ?? 'null' }} · {{ numbers.price ?? 'null' }}
+              </div>
+            </div>
+          </div>
         </section>
       </v-defaults-provider>
     </v-theme-provider>
@@ -174,6 +186,8 @@ import { computed, reactive, ref } from 'vue'
 import PageContainer from '@/components/layout/PageContainer.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import StatusChip from '@/components/layout/StatusChip.vue'
+import AppNumberField from '@/components/layout/AppNumberField.vue'
+import AppMoneyField from '@/components/layout/AppMoneyField.vue'
 
 type DemoProject = {
   id: number
@@ -244,6 +258,7 @@ const search = ref('')
 const statusFilter = ref<string | null>(null)
 const selected = ref<DemoProject | null>(null)
 const draft = reactive({ title: 'Экспертиза мебели по делу 2-1457/2026', mode: 'По деталям', note: '' })
+const numbers = reactive<{ width: number | null; qty: number | null; price: number | null }>({ width: 1830, qty: 2.5, price: 1234.5 })
 
 const filteredRows = computed(() => {
   const term = (search.value || '').trim().toLowerCase()

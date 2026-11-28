@@ -34,7 +34,7 @@
             <v-col cols="6" sm="3">
               <div class="text-caption text-medium-emphasis">Цена</div>
               <div class="text-h6 font-weight-bold text-primary">
-                {{ detail.price_per_unit ? formatPrice(detail.price_per_unit) + ' ₽' : '—' }}
+                {{ detail.price_per_unit ? formatMoney(detail.price_per_unit, { currency: true }) : '—' }}
               </div>
               <div class="text-caption text-medium-emphasis">за {{ detail.unit || '—' }}</div>
             </v-col>
@@ -416,6 +416,7 @@ import { ref, watch } from 'vue'
 import { fetchMaterialDetail } from '@/api/materialCatalog'
 import type { MaterialDetail, TrustBreakdownItem, LatestScreenshot, ConfirmationState } from '@/api/materialCatalog'
 import TrustBadge from './TrustBadge.vue'
+import { formatMoney } from '@/utils/numberFormat'
 
 const props = defineProps<{
   modelValue: boolean
@@ -474,10 +475,6 @@ function close() {
   emit('update:modelValue', false)
 }
 
-function formatPrice(v: number | string): string {
-  const num = typeof v === 'string' ? parseFloat(v) : v
-  return num.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
 
 function formatDateTime(d: string | null): string {
   if (!d) return '—'

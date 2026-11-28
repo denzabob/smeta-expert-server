@@ -34,7 +34,7 @@
           no-data-text="Нет наблюдений цен"
         >
           <template #item.price_per_unit="{ item }">
-            <span class="font-weight-medium">{{ formatPrice(item.price_per_unit) }}</span>
+            <span class="font-weight-medium">{{ formatMoney(item.price_per_unit) }}</span>
             <span class="text-caption ml-1">{{ item.currency }}</span>
           </template>
 
@@ -78,6 +78,7 @@
 import { ref, computed, watch } from 'vue'
 import { useMaterialCatalogStore } from '@/stores/materialCatalog'
 import type { PriceObservation } from '@/api/materialCatalog'
+import { formatMoney } from '@/utils/numberFormat'
 
 const props = defineProps<{
   modelValue: boolean
@@ -132,10 +133,6 @@ watch(() => props.modelValue, (v) => {
   }
 })
 
-function formatPrice(v: number | string): string {
-  const num = typeof v === 'string' ? parseFloat(v) : v
-  return num.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
 
 function formatDate(d: string | null): string {
   if (!d) return '—'
