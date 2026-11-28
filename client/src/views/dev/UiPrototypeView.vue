@@ -173,11 +173,38 @@
               <div class="ui-proto-caption ui-proto-number">
                 v-model: {{ numbers.width ?? 'null' }} · {{ numbers.qty ?? 'null' }} · {{ numbers.price ?? 'null' }}
               </div>
+              <v-btn variant="outlined" prepend-icon="mdi-dock-right" @click="drawerDemo.open = true">
+                Правая панель записи
+              </v-btn>
             </div>
           </div>
         </section>
       </v-defaults-provider>
     </v-theme-provider>
+
+    <!-- Стандарт правой панели (блок 4.3): ширины, ←/→, Esc, предупреждение о несохранённом -->
+    <AppDetailDrawer
+      v-model="drawerDemo.open"
+      size="md"
+      :title="`Позиция ${drawerDemo.index + 1}`"
+      subtitle="←/→ — соседние записи, Esc — закрыть"
+      :dirty="drawerDemo.note !== ''"
+      :has-prev="drawerDemo.index > 0"
+      :has-next="drawerDemo.index < 4"
+      :position-label="`${drawerDemo.index + 1} из 5`"
+      @prev="drawerDemo.index--"
+      @next="drawerDemo.index++"
+    >
+      <div class="ui-proto-stack">
+        <AppNumberField v-model="numbers.width" label="Ширина" suffix="мм" integer :min="1" />
+        <AppMoneyField v-model="numbers.price" label="Цена за единицу" />
+        <v-textarea v-model="drawerDemo.note" label="Комментарий" rows="3" hint="Если ввести текст, закрытие спросит подтверждение" persistent-hint />
+      </div>
+      <template #actions="{ close }">
+        <v-btn variant="text" @click="close">Отмена</v-btn>
+        <v-btn color="primary" variant="flat" @click="drawerDemo.note = ''; drawerDemo.open = false">Сохранить</v-btn>
+      </template>
+    </AppDetailDrawer>
   </PageContainer>
 </template>
 
@@ -188,6 +215,7 @@ import PageHeader from '@/components/layout/PageHeader.vue'
 import StatusChip from '@/components/layout/StatusChip.vue'
 import AppNumberField from '@/components/layout/AppNumberField.vue'
 import AppMoneyField from '@/components/layout/AppMoneyField.vue'
+import AppDetailDrawer from '@/components/layout/AppDetailDrawer.vue'
 
 type DemoProject = {
   id: number
@@ -258,6 +286,7 @@ const search = ref('')
 const statusFilter = ref<string | null>(null)
 const selected = ref<DemoProject | null>(null)
 const draft = reactive({ title: 'Экспертиза мебели по делу 2-1457/2026', mode: 'По деталям', note: '' })
+const drawerDemo = reactive({ open: false, index: 0, note: '' })
 const numbers = reactive<{ width: number | null; qty: number | null; price: number | null }>({ width: 1830, qty: 2.5, price: 1234.5 })
 
 const filteredRows = computed(() => {

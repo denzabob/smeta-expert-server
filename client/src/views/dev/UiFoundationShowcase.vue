@@ -141,8 +141,15 @@
 
     <AppDetailDrawer
       v-model="detailOpen"
-      title="Детали записи"
-      subtitle="Пример правой панели без бизнес-логики."
+      size="md"
+      :title="`Детали записи ${demoIndex + 1}`"
+      subtitle="Пример правой панели без бизнес-логики. ←/→ — соседние записи, Esc — закрыть."
+      :dirty="demoComment !== ''"
+      :has-prev="demoIndex > 0"
+      :has-next="demoIndex < 2"
+      :position-label="`${demoIndex + 1} из 3`"
+      @prev="demoIndex--"
+      @next="demoIndex++"
     >
       <AppDetailMetaGrid :items="metaItems" />
 
@@ -156,7 +163,7 @@
       </div>
 
       <AppFormSection title="Комментарий" compact>
-        <v-textarea label="Текст" rows="4" />
+        <v-textarea v-model="demoComment" label="Текст" rows="4" hint="Если ввести текст, закрытие спросит подтверждение" persistent-hint />
       </AppFormSection>
 
       <template #actions>
@@ -195,6 +202,8 @@ interface DemoRow {
 
 const loading = ref(false)
 const detailOpen = ref(false)
+const demoIndex = ref(0)
+const demoComment = ref('')
 const search = ref('')
 const statusFilter = ref<string | null>(null)
 const tableMode = ref<TableMode>('data')
