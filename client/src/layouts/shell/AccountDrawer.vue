@@ -10,11 +10,11 @@
               <div class="user-block">
                 <div class="user-avatar">{{ userInitial }}</div>
                 <div class="user-info">
-                  <div class="user-name">{{ userName || userEmail }}</div>
-                  <div class="user-email">{{ userEmail }}</div>
+                  <div class="user-name" :title="userName || userEmail">{{ userName || userEmail }}</div>
+                  <div class="user-email" :title="userEmail">{{ userEmail }}</div>
                 </div>
               </div>
-              <button class="close-btn" @click="close">
+              <button class="close-btn" type="button" aria-label="Закрыть меню" @click="close">
                 <v-icon icon="mdi-close" size="20" />
               </button>
             </div>
@@ -203,6 +203,9 @@ onBeforeUnmount(() => {
 
 .user-block {
   display: flex;
+  flex: 1 1 auto;
+  /* Без min-width: 0 длинная почта не сжимается и выталкивает кнопку закрытия за край */
+  min-width: 0;
   align-items: center;
   gap: 12px;
 }
@@ -230,6 +233,9 @@ onBeforeUnmount(() => {
   font-weight: 700;
   color: var(--drawer-text);
   line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .user-email {
@@ -241,6 +247,8 @@ onBeforeUnmount(() => {
 }
 
 .close-btn {
+  flex-shrink: 0;
+  margin: -6px -8px 0 4px;
   width: 40px;
   height: 40px;
   display: flex;

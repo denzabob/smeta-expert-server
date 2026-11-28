@@ -1024,14 +1024,7 @@ a {
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.20) !important;
 }
 
-.v-switch.v-selection-control--dirty .v-switch__track {
-  background: var(--ds-switch-on-track) !important;
-  opacity: 0.96 !important;
-}
-
-.v-switch.v-selection-control--dirty .v-switch__thumb {
-  background: var(--ds-switch-thumb) !important;
-}
+/* Состояние «включено» — см. PATCH 03 ниже (класс --dirty стоит на .v-selection-control, а не на .v-switch) */
 
 .v-input--density-compact.v-switch {
   --v-input-control-height: var(--ds-control-height-md);
@@ -1765,19 +1758,47 @@ a {
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22) !important;
 }
 
-.v-switch.v-selection-control--dirty .v-switch__track {
-  background: rgb(var(--v-theme-success)) !important;
+/* Наведение на выключенный — дорожка чуть темнее */
+.v-switch .v-selection-control:not(.v-selection-control--dirty):hover .v-switch__track {
+  background: rgba(var(--v-theme-on-surface), 0.32) !important;
+}
+
+/*
+ * Включено. Vuetify 3 ставит класс --dirty на вложенный .v-selection-control,
+ * а у самого .v-switch висит v-input--dirty даже при false — на него опираться нельзя.
+ * Цвет — акцент (один акцент на интерфейс, UI_STANDARD.md §1).
+ */
+.v-switch .v-selection-control--dirty .v-switch__track {
+  background: rgb(var(--v-theme-primary)) !important;
   opacity: 1 !important;
 }
 
-.v-switch.v-selection-control--dirty .v-switch__thumb {
-  background: white !important;
+.v-switch .v-selection-control--dirty:hover .v-switch__track {
+  background: rgb(var(--v-theme-primary-darken-1)) !important;
 }
 
-/* Если switch disabled */
+.v-switch .v-selection-control--dirty .v-switch__thumb {
+  background: rgb(var(--v-theme-on-primary)) !important;
+}
+
+/* Фокус с клавиатуры — кольцо вокруг дорожки */
+.v-switch .v-selection-control--focus-visible .v-switch__track {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+}
+
+/* Недоступен — приглушён в обоих состояниях, без реакции на наведение */
 .v-switch.v-input--disabled .v-switch__track,
-.v-switch.v-selection-control--disabled .v-switch__track {
+.v-switch .v-selection-control--disabled .v-switch__track {
   opacity: 0.45 !important;
+}
+
+.v-switch .v-selection-control--disabled:hover .v-switch__track {
+  background: rgba(var(--v-theme-on-surface), 0.22) !important;
+}
+
+.v-switch .v-selection-control--disabled.v-selection-control--dirty:hover .v-switch__track {
+  background: rgb(var(--v-theme-primary)) !important;
 }
 
 /* Текст рядом со switch */
