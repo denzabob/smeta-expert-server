@@ -7,8 +7,9 @@ use App\Http\Requests\Expert\QuestionRequest;
 use App\Http\Resources\Expert\QuestionResource;
 use App\Models\Expert\ExpertProject;
 use App\Models\Expert\ExpertQuestion;
-use Illuminate\Support\Arr;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 class QuestionController extends Controller
@@ -17,7 +18,7 @@ class QuestionController extends Controller
     {
         $this->authorize('view', $project);
 
-        return QuestionResource::collection($project->questions()->with(['sourceMaterial', 'researchObjects', 'findings'])->get());
+        return QuestionResource::collection($this->withCaseSheets($project)->get());
     }
 
     public function store(QuestionRequest $request, ExpertProject $project): JsonResponse
@@ -31,10 +32,10 @@ class QuestionController extends Controller
             $question->findings()->sync($project->findings()->whereIn('public_id', $findingIds)->pluck('id'));
             $this->syncLegacyQuestions($project);
 
-            return $question->load(['sourceMaterial', 'researchObjects', 'findings']);
+            return $this->withCaseSheets($project)->findOrFail($question->id);
         });
 
-        return response()->json(new QuestionResource($question->load(['sourceMaterial', 'researchObjects', 'findings'])), 201);
+        return response()->json(new QuestionResource($question), 201);
     }
 
     public function update(QuestionRequest $request, ExpertProject $project, ExpertQuestion $question): JsonResponse
@@ -53,10 +54,10 @@ class QuestionController extends Controller
             $question->update($data);
             $this->syncLegacyQuestions($project);
 
-            return $question->refresh()->load(['sourceMaterial', 'researchObjects', 'findings']);
+            return $this->withCaseSheets($project)->findOrFail($question->id);
         });
 
-        return response()->json(new QuestionResource($question->refresh()->load(['sourceMaterial', 'researchObjects', 'findings'])));
+        return response()->json(new QuestionResource($question));
     }
 
     public function destroy(ExpertProject $project, ExpertQuestion $question): JsonResponse
@@ -69,6 +70,33 @@ class QuestionController extends Controller
         });
 
         return response()->json(null, 204);
+    }
+
+    private function withCaseSheets(ExpertProject $project): HasMany
+    {
+        $query = $project->questions();
+        $query->reorder('expert_questions.number')
+            ->leftJoin('expert_project_materials as source_file', function ($join): void {
+                $join->on('source_file.public_id', '=', 'expert_questions.source_material_public_id')
+                    ->on('source_file.expert_project_id', '=', 'expert_questions.expert_project_id')
+                    ->where('source_file.extension', 'pdf');
+            })
+            ->leftJoin('expert_volumes as source_volume', function ($join): void {
+                $join->on('source_volume.id', '=', 'source_file.expert_volume_id')
+                    ->on('source_volume.expert_project_id', '=', 'expert_questions.expert_project_id');
+            })
+            ->leftJoin('expert_material_pages as source_page', function ($join): void {
+                $join->on('source_page.expert_project_material_id', '=', 'source_file.id')
+                    ->on('source_page.page_number', '=', 'expert_questions.source_page_number');
+            })
+            ->leftJoin('expert_material_page_sheets as source_sheet', function ($join): void {
+                $join->on('source_sheet.expert_material_page_id', '=', 'source_page.id')
+                    ->on('source_sheet.expert_volume_id', '=', 'source_volume.id');
+            })
+            ->select(['expert_questions.*', 'source_volume.number as case_volume_number', 'source_sheet.sheet_number as case_sheet_number', 'source_sheet.side as case_sheet_side'])
+            ->with(['sourceMaterial', 'researchObjects', 'findings']);
+
+        return $query;
     }
 
     private function syncLegacyQuestions(ExpertProject $project): void

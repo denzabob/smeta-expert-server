@@ -14,8 +14,10 @@ use App\Http\Controllers\Api\Expert\ProjectController;
 use App\Http\Controllers\Api\Expert\PartyController;
 use App\Http\Controllers\Api\Expert\QuestionController;
 use App\Http\Controllers\Api\Expert\ResearchObjectController;
+use App\Http\Controllers\Api\Expert\SheetReferenceController;
 use App\Http\Controllers\Api\Expert\StorageController;
 use App\Http\Controllers\Api\Expert\VolumeController;
+use App\Http\Controllers\Api\Expert\VolumeInventoryController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('expert')->middleware('auth:sanctum')->group(function () {
@@ -55,10 +57,15 @@ Route::prefix('expert')->middleware('auth:sanctum')->group(function () {
     Route::delete('messages/{message}/feedback', [MessageFeedbackController::class, 'destroy']);
     Route::post('conversations/{conversation}/runs/{runId}/cancel', [MessageStreamController::class, 'cancel'])->whereUuid('runId');
     Route::get('projects/{project}/materials', [MaterialController::class, 'index']);
+    Route::get('projects/{project}/sheet-reference', SheetReferenceController::class);
     Route::get('projects/{project}/volumes', [VolumeController::class, 'index']);
     Route::post('projects/{project}/volumes', [VolumeController::class, 'store']);
     Route::patch('projects/{project}/volumes/{volume}', [VolumeController::class, 'update']);
     Route::delete('projects/{project}/volumes/{volume}', [VolumeController::class, 'destroy']);
+    Route::get('projects/{project}/volumes/{volume}/inventory', [VolumeInventoryController::class, 'index']);
+    Route::post('projects/{project}/volumes/{volume}/inventory', [VolumeInventoryController::class, 'store']);
+    Route::put('projects/{project}/volumes/{volume}/inventory/{entry}', [VolumeInventoryController::class, 'update'])->whereUuid('entry');
+    Route::delete('projects/{project}/volumes/{volume}/inventory/{entry}', [VolumeInventoryController::class, 'destroy'])->whereUuid('entry');
     Route::get('projects/{project}/material-selection-limits', [MaterialController::class, 'selectionLimits']);
     Route::post('projects/{project}/materials', [MaterialController::class, 'store']);
     Route::get('materials/{material}', [MaterialController::class, 'show']);

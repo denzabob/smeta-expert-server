@@ -23,6 +23,13 @@
           </details>
         </div>
         <div class="expert-volumes__actions">
+          <v-btn
+            size="small"
+            variant="text"
+            prepend-icon="mdi-format-list-bulleted"
+            :aria-label="`Опись тома ${volume.number}`"
+            :to="{ name: 'expert-volume-inventory', params: { projectId, volumeId: volume.id } }"
+          >Опись</v-btn>
           <v-btn icon="mdi-pencil-outline" size="small" variant="text" :aria-label="`Изменить том ${volume.number}`" :disabled="saving" @click="openEdit(volume)" />
           <v-btn icon="mdi-delete-outline" size="small" variant="text" color="error" :aria-label="`Удалить том ${volume.number}`" :disabled="saving" @click="removeVolume(volume)" />
         </div>
@@ -200,7 +207,8 @@ async function removeVolume(volume: ExpertVolume) {
 .expert-volumes__contents ul, .expert-volumes__unassigned ul { max-height: 150px; margin: 7px 0; overflow: auto; padding-left: 20px; }
 .expert-volumes__contents li, .expert-volumes__unassigned li { padding: 2px 0; overflow-wrap: anywhere; }
 .expert-volumes__unassigned { margin-top: 12px; padding: 10px 12px; border-radius: var(--md-sys-shape-corner-medium); background: rgb(var(--v-theme-surface-container-low)); }
-.expert-volumes__actions { display: flex; flex: 0 0 auto; }
+.expert-volumes__actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; }
 .expert-volumes__range { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 600px) { .expert-volumes__header { align-items: flex-start; flex-direction: column; } }
+@media (max-width: 420px) { .expert-volumes__item { align-items: flex-start; flex-direction: column; } }
 </style>

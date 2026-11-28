@@ -48,10 +48,14 @@
                 <td>
                   <div class="d-flex align-center ga-2">
                     <img v-if="thumbnails[page.pageNumber]" :src="thumbnails[page.pageNumber]" :alt="`Миниатюра страницы ${page.pageNumber}`" class="sheet-thumbnail" />
-                    <span>{{ page.pageNumber }}</span>
+                    <router-link v-if="projectId" :to="pageRoute(page)" @click="$emit('close')">{{ page.pageNumber }}</router-link>
+                    <span v-else>{{ page.pageNumber }}</span>
                   </div>
                 </td>
-                <td>{{ sheetLabel(page) }}</td>
+                <td>
+                  <router-link v-if="projectId && page.sheetNumber !== null" :to="pageRoute(page)" @click="$emit('close')">{{ sheetLabel(page) }}</router-link>
+                  <span v-else>{{ sheetLabel(page) }}</span>
+                </td>
                 <td>{{ page.source ? sourceLabels[page.source] : '—' }}</td>
                 <td>
                   <template v-if="pendingProposals.has(page.pageNumber)">
@@ -97,12 +101,16 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { expertApi, mapExpertApiError } from '../../api'
+import { expertSheetRoute, formatCaseSheet } from '../../sheetReference'
 import ExpertSheetIntegrityNotice from './ExpertSheetIntegrityNotice.vue'
 import type { ExpertMaterialSheet, ExpertMaterialSheetChange, ExpertMaterialSheets, ExpertMaterialSheetSide, ExpertMaterialSheetSource, ExpertSheetRecognition } from '../../types'
 
 const props = defineProps<{ materialId: string }>()
 const emit = defineEmits<{ close: [] }>()
+const route = useRoute()
+const projectId = computed(() => typeof route.params.projectId === 'string' ? route.params.projectId : '')
 
 const state = ref<ExpertMaterialSheets | null>(null)
 const loading = ref(false)
@@ -162,6 +170,14 @@ function sheetLabel(page: ExpertMaterialSheet) {
   if (page.side === 'unnumbered') return 'Без номера'
   if (page.sheetNumber === null) return 'Не задан'
   return `л.д. ${page.sheetNumber}${page.side === 'back' ? ' об.' : ''}`
+}
+
+function pageRoute(page: ExpertMaterialSheet) {
+  const volume = state.value?.volume
+  const citation = volume && page.sheetNumber !== null && (page.side === 'front' || page.side === 'back')
+    ? formatCaseSheet(volume.number, page.sheetNumber, page.side)
+    : undefined
+  return expertSheetRoute(projectId.value, { materialId: props.materialId, page: page.pageNumber, citation })
 }
 
 watch(pageCount, (count) => {

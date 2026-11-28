@@ -7,7 +7,9 @@ use App\Http\Requests\Expert\VolumeRequest;
 use App\Http\Resources\Expert\VolumeResource;
 use App\Models\Expert\ExpertProject;
 use App\Models\Expert\ExpertVolume;
+use App\Services\Expert\ExpertVolumeInventory;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 
 class VolumeController extends Controller
 {
@@ -33,11 +35,15 @@ class VolumeController extends Controller
         return response()->json(new VolumeResource($volume->refresh()->loadCount('materials')));
     }
 
-    public function destroy(ExpertProject $project, ExpertVolume $volume): JsonResponse
+    public function destroy(ExpertProject $project, ExpertVolume $volume, ExpertVolumeInventory $inventory): JsonResponse
     {
         $this->authorize('update', $project);
         abort_unless((int) $volume->expert_project_id === (int) $project->id, 404);
-        $volume->delete();
+        DB::transaction(function () use ($volume, $inventory): void {
+            $volume = ExpertVolume::query()->lockForUpdate()->findOrFail($volume->id);
+            abort_if($inventory->entries($volume)->exists(), 409, 'В томе есть записи описи. Удалите их перед удалением тома.');
+            $volume->delete();
+        }, attempts: 3);
 
         return response()->json(null, 204);
     }

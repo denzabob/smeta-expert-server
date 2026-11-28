@@ -5,6 +5,7 @@
       <div class="expert-materials__header-actions">
         <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="requestUpload">Добавить материалы</v-btn>
         <v-btn variant="tonal" prepend-icon="mdi-folder-zip-outline" @click="openBatchImport">Папка или ZIP</v-btn>
+        <v-btn v-if="projectMode === 'real'" variant="text" prepend-icon="mdi-file-find-outline" :to="expertSheetRoute(props.project.id)">Перейти к листу</v-btn>
       </div>
       <input ref="fileInput" hidden type="file" multiple accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png,.webp" @change="uploadFiles" />
       <input ref="folderInput" hidden type="file" multiple webkitdirectory directory accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png,.webp" @change="uploadFolder" />
@@ -148,6 +149,7 @@ import ExpertVolumesPanel from '../components/materials/ExpertVolumesPanel.vue'
 import ExpertFileBrowser from '../components/files/ExpertFileBrowser.vue'
 import { useExpertMaterialTransfers, type ExpertMaterialUploadItem } from '../composables/useExpertMaterialTransfers'
 import { expertApi, mapExpertApiError } from '../api'
+import { expertSheetRoute } from '../sheetReference'
 import { extractZipMaterialFiles, filterBatchMaterialFiles, isVolumeFilenamePatternValid, volumeNumberFromFilename } from '../materialBatchImport'
 import type { ExpertProject, ExpertProjectMaterial, ExpertProjectMode, ExpertVolume } from '../types'
 

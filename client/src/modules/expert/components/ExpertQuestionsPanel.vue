@@ -11,7 +11,10 @@
           <div class="expert-questions__title"><b>{{ question.number }}.</b> {{ question.textVerbatim }}</div>
           <p v-if="question.textWorking" class="expert-questions__working"><b>Внутреннее уточнение:</b> {{ question.textWorking }}</p>
           <small>{{ statusTitle(question.status) }}<span v-if="question.origin"> · {{ originTitle(question.origin) }}</span></small>
-          <small v-if="sourceLabel(question)">{{ sourceLabel(question) }}</small>
+          <small v-if="sourceLabel(question)">
+            <router-link v-if="sourceRoute(question)" :to="sourceRoute(question)!">{{ sourceLabel(question) }}</router-link>
+            <template v-else>{{ sourceLabel(question) }}</template>
+          </small>
           <small v-if="researchObjectNames(question)"><b>Объекты:</b> {{ researchObjectNames(question) }}</small>
           <small v-if="findingTitles(question)"><b>Результаты:</b> {{ findingTitles(question) }}</small>
           <p v-if="question.status === 'impossible_to_answer' && question.impossibleReason" class="expert-questions__reason">
@@ -84,6 +87,7 @@
 import { confirmAction } from '@/composables/useConfirm'
 import { onMounted, reactive, ref } from 'vue'
 import { expertApi, mapExpertApiError } from '../api'
+import { expertSheetRoute, formatCaseSheet } from '../sheetReference'
 import type { ExpertFinding, ExpertProjectMaterial, ExpertQuestion, ExpertQuestionOrigin, ExpertQuestionStatus, ExpertResearchObject } from '../types'
 
 const props = defineProps<{
@@ -143,7 +147,21 @@ function originTitle(origin: ExpertQuestionOrigin): string {
 function sourceLabel(question: ExpertQuestion): string | undefined {
   const material = props.materials.find((item) => item.id === question.sourceMaterialId)
   if (!material) return undefined
+  if (question.sourceCaseSheet) {
+    const { volume, number, side } = question.sourceCaseSheet
+    return `Источник: ${formatCaseSheet(volume, number, side)}`
+  }
   return `Источник: ${material.name}${question.sourcePageNumber ? `, стр. ${question.sourcePageNumber}` : ''}`
+}
+
+function sourceRoute(question: ExpertQuestion) {
+  const material = props.materials.find((item) => item.id === question.sourceMaterialId)
+  if (!material || !question.sourcePageNumber || (material.mimeType !== 'application/pdf' && material.format.toLowerCase() !== 'pdf')) return null
+  const sheet = question.sourceCaseSheet
+  return expertSheetRoute(props.projectId, {
+    materialId: material.id, page: question.sourcePageNumber,
+    citation: sheet ? formatCaseSheet(sheet.volume, sheet.number, sheet.side) : undefined,
+  })
 }
 
 function researchObjectNames(question: ExpertQuestion): string {

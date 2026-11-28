@@ -180,6 +180,12 @@ export interface ExpertSheetRecognition {
   proposals: { pageNumber: number; sheetNumber: number; side: 'front' | 'back' }[]
 }
 
+export interface ExpertSheetReference {
+  label: string
+  numberingChanged: boolean
+  pages: (ExpertSheetLocation & { label: string; rendered: boolean })[]
+}
+
 export type ExpertMaterialSheetChange =
   | { action: 'set'; pageNumber: number; side: ExpertMaterialSheetSide; sheetNumber: number | null }
   | { action: 'clear'; pageNumber: number }
@@ -193,6 +199,24 @@ export interface ExpertVolume {
   sheetFrom?: number
   sheetTo?: number
   materialsCount?: number
+}
+
+export interface ExpertVolumeInventoryInput {
+  materialId: string | null
+  firstPage: number | null
+  lastPage: number | null
+  title: string
+  documentType: string
+  documentDate: string | null
+  documentNumber: string | null
+  author: string | null
+}
+
+export interface ExpertVolumeInventoryEntry extends ExpertVolumeInventoryInput {
+  id: string
+  sourceName: string
+  firstPage: number
+  lastPage: number
 }
 
 export interface ExpertResearchObject {
@@ -254,6 +278,7 @@ export interface ExpertQuestion {
   textWorking?: string
   sourceMaterialId?: string
   sourcePageNumber?: number
+  sourceCaseSheet?: { volume: number; number: number; side: 'front' | 'back' }
   origin?: ExpertQuestionOrigin
   status: ExpertQuestionStatus
   impossibleReason?: string

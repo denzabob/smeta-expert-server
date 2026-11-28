@@ -17,6 +17,7 @@ import type {
   ExpertMaterialSheets,
   ExpertMaterialSheetChange,
   ExpertSheetRecognition,
+  ExpertSheetReference,
   ExpertMaterialPageReview,
   ExpertMaterialAlternateOcr,
   ExpertMaterialPageReviewAction,
@@ -32,10 +33,13 @@ import type {
   ExpertProjectMaterial,
   ExpertProjectStatus,
   ExpertVolume,
+  ExpertVolumeInventoryEntry,
+  ExpertVolumeInventoryInput,
   ExpertResearchObject,
   ExpertResearchObjectInput,
   ExpertChatMode,
 } from './types'
+import type { ExpertSheetTarget } from './sheetReference'
 import {
   expertDirectionValues,
   expertWorkTypeLabels,
@@ -63,6 +67,7 @@ export type ExpertQuestionRecordDto = {
   text_working?: string | null
   source_material_public_id?: string | null
   source_page_number?: number | null
+  source_case_sheet?: ExpertQuestion['sourceCaseSheet'] | null
   origin?: ExpertQuestionOrigin | null
   status: ExpertQuestionStatus
   impossible_reason?: string | null
@@ -453,6 +458,7 @@ export function mapExpertQuestion(dto: ExpertQuestionRecordDto): ExpertQuestion 
     textWorking: dto.text_working ?? undefined,
     sourceMaterialId: dto.source_material_public_id ?? undefined,
     sourcePageNumber: dto.source_page_number ?? undefined,
+    sourceCaseSheet: dto.source_case_sheet ?? undefined,
     origin: dto.origin ?? undefined,
     status: dto.status,
     impossibleReason: dto.impossible_reason ?? undefined,
@@ -598,6 +604,38 @@ export type ExpertVolumeInput = {
   title: string
   sheetFrom?: number | null
   sheetTo?: number | null
+}
+
+type ExpertVolumeInventoryDto = {
+  id: string
+  material_id: string | null
+  source_name: string
+  first_page: number
+  last_page: number
+  title: string
+  document_type: string
+  document_date: string | null
+  document_number: string | null
+  author: string | null
+}
+
+function volumeInventoryPath(projectId: string, volumeId: string) {
+  return `/api/expert/projects/${encodeURIComponent(projectId)}/volumes/${encodeURIComponent(volumeId)}/inventory`
+}
+
+function mapInventoryEntry(dto: ExpertVolumeInventoryDto): ExpertVolumeInventoryEntry {
+  return {
+    id: dto.id,
+    materialId: dto.material_id,
+    sourceName: dto.source_name,
+    firstPage: dto.first_page,
+    lastPage: dto.last_page,
+    title: dto.title,
+    documentType: dto.document_type,
+    documentDate: dto.document_date,
+    documentNumber: dto.document_number,
+    author: dto.author,
+  }
 }
 
 export function mapFinding(dto: ExpertFindingDto, index = 0): ExpertFinding {
@@ -1159,6 +1197,32 @@ export function createExpertApi(http?: AxiosInstance) {
     async deleteVolume(projectId: string, id: string) {
       await (await resolveHttp()).delete(`/api/expert/projects/${encodeURIComponent(projectId)}/volumes/${encodeURIComponent(id)}`)
     },
+    async listVolumeInventory(projectId: string, volumeId: string, page: number, perPage: number) {
+      const { data } = await (await resolveHttp()).get<{
+        data: ExpertVolumeInventoryDto[]
+        meta: { total: number; last_page: number }
+      }>(volumeInventoryPath(projectId, volumeId), { params: { page, per_page: perPage } })
+      return { entries: data.data.map(mapInventoryEntry), total: data.meta.total, lastPage: data.meta.last_page }
+    },
+    async saveVolumeInventoryEntry(projectId: string, volumeId: string, input: ExpertVolumeInventoryInput, id?: string) {
+      const path = volumeInventoryPath(projectId, volumeId)
+      const payload = {
+        material_id: input.materialId,
+        first_page: input.firstPage,
+        last_page: input.lastPage,
+        title: input.title.trim(),
+        document_type: input.documentType.trim(),
+        document_date: input.documentDate || null,
+        document_number: input.documentNumber?.trim() || null,
+        author: input.author?.trim() || null,
+      }
+      const http = await resolveHttp()
+      if (id) await http.put(`${path}/${encodeURIComponent(id)}`, payload)
+      else await http.post(path, payload)
+    },
+    async deleteVolumeInventoryEntry(projectId: string, volumeId: string, id: string) {
+      await (await resolveHttp()).delete(`${volumeInventoryPath(projectId, volumeId)}/${encodeURIComponent(id)}`)
+    },
     async listMaterials(projectId: string) {
       const { data } = await (await resolveHttp()).get<ExpertCollection<ExpertMaterialDto>>(
         `/api/expert/projects/${encodeURIComponent(projectId)}/materials`,
@@ -1254,6 +1318,19 @@ export function createExpertApi(http?: AxiosInstance) {
           thumbnailAvailable: page.thumbnail_available,
           reviewStatus: page.review_status,
         })),
+      }
+    },
+    async resolveSheetReference(projectId: string, target: ExpertSheetTarget): Promise<ExpertSheetReference> {
+      const params = 'reference' in target ? target : {
+        material_id: target.materialId, page: target.page, last_page: target.lastPage, citation: target.citation,
+      }
+      const { data } = await (await resolveHttp()).get<{
+        label: string; numbering_changed: boolean; pages: (ExpertSheetLocationDto & { label: string; rendered: boolean })[]
+      }>(`/api/expert/projects/${encodeURIComponent(projectId)}/sheet-reference`, { params })
+      return {
+        label: data.label,
+        numberingChanged: data.numbering_changed,
+        pages: data.pages.map((row) => ({ ...mapSheetLocation(row), label: row.label, rendered: row.rendered })),
       }
     },
     async getMaterialSheets(id: string) {

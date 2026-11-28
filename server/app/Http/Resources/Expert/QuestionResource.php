@@ -9,6 +9,11 @@ class QuestionResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $attributes = $this->resource->getAttributes();
+        $volume = $attributes['case_volume_number'] ?? null;
+        $number = $attributes['case_sheet_number'] ?? null;
+        $side = $attributes['case_sheet_side'] ?? null;
+
         return [
             'public_id' => $this->public_id,
             'number' => (int) $this->number,
@@ -16,6 +21,9 @@ class QuestionResource extends JsonResource
             'text_working' => $this->text_working,
             'source_material_public_id' => $this->source_material_public_id,
             'source_page_number' => $this->source_page_number,
+            'source_case_sheet' => $volume !== null && $number !== null && in_array($side, ['front', 'back'], true)
+                ? ['volume' => (int) $volume, 'number' => (int) $number, 'side' => $side]
+                : null,
             'origin' => $this->origin,
             'status' => $this->status,
             'impossible_reason' => $this->impossible_reason,
