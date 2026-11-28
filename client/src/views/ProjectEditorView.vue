@@ -460,7 +460,7 @@
                 label="Материал"
                 density="comfortable"
                 :loading="materialSearchLoading.plate"
-                no-filter
+                :custom-filter="autocompleteWordFilter"
                 :no-data-text="materialNoDataText('plate')"
                 @update:search="onMaterialSearch('plate', $event)"
                 @update:model-value="(v) => updatePositionField(selectedPosition!, 'material_id', v)"
@@ -679,7 +679,7 @@
                 label="Кромка"
                 density="comfortable"
                 :loading="materialSearchLoading.edge"
-                no-filter
+                :custom-filter="autocompleteWordFilter"
                 :no-data-text="materialNoDataText('edge')"
                 @update:search="onMaterialSearch('edge', $event)"
                 @update:model-value="(v) => updatePositionField(selectedPosition!, 'edge_material_id', v)"
@@ -2293,7 +2293,7 @@ clearable
                         density="compact"
                         hide-details="auto"
                         :loading="positionDialogOpening || materialSearchLoading.plate"
-                        no-filter
+                        :custom-filter="autocompleteWordFilter"
                         :no-data-text="materialNoDataText('plate')"
                         @update:search="onMaterialSearch('plate', $event)"
                         @update:model-value="onPositionMaterialChange"
@@ -2549,7 +2549,7 @@ clearable
                         density="compact"
                         hide-details="auto"
                         :loading="positionDialogOpening || materialSearchLoading.edge"
-                        no-filter
+                        :custom-filter="autocompleteWordFilter"
                         :no-data-text="materialNoDataText('edge')"
                         @update:search="onMaterialSearch('edge', $event)"
                         @update:model-value="onPositionEdgeMaterialChange"
@@ -3538,6 +3538,7 @@ import {
   isEdgeSideActive,
 } from './projectEditor/positionMath'
 import { ref, onMounted, onBeforeUnmount, computed, watch, reactive, nextTick } from 'vue'
+import { autocompleteWordFilter } from '@/utils/textSearch'
 import { useDisplay } from 'vuetify'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/api/axios'
