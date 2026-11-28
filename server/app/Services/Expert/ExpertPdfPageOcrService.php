@@ -100,34 +100,73 @@ final class ExpertPdfPageOcrService
         $minConfidence = max(0, min(100, (float) config('expert.material_page_ocr.min_confidence', 60)));
         $minRatio = max(0, min(1, (float) config('expert.material_page_ocr.min_alphanumeric_ratio', 0.45)));
         $delta = $length - $page->text_char_count;
+        $fitsBudget = $delta <= $textBudget
+            && $length <= max(1, (int) config('expert.material_page_processing.max_page_text_chars', 200000));
+        $textFields = [
+            'text_content' => $text,
+            'text_char_count' => $length,
+            'extractor' => self::ENGINE,
+            'extractor_version' => $version,
+        ];
 
         if ($meaningful < $minChars
             || $meaningful / max(1, $visible) < $minRatio
             || $result['confidence'] < $minConfidence) {
-            $page->update(['error_code' => $length === 0 ? 'page_ocr_empty' : 'page_ocr_low_quality']);
+            $error = ['error_code' => $length === 0 ? 'page_ocr_empty' : 'page_ocr_low_quality'];
+            if ($meaningful > 0 && $fitsBudget) {
+                $page->update($error + $textFields);
+
+                return $delta;
+            }
+            $page->update($error);
 
             return 0;
         }
 
-        if ($delta > $textBudget || $length > (int) config('expert.material_page_processing.max_page_text_chars', 200000)) {
+        if (! $fitsBudget) {
             $page->update(['error_code' => 'page_ocr_text_limit']);
 
             return 0;
         }
 
-        $page->update([
+        $page->update($textFields + [
             'status' => 'ocr_extracted',
-            'text_content' => $text,
-            'text_char_count' => $length,
-            'extractor' => self::ENGINE,
-            'extractor_version' => $version,
             'error_code' => null,
         ]);
 
         return $delta;
     }
 
-    private function recognizePage(string $pdfPath, int $number): array
+    public function recognizeWithLegacyEngine(ExpertProjectMaterial $material, int $number, string $sourceSha256, string $modelDirectory): array
+    {
+        foreach (['rus', 'eng'] as $language) {
+            if (! is_readable($modelDirectory.DIRECTORY_SEPARATOR.$language.'.traineddata')) {
+                throw new RuntimeException('Legacy Tesseract language model is missing.');
+            }
+        }
+
+        $disk = $this->storage->diskForMaterial($material);
+        $key = $this->storage->keyForMaterial($material);
+        $context = $this->storage->contextForMaterial($material);
+        if ($this->storage->size($disk, $key, $context) > (int) config('expert.material_max_kib', 51200) * 1024) {
+            throw new RuntimeException('PDF exceeds the OCR source size limit.');
+        }
+
+        return $this->storage->withTemporaryFile(
+            $disk,
+            $key,
+            function (string $pdfPath) use ($number, $sourceSha256, $modelDirectory): array {
+                if (hash_file('sha256', $pdfPath) !== $sourceSha256) {
+                    throw new RuntimeException('PDF changed since it was indexed.');
+                }
+
+                return $this->recognizePage($pdfPath, $number, $modelDirectory);
+            },
+            $context,
+        );
+    }
+
+    private function recognizePage(string $pdfPath, int $number, ?string $legacyModelDirectory = null): array
     {
         $this->assertPageSize($pdfPath, $number);
         $prefix = $pdfPath.'-ocr';
@@ -147,7 +186,13 @@ final class ExpertPdfPageOcrService
             [$width, $height] = $size;
             $this->assertRasterSize($width, $height);
 
-            $this->run([$this->tesseract(), $image, $prefix, '-l', self::LANGUAGES, '--dpi', (string) self::DPI, 'tsv']);
+            $engineOptions = $legacyModelDirectory === null
+                ? ['tsv']
+                : ['--oem', '0', '--tessdata-dir', $legacyModelDirectory, '-c', 'tessedit_create_tsv=1'];
+            $this->run([
+                $this->tesseract(), $image, $prefix, '-l', self::LANGUAGES, '--dpi', (string) self::DPI,
+                ...$engineOptions,
+            ]);
             $bytes = @filesize($tsv);
             if (! is_int($bytes) || $bytes > 2 * 1024 * 1024) {
                 throw new RuntimeException('OCR output is missing or exceeds the size limit.');

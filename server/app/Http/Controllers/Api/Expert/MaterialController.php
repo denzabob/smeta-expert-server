@@ -97,7 +97,7 @@ class MaterialController extends Controller
         $pages = ExpertMaterialPage::query()
             ->where('expert_project_material_id', $material->id)
             ->orderBy('page_number')
-            ->get(['page_number', 'status', 'text_char_count', 'error_code', 'render_status', 'render_error_code', 'render_thumbnail_path'])
+            ->get(['page_number', 'status', 'text_char_count', 'error_code', 'render_status', 'render_error_code', 'render_thumbnail_path', 'review_status'])
             ->map(fn (ExpertMaterialPage $page) => [
                 'page_number' => (int) $page->page_number,
                 'status' => $page->status,
@@ -105,6 +105,7 @@ class MaterialController extends Controller
                 'error_code' => $page->error_code,
                 'render_status' => $page->render_status,
                 'render_error_code' => $page->render_error_code,
+                'review_status' => $page->review_status,
                 'thumbnail_available' => $page->render_status === 'rendered' && is_string($page->render_thumbnail_path) && $page->render_thumbnail_path !== '',
             ]);
         if (is_array($summary) && ($summary['status'] ?? null) === 'processing') {

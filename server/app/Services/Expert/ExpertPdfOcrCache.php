@@ -10,6 +10,8 @@ use App\Services\LLM\Enums\LLMFileProcessingIntent;
 
 final class ExpertPdfOcrCache
 {
+    private const MAX_PAGE_BYTES = 4 * 1024 * 1024;
+
     public function __construct(private readonly ExpertStorageService $storage) {}
 
     public function cacheDirectory(ExpertProjectMaterial $material): string
@@ -25,19 +27,39 @@ final class ExpertPdfOcrCache
         string $version,
         callable $recognize,
     ): array {
-        $identity = [
-            'source_sha256' => $sourceSha256,
-            'page_number' => $pageNumber,
-            'engine' => $engine,
-            'version' => $version,
-        ];
-        $key = hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR));
-        $path = $this->cacheDirectory($material).'/pages/'.$key.'.json';
+        $cached = $this->getPage($material, $pageNumber, $sourceSha256, $engine, $version);
+        if ($cached !== null) {
+            return $cached;
+        }
+
+        $identity = $this->pageIdentity($pageNumber, $sourceSha256, $engine, $version);
+        $result = $recognize();
+        $payload = json_encode(['identity' => $identity, 'result' => $result], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        if (strlen($payload) > self::MAX_PAGE_BYTES) {
+            throw ExpertPdfOcrException::cacheInvalid();
+        }
+        $this->storage->put(
+            $this->storage->cacheDisk(),
+            $this->pagePath($material, $identity),
+            $payload,
+            $this->storage->contextForMaterial($material),
+        );
+
+        return $result;
+    }
+
+    public function getPage(
+        ExpertProjectMaterial $material,
+        int $pageNumber,
+        string $sourceSha256,
+        string $engine,
+        string $version,
+    ): ?array {
+        $identity = $this->pageIdentity($pageNumber, $sourceSha256, $engine, $version);
+        $path = $this->pagePath($material, $identity);
         $disk = $this->storage->cacheDisk();
         $context = $this->storage->contextForMaterial($material);
-        $maxBytes = 4 * 1024 * 1024;
-
-        if ($this->storage->exists($disk, $path, $context) && $this->storage->size($disk, $path, $context) <= $maxBytes) {
+        if ($this->storage->exists($disk, $path, $context) && $this->storage->size($disk, $path, $context) <= self::MAX_PAGE_BYTES) {
             $cached = json_decode($this->storage->read($disk, $path, $context), true);
             $result = $cached['result'] ?? null;
             if (($cached['identity'] ?? null) === $identity
@@ -53,14 +75,24 @@ final class ExpertPdfOcrCache
             }
         }
 
-        $result = $recognize();
-        $payload = json_encode(['identity' => $identity, 'result' => $result], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-        if (strlen($payload) > $maxBytes) {
-            throw ExpertPdfOcrException::cacheInvalid();
-        }
-        $this->storage->put($disk, $path, $payload, $context);
+        return null;
+    }
 
-        return $result;
+    private function pageIdentity(int $pageNumber, string $sourceSha256, string $engine, string $version): array
+    {
+        return [
+            'source_sha256' => $sourceSha256,
+            'page_number' => $pageNumber,
+            'engine' => $engine,
+            'version' => $version,
+        ];
+    }
+
+    private function pagePath(ExpertProjectMaterial $material, array $identity): string
+    {
+        $key = hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR));
+
+        return $this->cacheDirectory($material).'/pages/'.$key.'.json';
     }
 
     public function path(ExpertPdfOcrCandidate $candidate): string

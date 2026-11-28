@@ -125,6 +125,8 @@ return [
         'min_confidence' => (float) env('EXPERT_PDF_PAGE_OCR_MIN_CONFIDENCE', 60),
         'min_alphanumeric_ratio' => 0.45,
         'timeout_seconds' => 30,
+        'legacy_model_directory' => (string) env('EXPERT_PDF_PAGE_OCR_LEGACY_MODELS', ''),
+        'legacy_version' => (string) env('EXPERT_PDF_PAGE_OCR_LEGACY_VERSION', 'v1'),
     ],
     'material_max_kib' => (int) env('EXPERT_MATERIAL_MAX_KIB', 51200),
     'material_extensions' => ['txt', 'md', 'pdf', 'docx', 'xlsx', 'jpg', 'jpeg', 'png', 'webp'],

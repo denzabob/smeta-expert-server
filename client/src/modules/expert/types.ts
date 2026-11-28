@@ -72,6 +72,15 @@ export interface ExpertConversation {
 export type ExpertMaterialKind = 'document' | 'image' | 'spreadsheet' | 'video' | 'other'
 export type ExpertMaterialStatus = 'Загружен' | 'Обработан' | 'Обрабатывается' | 'Требует внимания' | 'Ошибка'
 export type ExpertMaterialPageStatus = 'processing' | 'text_extracted' | 'ocr_extracted' | 'needs_ocr' | 'failed'
+export type ExpertMaterialPageReviewStatus = 'corrected' | 'uninformative'
+export type ExpertMaterialPageReviewAction = 'correct' | 'mark_uninformative' | 'reopen'
+export type ExpertMaterialAlternateOcr = { status: 'idle' | 'queued' | 'running' | 'ready' | 'failed'; text?: string }
+
+export interface ExpertMaterialPageReview {
+  status: ExpertMaterialPageReviewStatus | null
+  revision: number
+  text: string
+}
 export type ExpertMaterialRenderStatus = 'pending' | 'processing' | 'rendered' | 'failed'
 export type ExpertMaterialSource = 'court' | 'party' | 'customer' | 'expert'
 export type ExpertMaterialReceivedVia = 'paper' | 'electronic' | 'court_review'
@@ -107,6 +116,7 @@ export interface ExpertMaterialPage {
   renderStatus: ExpertMaterialRenderStatus
   renderErrorCode?: string | null
   thumbnailAvailable: boolean
+  reviewStatus?: ExpertMaterialPageReviewStatus | null
 }
 
 export interface ExpertMaterialPageProcessingSummary {
@@ -128,6 +138,53 @@ export interface ExpertMaterialPages {
   processingSummary?: ExpertMaterialPageProcessingSummary | null
   pages: ExpertMaterialPage[]
 }
+
+export type ExpertMaterialSheetSide = 'front' | 'back' | 'unnumbered'
+export type ExpertMaterialSheetSource = 'manual' | 'range' | 'recognized'
+
+export interface ExpertMaterialSheet {
+  pageNumber: number
+  sheetNumber: number | null
+  side: ExpertMaterialSheetSide | null
+  source: ExpertMaterialSheetSource | null
+  thumbnailAvailable: boolean
+}
+
+export interface ExpertMaterialSheets {
+  volume: ExpertVolume | null
+  revision: string | null
+  pages: ExpertMaterialSheet[]
+  integrity?: ExpertVolumeSheetIntegrity
+}
+
+export interface ExpertSheetLocation {
+  materialId: string
+  materialName: string
+  pageNumber: number
+}
+
+export interface ExpertVolumeSheetIntegrity {
+  missingRanges: { from: number; to: number }[]
+  duplicates: { sheetNumber: number; side: 'front' | 'back'; pages: ExpertSheetLocation[] }[]
+  outOfRange: { sheetNumber: number; side: 'front' | 'back'; page: ExpertSheetLocation }[]
+  unassignedPages: number
+}
+
+export interface ExpertSheetRecognition {
+  id: string
+  status: 'queued' | 'running' | 'completed' | 'failed'
+  total: number
+  processed: number
+  skipped: number
+  errors: number
+  proposals: { pageNumber: number; sheetNumber: number; side: 'front' | 'back' }[]
+}
+
+export type ExpertMaterialSheetChange =
+  | { action: 'set'; pageNumber: number; side: ExpertMaterialSheetSide; sheetNumber: number | null }
+  | { action: 'clear'; pageNumber: number }
+  | { action: 'fill_range'; fromPage: number; toPage: number; startSheet: number; overwrite: boolean }
+  | { action: 'accept_recognized'; pageNumber: number; recognitionId: string }
 
 export interface ExpertVolume {
   id: string

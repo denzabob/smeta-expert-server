@@ -14,6 +14,13 @@ import type {
   ExpertPaymentStatus,
   ExpertMaterialKind,
   ExpertMaterialPages,
+  ExpertMaterialSheets,
+  ExpertMaterialSheetChange,
+  ExpertSheetRecognition,
+  ExpertMaterialPageReview,
+  ExpertMaterialAlternateOcr,
+  ExpertMaterialPageReviewAction,
+  ExpertMaterialPageReviewStatus,
   ExpertMaterialReceivedVia,
   ExpertMaterialStatus,
   ExpertMaterialSource,
@@ -171,7 +178,69 @@ export type ExpertMaterialPagesDto = {
     render_status: string
     render_error_code?: string | null
     thumbnail_available: boolean
+    review_status?: ExpertMaterialPageReviewStatus | null
   }[]
+}
+
+type ExpertMaterialSheetsDto = {
+  volume: { id: string; number: number; title: string; sheet_from: number | null; sheet_to: number | null } | null
+  revision: string | null
+  pages: {
+    page_number: number
+    sheet_number: number | null
+    side: ExpertMaterialSheets['pages'][number]['side']
+    source: ExpertMaterialSheets['pages'][number]['source']
+    thumbnail_available: boolean
+  }[]
+  integrity?: {
+    missing_ranges: { from: number; to: number }[]
+    duplicates: { sheet_number: number; side: 'front' | 'back'; pages: ExpertSheetLocationDto[] }[]
+    out_of_range: { sheet_number: number; side: 'front' | 'back'; page: ExpertSheetLocationDto }[]
+    unassigned_pages: number
+  }
+}
+
+type ExpertSheetLocationDto = { material_id: string; material_name: string; page_number: number }
+type ExpertSheetRecognitionDto = Omit<ExpertSheetRecognition, 'proposals'> & {
+  proposals: { page_number: number; sheet_number: number; side: 'front' | 'back' }[]
+}
+
+function mapSheetLocation(row: ExpertSheetLocationDto) {
+  return { materialId: row.material_id, materialName: row.material_name, pageNumber: row.page_number }
+}
+
+function mapSheetRecognition(dto: ExpertSheetRecognitionDto | null): ExpertSheetRecognition | null {
+  if (!dto) return null
+  return {
+    ...dto,
+    proposals: dto.proposals.map((row) => ({ pageNumber: row.page_number, sheetNumber: row.sheet_number, side: row.side })),
+  }
+}
+
+function mapMaterialSheets(dto: ExpertMaterialSheetsDto): ExpertMaterialSheets {
+  return {
+    volume: dto.volume && {
+      id: dto.volume.id,
+      number: dto.volume.number,
+      title: dto.volume.title,
+      sheetFrom: dto.volume.sheet_from ?? undefined,
+      sheetTo: dto.volume.sheet_to ?? undefined,
+    },
+    revision: dto.revision,
+    pages: dto.pages.map((page) => ({
+      pageNumber: page.page_number,
+      sheetNumber: page.sheet_number,
+      side: page.side,
+      source: page.source,
+      thumbnailAvailable: page.thumbnail_available,
+    })),
+    integrity: dto.integrity && {
+      missingRanges: dto.integrity.missing_ranges,
+      duplicates: dto.integrity.duplicates.map((row) => ({ sheetNumber: row.sheet_number, side: row.side, pages: row.pages.map(mapSheetLocation) })),
+      outOfRange: dto.integrity.out_of_range.map((row) => ({ sheetNumber: row.sheet_number, side: row.side, page: mapSheetLocation(row.page) })),
+      unassignedPages: dto.integrity.unassigned_pages,
+    },
+  }
 }
 export type ExpertVolumeDto = {
   public_id: string
@@ -1183,8 +1252,66 @@ export function createExpertApi(http?: AxiosInstance) {
           renderStatus: page.render_status as ExpertMaterialPages['pages'][number]['renderStatus'],
           renderErrorCode: page.render_error_code,
           thumbnailAvailable: page.thumbnail_available,
+          reviewStatus: page.review_status,
         })),
       }
+    },
+    async getMaterialSheets(id: string) {
+      const { data } = await (await resolveHttp()).get<ExpertMaterialSheetsDto>(
+        `/api/expert/materials/${encodeURIComponent(id)}/sheets`,
+      )
+      return mapMaterialSheets(data)
+    },
+    async saveMaterialSheets(id: string, volumeId: string, revision: string, change: ExpertMaterialSheetChange) {
+      const target = change.action === 'fill_range'
+        ? { from_page: change.fromPage, to_page: change.toPage, start_sheet: change.startSheet, overwrite: change.overwrite }
+        : {
+            page_number: change.pageNumber,
+            ...(change.action === 'set' ? { side: change.side, sheet_number: change.sheetNumber } : {}),
+            ...(change.action === 'accept_recognized' ? { recognition_id: change.recognitionId } : {}),
+          }
+      const { data } = await (await resolveHttp()).patch<ExpertMaterialSheetsDto>(
+        `/api/expert/materials/${encodeURIComponent(id)}/sheets`,
+        { action: change.action, volume_id: volumeId, revision, ...target },
+      )
+      return mapMaterialSheets(data)
+    },
+    async getMaterialSheetRecognition(id: string) {
+      const { data } = await (await resolveHttp()).get<{ result: ExpertSheetRecognitionDto | null }>(
+        `/api/expert/materials/${encodeURIComponent(id)}/sheets/recognition`,
+      )
+      return mapSheetRecognition(data.result)
+    },
+    async startMaterialSheetRecognition(id: string, volumeId: string) {
+      const { data } = await (await resolveHttp()).post<{ result: ExpertSheetRecognitionDto }>(
+        `/api/expert/materials/${encodeURIComponent(id)}/sheets/recognition`,
+        { volume_id: volumeId },
+      )
+      return mapSheetRecognition(data.result)
+    },
+    async getMaterialPageReview(id: string, pageNumber: number) {
+      const { data } = await (await resolveHttp()).get<ExpertMaterialPageReview>(
+        `/api/expert/materials/${encodeURIComponent(id)}/pages/${pageNumber}/review`,
+      )
+      return data
+    },
+    async saveMaterialPageReview(id: string, pageNumber: number, payload: { action: ExpertMaterialPageReviewAction; revision: number; text?: string }) {
+      const { data } = await (await resolveHttp()).patch<ExpertMaterialPageReview>(
+        `/api/expert/materials/${encodeURIComponent(id)}/pages/${pageNumber}/review`, payload,
+      )
+      return data
+    },
+    async getMaterialPageAlternateOcr(id: string, pageNumber: number) {
+      const { data } = await (await resolveHttp()).get<{ result: ExpertMaterialAlternateOcr | null }>(
+        `/api/expert/materials/${encodeURIComponent(id)}/pages/${pageNumber}/review/ocr`,
+      )
+      return data.result
+    },
+    async startMaterialPageAlternateOcr(id: string, pageNumber: number) {
+      const { data } = await (await resolveHttp()).post<{ result: ExpertMaterialAlternateOcr }>(
+        `/api/expert/materials/${encodeURIComponent(id)}/pages/${pageNumber}/review/ocr`,
+      )
+      return data.result
     },
     async getMaterialPageThumbnail(id: string, pageNumber: number) {
       const response = await (await resolveHttp()).get<Blob>(

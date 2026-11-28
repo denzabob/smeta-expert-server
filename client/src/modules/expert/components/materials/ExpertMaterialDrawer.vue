@@ -17,13 +17,20 @@
           <div class="expert-material-drawer__receipt-heading"><h3>Обработка страниц</h3><v-progress-circular v-if="pageLoading" indeterminate size="18" width="2" aria-label="Обновляются статусы страниц" /></div>
           <p>{{ pageProcessingLabel }}</p>
           <v-alert v-if="pageStatusError" type="warning" variant="tonal" density="compact">{{ pageStatusError }}</v-alert>
-          <ul v-if="attentionPages.length" class="expert-material-drawer__page-list">
-            <li v-for="page in attentionPages" :key="page.pageNumber">
+          <div v-if="attentionPages.length || reviewedPages.length" class="d-flex flex-wrap ga-2 mb-3">
+            <v-btn size="small" :variant="reviewQueue === 'attention' ? 'tonal' : 'text'" :aria-pressed="reviewQueue === 'attention'" @click="selectReviewQueue('attention')">Требуют внимания ({{ attentionPages.length }})</v-btn>
+            <v-btn size="small" :variant="reviewQueue === 'reviewed' ? 'tonal' : 'text'" :aria-pressed="reviewQueue === 'reviewed'" @click="selectReviewQueue('reviewed')">Проверены ({{ reviewedPages.length }})</v-btn>
+          </div>
+          <p v-if="reviewQueue === 'attention' && !attentionPages.length && reviewedPages.length">Все страницы в очереди проверены.</p>
+          <p v-if="reviewQueue === 'reviewed' && !reviewedPages.length">Пока нет проверенных страниц.</p>
+          <ul v-if="visibleQueuePages.length" class="expert-material-drawer__page-list">
+            <li v-for="page in visibleQueuePages" :key="page.pageNumber">
               <button v-if="pageThumbnailUrls[page.pageNumber]" type="button" class="expert-material-drawer__page-thumb-button" :aria-label="`Открыть страницу ${page.pageNumber}`" @click="openPagePreview(page.pageNumber)"><img :src="pageThumbnailUrls[page.pageNumber]" :alt="`Миниатюра страницы ${page.pageNumber}`" class="expert-material-drawer__page-thumb" loading="lazy" /></button>
-              <span>Страница {{ page.pageNumber }} · {{ pageStatusLabel(page.status, page.errorCode) }}<span v-if="page.renderStatus === 'failed'"> · изображение недоступно</span><span v-if="page.textCharCount"> · {{ page.textCharCount }} симв.</span></span>
+              <span class="flex-grow-1">Страница {{ page.pageNumber }} · {{ pageReviewLabel(page) }}<span v-if="page.renderStatus === 'failed'"> · изображение недоступно</span></span>
+              <v-btn size="small" variant="text" :aria-label="`Проверить страницу ${page.pageNumber}`" @click="pageReviewNumber = page.pageNumber">{{ page.reviewStatus ? 'Открыть' : 'Проверить' }}</v-btn>
             </li>
           </ul>
-          <small v-if="hiddenAttentionPageCount">Показаны первые {{ attentionPages.length }} из {{ attentionPageCount }} страниц, требующих внимания.</small>
+          <v-pagination v-if="queuePageCount > 1" v-model="queuePage" :length="queuePageCount" :total-visible="3" density="compact" aria-label="Очередь проверки страниц" />
         </section>
         <v-divider class="my-4" />
         <div class="expert-material-drawer__receipt">
@@ -55,6 +62,7 @@
               @update:model-value="updateVolume"
             />
             <small v-if="!volumes.length">Сначала создайте том в библиотеке материалов.</small>
+            <v-btn v-if="isPdfMaterial && material.volumeId" class="mt-3" size="small" variant="tonal" :disabled="savingVolume" @click="sheetEditorOpen = true">Листы дела</v-btn>
             <v-alert v-if="volumeError" type="error" variant="tonal" density="compact">{{ volumeError }}</v-alert>
           </div>
         </template>
@@ -87,6 +95,21 @@
       </v-dialog>
     </template>
   </v-navigation-drawer>
+  <ExpertMaterialSheetEditor
+    v-if="open && material?.volumeId && sheetEditorOpen"
+    :key="`${material.id}:${material.volumeId}`"
+    :material-id="material.id"
+    @close="sheetEditorOpen = false"
+  />
+  <ExpertMaterialPageReviewDialog
+    v-if="open && material && pageReviewNumber !== null"
+    :key="`${material.id}:${pageReviewNumber}`"
+    :material-id="material.id"
+    :page-number="pageReviewNumber"
+    :image-available="pageState?.pages.some((page) => page.pageNumber === pageReviewNumber && page.thumbnailAvailable)"
+    @close="pageReviewNumber = null"
+    @saved="refreshAfterReview"
+  />
   <v-dialog v-model="pagePreviewOpen" max-width="980">
     <v-card>
       <v-card-title class="d-flex align-center justify-space-between">
@@ -105,8 +128,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { expertApi, mapExpertApiError, mapMaterialStatus } from '../../api'
+import ExpertMaterialPageReviewDialog from './ExpertMaterialPageReviewDialog.vue'
+import ExpertMaterialSheetEditor from './ExpertMaterialSheetEditor.vue'
 import type { ExpertMaterialImagePreview } from '../../composables/useExpertMaterialTransfers'
-import type { ExpertMaterialPageStatus, ExpertMaterialReceivedVia, ExpertMaterialSource, ExpertProjectMaterial, ExpertProjectMode, ExpertVolume } from '../../types'
+import type { ExpertMaterialPage, ExpertMaterialPageReview, ExpertMaterialPageStatus, ExpertMaterialReceivedVia, ExpertMaterialSource, ExpertProjectMaterial, ExpertProjectMode, ExpertVolume } from '../../types'
 
 const props = defineProps<{
   material: ExpertProjectMaterial | null
@@ -129,10 +154,15 @@ const receiptOpen = ref(false)
 const savingReceipt = ref(false)
 const receiptError = ref('')
 const savingVolume = ref(false)
+const sheetEditorOpen = ref(false)
 const volumeError = ref('')
 const pageLoading = ref(false)
 const pageStatusError = ref('')
 const pageState = ref<Awaited<ReturnType<typeof expertApi.getMaterialPages>> | null>(null)
+const pageReviewNumber = ref<number | null>(null)
+const reviewQueue = ref<'attention' | 'reviewed'>('attention')
+const queuePage = ref(1)
+const queuePageSize = 20
 const pageThumbnailUrls = ref<Record<number, string>>({})
 const requestedPageThumbnails = new Set<number>()
 const pagePreviewOpen = ref(false)
@@ -155,12 +185,19 @@ const receivedViaOptions: { value: ExpertMaterialReceivedVia; title: string }[] 
 ]
 const details = computed(() => props.material ? [
   { label: 'Тип', value: props.material.format }, { label: 'Размер', value: props.material.size }, { label: 'Количество страниц', value: pageState.value?.pageCount || props.material.pages || '—' },
-  { label: 'Категория', value: props.material.category }, { label: 'Статус обработки', value: pageState.value ? mapMaterialStatus(pageState.value.materialStatus) : props.material.status },
+  { label: 'Категория', value: props.material.category }, { label: isPdfMaterial.value && props.projectMode === 'real' ? 'Автоматическая обработка' : 'Статус обработки', value: pageState.value ? mapMaterialStatus(pageState.value.materialStatus) : props.material.status },
 ] : [])
 const isPdfMaterial = computed(() => props.material?.mimeType === 'application/pdf' || props.material?.format.toLowerCase() === 'pdf')
-const attentionPages = computed(() => pageState.value?.pages.filter((page) => page.status === 'needs_ocr' || page.status === 'failed' || page.renderStatus === 'failed').slice(0, 20) ?? [])
-const attentionPageCount = computed(() => pageState.value?.pages.filter((page) => page.status === 'needs_ocr' || page.status === 'failed' || page.renderStatus === 'failed').length ?? 0)
-const hiddenAttentionPageCount = computed(() => Math.max(0, attentionPageCount.value - attentionPages.value.length))
+const attentionPages = computed(() => pageState.value?.pages.filter((page) =>
+  !page.reviewStatus && (page.status === 'needs_ocr' || page.status === 'failed' || page.renderStatus === 'failed'),
+) ?? [])
+const reviewedPages = computed(() => pageState.value?.pages.filter((page) => page.reviewStatus) ?? [])
+const activeQueue = computed(() => reviewQueue.value === 'attention' ? attentionPages.value : reviewedPages.value)
+const queuePageCount = computed(() => Math.max(1, Math.ceil(activeQueue.value.length / queuePageSize)))
+const visibleQueuePages = computed(() => {
+  const offset = (Math.min(queuePage.value, queuePageCount.value) - 1) * queuePageSize
+  return activeQueue.value.slice(offset, offset + queuePageSize)
+})
 const pageProcessingLabel = computed(() => {
   const summary = pageState.value?.processingSummary
   if (!pageState.value || !summary) {
@@ -176,7 +213,7 @@ const pageProcessingLabel = computed(() => {
   const textProgress = `Страниц с текстовым слоем — ${summary.textExtractedPages ?? 0} из ${summary.pageCount}. Распознано OCR — ${summary.ocrExtractedPages ?? 0}.`
   if (summary.status === 'processing') return `${textProgress} Изображений готово — ${summary.renderedPages ?? 0}.`
   if (summary.needsOcrPages || summary.failedPages || summary.renderFailedPages) {
-    return `${textProgress} Требуют OCR или проверки — ${summary.needsOcrPages ?? 0}. Ошибок извлечения — ${summary.failedPages ?? 0}. Ошибок рендера — ${summary.renderFailedPages ?? 0}.`
+    return `${textProgress} Ошибок извлечения — ${summary.failedPages ?? 0}. Ошибок рендера — ${summary.renderFailedPages ?? 0}.`
   }
   return textProgress
 })
@@ -187,10 +224,13 @@ const receiptComplete = computed(() => Boolean(props.material?.source && props.m
 const downloadLabel = computed(() => !props.downloading ? 'Скачать' : props.downloadProgress === null || props.downloadProgress === undefined ? 'Скачивание…' : `Скачивание ${props.downloadProgress}%`)
 
 watch(() => [open.value, props.material?.id, props.projectMode, isPdfMaterial.value] as const, ([isOpen]) => {
+  sheetEditorOpen.value = false
   clearPagePollTimer()
   pageRequestGeneration++
   pagePollAttempts = 0
   pageState.value = null
+  pageReviewNumber.value = null
+  selectReviewQueue('attention')
   releasePageThumbnails()
   requestedPageThumbnails.clear()
   pagePreviewOpen.value = false
@@ -201,9 +241,26 @@ watch(() => [open.value, props.material?.id, props.projectMode, isPdfMaterial.va
 }, { immediate: true })
 
 onBeforeUnmount(() => {
+  pageRequestGeneration++
   clearPagePollTimer()
   releasePageThumbnails()
   releasePagePreview()
+})
+
+watch(queuePageCount, (count) => {
+  if (queuePage.value > count) queuePage.value = count
+})
+
+watch(visibleQueuePages, (pages) => {
+  const visible = new Set(pages.map((page) => page.pageNumber))
+  for (const [number, url] of Object.entries(pageThumbnailUrls.value)) {
+    if (visible.has(Number(number))) continue
+    URL.revokeObjectURL(url)
+    delete pageThumbnailUrls.value[Number(number)]
+  }
+  if (open.value && props.material) {
+    void loadPageThumbnails(props.material.id, pages, pageRequestGeneration)
+  }
 })
 
 watch(pagePreviewOpen, (isOpen) => {
@@ -250,25 +307,50 @@ async function openPagePreview(pageNumber: number) {
   }
 }
 
-async function loadPageThumbnails(materialId: string, pages: Awaited<ReturnType<typeof expertApi.getMaterialPages>>['pages'], generation: number) {
-  const targets = pages
-    .filter((page) => page.thumbnailAvailable && (page.status === 'needs_ocr' || page.status === 'failed' || page.renderStatus === 'failed'))
-    .slice(0, 20)
+async function loadPageThumbnails(materialId: string, pages: ExpertMaterialPage[], generation: number) {
+  const targets = pages.filter((page) => page.thumbnailAvailable)
   await Promise.all(targets.map(async (page) => {
-    if (requestedPageThumbnails.has(page.pageNumber)) return
+    if (pageThumbnailUrls.value[page.pageNumber] || requestedPageThumbnails.has(page.pageNumber)) return
     requestedPageThumbnails.add(page.pageNumber)
     try {
       const blob = await expertApi.getMaterialPageThumbnail(materialId, page.pageNumber)
       const url = URL.createObjectURL(blob)
-      if (!open.value || props.material?.id !== materialId || generation !== pageRequestGeneration) {
+      if (!open.value || props.material?.id !== materialId || generation !== pageRequestGeneration
+        || !visibleQueuePages.value.some((item) => item.pageNumber === page.pageNumber)) {
         URL.revokeObjectURL(url)
         return
       }
       pageThumbnailUrls.value = { ...pageThumbnailUrls.value, [page.pageNumber]: url }
     } catch {
       // Keep the page status visible if its optional thumbnail is unavailable.
+    } finally {
+      if (generation === pageRequestGeneration) requestedPageThumbnails.delete(page.pageNumber)
     }
   }))
+}
+
+function selectReviewQueue(queue: 'attention' | 'reviewed') {
+  reviewQueue.value = queue
+  queuePage.value = 1
+}
+
+function pageReviewLabel(page: ExpertMaterialPage): string {
+  if (page.reviewStatus === 'corrected') return 'Текст исправлен'
+  if (page.reviewStatus === 'uninformative') return 'Неинформативна'
+  return pageStatusLabel(page.status, page.errorCode)
+}
+
+function refreshAfterReview(review: ExpertMaterialPageReview) {
+  const number = pageReviewNumber.value
+  pageReviewNumber.value = null
+  if (!props.material || !pageState.value || number === null) return
+  clearPagePollTimer()
+  pageRequestGeneration++
+  requestedPageThumbnails.clear()
+  pageState.value.pages = pageState.value.pages.map((page) =>
+    page.pageNumber === number ? { ...page, reviewStatus: review.status } : page,
+  )
+  void loadPageStatus(props.material.id, pageRequestGeneration)
 }
 
 function pageStatusLabel(status: ExpertMaterialPageStatus, errorCode?: string | null): string {
@@ -299,7 +381,6 @@ async function loadPageStatus(materialId: string, generation: number) {
     const next = await expertApi.getMaterialPages(materialId)
     if (!open.value || props.material?.id !== materialId || generation !== pageRequestGeneration) return
     pageState.value = next
-    void loadPageThumbnails(materialId, next.pages, generation)
     const updated: ExpertProjectMaterial = {
       ...props.material,
       pages: next.pageCount || props.material.pages,
