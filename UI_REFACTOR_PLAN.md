@@ -290,7 +290,7 @@ Priority: low for enterprise workspace standard, unless brand consistency is req
 ### Block 1. Documentation And Inventory
 
 Goal:
-- Keep `UI_STANDARD_DRAFT.md` and `UI_REFACTOR_PLAN.md` as the working baseline.
+- Keep `UI_STANDARD_DRAFT.md` (now `UI_STANDARD.md`) and `UI_REFACTOR_PLAN.md` as the working baseline.
 
 In scope:
 - Docs only.
