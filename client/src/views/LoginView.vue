@@ -1,118 +1,117 @@
 <template>
-  <v-container class="fill-height login-page md3-auth-page" fluid>
-      <v-row class="auth-content md3-auth-shell ma-0" align="center" justify="center">
-      
-        <v-col cols="12" class="auth-col">
-          <div class="login-brand">
-            <img :src="brandLogo" alt="" class="login-brand__logo" width="40" height="40" />
-            <span class="login-brand__name">ПРИЗМА</span>
+  <div class="login-page">
+    <!-- Абстрактный фон в цветах темы: размытые пятна primary / secondary / tertiary -->
+    <div class="login-bg" aria-hidden="true">
+      <span class="login-bg__blob login-bg__blob--a" />
+      <span class="login-bg__blob login-bg__blob--b" />
+      <span class="login-bg__blob login-bg__blob--c" />
+      <span class="login-bg__grid" />
+    </div>
+
+    <main class="login-main">
+      <div class="login-brand">
+        <img :src="brandLogo" alt="" class="login-brand__logo" width="40" height="40" />
+        <span class="login-brand__name">ПРИЗМА</span>
+      </div>
+
+      <section class="login-card" aria-labelledby="login-title">
+        <header class="login-card__head">
+          <h1 id="login-title" class="login-card__title">{{ cardTitle }}</h1>
+          <p v-if="cardSubtitle" class="login-card__subtitle">{{ cardSubtitle }}</p>
+        </header>
+
+        <div class="login-card__body">
+          <v-alert
+            v-if="topMessage"
+            type="success"
+            variant="tonal"
+            closable
+            class="mb-4"
+            @click:close="clearTopMessage"
+          >
+            {{ topMessage }}
+          </v-alert>
+
+          <v-alert
+            v-if="topError"
+            type="error"
+            variant="tonal"
+            closable
+            class="mb-4"
+            @click:close="clearTopError"
+          >
+            {{ topError }}
+          </v-alert>
+
+          <div v-if="resolvingAuthMode" class="auth-resolving">
+            <v-progress-circular indeterminate size="26" color="primary" class="mb-3" />
+            <div class="text-body-2 text-medium-emphasis">Проверяем способ входа...</div>
           </div>
-          <v-card class="login-card md3-auth-card">
-          <v-card-title class="text-h5">{{ cardTitle }}</v-card-title>
 
-          <v-card-text class="auth-card-text">
-            <v-alert
-              v-if="topMessage"
-              type="success"
-              variant="tonal"
-              closable
-              class="mb-4"
-              @click:close="clearTopMessage"
+          <!-- PIN-вход (доверенное устройство) -->
+          <AuthPinLogin
+            v-else-if="mode === 'pin'"
+            :user-name="pinUserName"
+            :user-email="pinUserEmail"
+            @forgot-pin="switchMode('forgot-pin')"
+            @switch-account="onSwitchAccount"
+          />
+
+          <!-- Основной вход: телефон (он же регистрация) или email; ниже — внешние аккаунты -->
+          <template v-else-if="mode === 'phone' || mode === 'login'">
+            <v-btn-toggle
+              :model-value="mode"
+              mandatory
+              divided
+              variant="outlined"
+              color="primary"
+              density="comfortable"
+              class="login-method mb-4"
+              aria-label="Способ входа"
+              @update:model-value="onMethodChange"
             >
-              {{ topMessage }}
-            </v-alert>
+              <v-btn value="phone" prepend-icon="mdi-phone-outline" class="text-none">Телефон</v-btn>
+              <v-btn value="login" prepend-icon="mdi-email-outline" class="text-none">E-mail</v-btn>
+            </v-btn-toggle>
 
-            <v-alert
-              v-if="topError"
-              type="error"
-              variant="tonal"
-              closable
-              class="mb-4"
-              @click:close="clearTopError"
-            >
-              {{ topError }}
-            </v-alert>
-
-            <div v-if="resolvingAuthMode" class="auth-resolving">
-              <v-progress-circular indeterminate size="26" color="primary" class="mb-3" />
-              <div class="text-body-2 text-medium-emphasis">Проверяем способ входа...</div>
-            </div>
-
-            <!-- PIN-вход (доверенное устройство) -->
-            <AuthPinLogin
-              v-else-if="mode === 'pin'"
-              :user-name="pinUserName"
-              :user-email="pinUserEmail"
-              @forgot-pin="switchMode('forgot-pin')"
-              @switch-account="onSwitchAccount"
-            />
-
-            <!-- Телефонная авторизация -->
-            <template v-else-if="mode === 'phone'">
-              <AuthPhoneLogin @verified="onPhoneVerified" />
-
-              <div class="auth-divider md3-auth-separator my-4">
-                <span class="md3-auth-separator__label">или</span>
-              </div>
-
-              <YandexLoginButton class="mb-3" />
-              <VkLoginButton class="mb-3" />
-
-              <div class="text-center">
-                <v-btn variant="text" size="small" @click="switchMode('login')">
-                  Войти по email
-                </v-btn>
-              </div>
-            </template>
-
-            <!-- Onboarding: заполнение профиля -->
-            <OnboardingCompletion
-              v-else-if="mode === 'onboarding'"
-              @completed="onOnboardingCompleted"
-              @switch-account="onOnboardingSwitchAccount"
-            />
-
-            <!-- Обычный логин -->
-            <template v-else-if="mode === 'login'">
-              <AuthLogin
-                @forgot="switchMode('forgot')"
-                @register="switchMode('phone')"
-                @login-success="onLoginSuccess"
-              />
-
-              <div class="auth-divider md3-auth-separator my-4">
-                <span class="md3-auth-separator__label">или</span>
-              </div>
-
-              <v-btn
-                block
-                variant="outlined"
-                size="large"
-                class="text-none mb-3"
-                prepend-icon="mdi-phone"
-                @click="switchMode('phone')"
-              >
-                Войти по телефону
-              </v-btn>
-
-              <YandexLoginButton class="mb-3" />
-              <VkLoginButton />
-            </template>
-
-            <!-- Восстановление PIN (ввод пароля → новый PIN) -->
+            <AuthPhoneLogin v-if="mode === 'phone'" @verified="onPhoneVerified" />
             <AuthLogin
-              v-else-if="mode === 'forgot-pin'"
+              v-else
               @forgot="switchMode('forgot')"
               @register="switchMode('phone')"
               @login-success="onLoginSuccess"
             />
 
-            <AuthForgot v-else-if="mode === 'forgot'" @back="switchMode('login')" />
-            <AuthRegister v-else @login="switchMode('login')" />
-          </v-card-text>
-        </v-card>
-        </v-col>
-      </v-row>
+            <div class="auth-divider md3-auth-separator my-5">
+              <span class="md3-auth-separator__label">или через</span>
+            </div>
+
+            <div class="login-providers">
+              <YandexLoginButton />
+              <VkLoginButton />
+            </div>
+          </template>
+
+          <!-- Onboarding: заполнение профиля -->
+          <OnboardingCompletion
+            v-else-if="mode === 'onboarding'"
+            @completed="onOnboardingCompleted"
+            @switch-account="onOnboardingSwitchAccount"
+          />
+
+          <!-- Восстановление PIN (ввод пароля → новый PIN) -->
+          <AuthLogin
+            v-else-if="mode === 'forgot-pin'"
+            @forgot="switchMode('forgot')"
+            @register="switchMode('phone')"
+            @login-success="onLoginSuccess"
+          />
+
+          <AuthForgot v-else-if="mode === 'forgot'" @back="switchMode('login')" />
+          <AuthRegister v-else @login="switchMode('login')" />
+        </div>
+      </section>
+    </main>
 
     <!-- PIN Setup dialog (after first login): canonical shared flow -->
       <SetPinDialog
@@ -152,7 +151,7 @@
           </v-card-actions>
         </v-card>
       </v-dialog>
-  </v-container>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -203,10 +202,24 @@ const cardTitle = computed(() => {
   if (mode.value === 'pin') return 'Быстрый вход'
   if (mode.value === 'forgot') return 'Восстановление пароля'
   if (mode.value === 'forgot-pin') return 'Вход в систему'
-  if (mode.value === 'phone') return 'Вход по телефону'
+  // Телефон — единый путь и для входа, и для регистрации: говорим это прямо в заголовке
+  if (mode.value === 'phone') return 'Вход или регистрация'
   if (mode.value === 'onboarding') return 'Завершение регистрации'
+  if (mode.value === 'register') return 'Регистрация'
   return 'Вход в систему'
 })
+
+const cardSubtitle = computed(() => {
+  if (resolvingAuthMode.value) return ''
+  if (mode.value === 'phone') return 'Подтверждение бесплатным звонком — пароль не нужен.'
+  if (mode.value === 'login') return 'Введите e-mail и пароль от аккаунта.'
+  if (mode.value === 'onboarding') return 'Осталось указать данные профиля.'
+  return ''
+})
+
+const onMethodChange = (value: unknown) => {
+  if (value === 'phone' || value === 'login') switchMode(value)
+}
 
 // Проверить PIN-статус при загрузке страницы
 onMounted(async () => {
@@ -460,12 +473,100 @@ const navigateAfterLogin = async () => {
 </script>
 
 <style scoped>
+/* ===== Страница и абстрактный фон ===== */
+.login-page {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: hidden;
+  isolation: isolate;
+  background: rgb(var(--v-theme-background));
+}
+
+.login-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* Цветные пятна под сильным размытием — сквозь стеклянную карточку видны мягкие переливы */
+.login-bg__blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.55;
+  will-change: transform;
+}
+
+.login-bg__blob--a {
+  top: -12%;
+  left: -8%;
+  width: 52vmax;
+  height: 52vmax;
+  background: rgb(var(--v-theme-primary));
+  opacity: 0.32;
+  animation: login-drift-a 26s ease-in-out infinite alternate;
+}
+
+.login-bg__blob--b {
+  right: -14%;
+  bottom: -18%;
+  width: 56vmax;
+  height: 56vmax;
+  background: rgb(var(--v-theme-primary));
+  opacity: 0.18;
+  animation: login-drift-b 32s ease-in-out infinite alternate;
+}
+
+.login-bg__blob--c {
+  top: 18%;
+  right: 8%;
+  width: 30vmax;
+  height: 30vmax;
+  background: rgb(var(--v-theme-tertiary-container));
+  animation: login-drift-c 22s ease-in-out infinite alternate;
+}
+
+/* Тонкая сетка, затухающая к краям, — «рабочая» фактура вместо пустого фона */
+.login-bg__grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(var(--v-theme-on-surface), 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--v-theme-on-surface), 0.045) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, black 20%, transparent 75%);
+}
+
+:global(.v-theme--dark) .login-bg__blob { opacity: 0.22; }
+:global(.v-theme--dark) .login-bg__blob--a { opacity: 0.3; }
+
+@keyframes login-drift-a { to { transform: translate(8vw, 6vh) scale(1.08); } }
+@keyframes login-drift-b { to { transform: translate(-6vw, -8vh) scale(1.12); } }
+@keyframes login-drift-c { to { transform: translate(-10vw, 12vh) scale(0.9); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .login-bg__blob { animation: none; }
+}
+
+/* ===== Колонка: бренд над карточкой ===== */
+.login-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 32px 16px;
+}
+
 .login-brand {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  margin-bottom: 20px;
 }
 
 .login-brand__logo {
@@ -480,32 +581,63 @@ const navigateAfterLogin = async () => {
   letter-spacing: 0.04em;
 }
 
-.auth-card-text {
-  padding: 12px;
-}
-
-.login-page {
-  position: relative;
-  min-height: 100vh;
-  overflow: hidden;
-  padding: 16px 12px;
-}
-
-.auth-content {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  row-gap: 20px;
-}
-
-.auth-col {
-  display: flex;
-  justify-content: center;
-}
-
+/* ===== Стеклянная карточка ===== */
 .login-card {
-  width: min(430px, calc(100vw - 24px));
-  max-width: 100%;
+  width: min(420px, 100%);
+  padding: 28px;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+  border-radius: 24px;
+  background: rgba(var(--v-theme-surface), 0.72);
+  backdrop-filter: blur(24px) saturate(160%);
+  box-shadow:
+    0 1px 2px rgba(var(--v-theme-on-surface), 0.04),
+    0 24px 64px -24px rgba(var(--v-theme-primary), 0.28);
+}
+
+:global(.v-theme--dark) .login-card {
+  background: rgba(var(--v-theme-surface), 0.62);
+  border-color: rgba(var(--v-theme-on-surface), 0.1);
+}
+
+.login-card__head {
+  margin-bottom: 20px;
+}
+
+.login-card__title {
+  margin: 0;
+  color: rgb(var(--v-theme-on-surface));
+  font-size: var(--font-size-display);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.login-card__subtitle {
+  margin: 6px 0 0;
+  color: rgba(var(--v-theme-on-surface), 0.66);
+  font-size: var(--font-size-body);
+  line-height: 1.45;
+}
+
+/* Переключатель способа: два равных сегмента на всю ширину */
+.login-method {
+  display: flex;
+  width: 100%;
+}
+
+.login-method :deep(.v-btn) {
+  flex: 1 1 0;
+}
+
+/* Внешние аккаунты — в ряд, одинакового веса */
+.login-providers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.login-providers :deep(.v-btn) {
+  justify-content: center;
 }
 
 .auth-resolving {
@@ -523,16 +655,21 @@ const navigateAfterLogin = async () => {
 }
 
 @media (max-width: 600px) {
-  .login-page {
-    padding: 12px 8px;
-  }
-
-  .auth-card-text {
-    padding: 8px;
+  .login-main {
+    justify-content: flex-start;
+    gap: 20px;
+    padding: 24px 16px;
   }
 
   .login-card {
-    width: min(100%, calc(100vw - 16px));
+    padding: 20px;
+    border-radius: 20px;
+  }
+}
+
+@media (max-width: 360px) {
+  .login-providers {
+    grid-template-columns: 1fr;
   }
 }
 </style>

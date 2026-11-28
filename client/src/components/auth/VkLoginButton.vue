@@ -6,6 +6,7 @@
     :loading="loading"
     :disabled="loading"
     class="vk-login-btn md3-auth-provider"
+    aria-label="Войти через VK ID"
     @click="redirectToVk"
   >
     <template #prepend>
@@ -14,7 +15,7 @@
         <path d="M12.72 16.54C7.41 16.54 4.38 12.9 4.25 6.84H6.91C6.99 11.29 8.96 13.17 10.52 13.56V6.84H13.03V10.68C14.57 10.51 16.18 8.77 16.72 6.84H19.23C18.82 9.22 17.08 10.96 15.84 11.68C17.08 12.26 19.06 13.78 19.81 16.54H17.05C16.45 14.69 14.98 13.26 13.03 13.06V16.54H12.72Z" fill="white"/>
       </svg>
     </template>
-    Войти через VK ID
+    VK ID
   </v-btn>
 </template>
 

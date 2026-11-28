@@ -43,6 +43,19 @@
         </template>
       </v-text-field>
 
+      <!-- «Забыли пароль?» — рядом с полем пароля, где его ищут -->
+      <div class="auth-login__forgot">
+        <v-btn
+          variant="text"
+          color="primary"
+          size="small"
+          class="text-none"
+          @click="emit('forgot')"
+        >
+          Забыли пароль?
+        </v-btn>
+      </div>
+
       <div class="md3-auth-form__actions">
         <v-btn
           color="primary"
@@ -56,24 +69,18 @@
           Войти
         </v-btn>
 
-        <v-btn
-          variant="text"
-          color="primary"
-          size="small"
-          class="text-none justify-start"
-          @click="emit('forgot')"
-        >
-          Забыли пароль?
-        </v-btn>
-
-        <v-btn
-          variant="text"
-          size="small"
-          class="text-none justify-start"
-          @click="emit('register')"
-        >
-          Нет аккаунта? Зарегистрироваться
-        </v-btn>
+        <div class="auth-login__register">
+          Нет аккаунта?
+          <v-btn
+            variant="text"
+            color="primary"
+            size="small"
+            class="text-none"
+            @click="emit('register')"
+          >
+            Зарегистрироваться
+          </v-btn>
+        </div>
       </div>
     </v-form>
   </div>
@@ -153,5 +160,20 @@ const submit = async () => {
 <style scoped>
 .text-none {
   text-transform: none;
+}
+
+.auth-login__forgot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -8px;
+}
+
+.auth-login__register {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: rgba(var(--v-theme-on-surface), 0.66);
+  font-size: var(--font-size-small);
 }
 </style>
