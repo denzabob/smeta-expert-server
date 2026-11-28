@@ -55,20 +55,16 @@
 
                 <v-row dense>
                   <v-col cols="12" md="6">
-                    <v-text-field
-                      v-model.number="form.waste_coefficient"
-                      type="number"
-                      step="0.01"
-                      min="0"
+                    <AppNumberField
+                      v-model="form.waste_coefficient"
+                      :min="0"
                       label="Коэффициент отходов (общий)"
                     />
                   </v-col>
                   <v-col cols="12" md="6">
-                    <v-text-field
-                      v-model.number="form.repair_coefficient"
-                      type="number"
-                      step="0.01"
-                      min="0"
+                    <AppNumberField
+                      v-model="form.repair_coefficient"
+                      :min="0"
                       label="Коэффициент ремонтопригодности"
                     />
                   </v-col>
@@ -111,12 +107,11 @@
 
                 <v-row dense>
                   <v-col cols="12" md="6">
-                    <v-text-field
-                      v-model.number="form.facade_width_allowance_mm"
-                      type="number"
-                      step="1"
-                      min="0"
-                      max="1000"
+                    <AppNumberField
+                      v-model="form.facade_width_allowance_mm"
+                      integer
+                      :min="0"
+                      :max="1000"
                       label="Припуск по ширине"
                       suffix="мм"
                       hint="Например: 4. Ввод 600 станет 596."
@@ -125,12 +120,11 @@
                     />
                   </v-col>
                   <v-col cols="12" md="6">
-                    <v-text-field
-                      v-model.number="form.facade_height_allowance_mm"
-                      type="number"
-                      step="1"
-                      min="0"
-                      max="1000"
+                    <AppNumberField
+                      v-model="form.facade_height_allowance_mm"
+                      integer
+                      :min="0"
+                      :max="1000"
                       label="Припуск по высоте"
                       suffix="мм"
                       hint="Для фасадов высота хранится в поле длины позиции."
@@ -151,16 +145,14 @@
                       <div class="usd-waste-row">
                         <div class="usd-waste-main">
                           <span class="text-subtitle-2 font-weight-bold usd-waste-label">Плитные</span>
-                          <v-text-field
-                            v-model.number="form.waste_plate_coefficient"
-                            type="number"
-                            step="0.01"
-                            min="1"
+                          <AppNumberField
+                            v-model="form.waste_plate_coefficient"
+                            :min="1"
                             density="compact"
                             hide-details
                             class="usd-waste-field"
-                            placeholder="1.00"
-                            hint="1.00 = без изменения"
+                            placeholder="1,00"
+                            hint="1,00 = без изменения"
                             persistent-hint
                           />
                         </div>
@@ -200,16 +192,14 @@
                       <div class="usd-waste-row">
                         <div class="usd-waste-main">
                           <span class="text-subtitle-2 font-weight-bold usd-waste-label">Кромка</span>
-                          <v-text-field
-                            v-model.number="form.waste_edge_coefficient"
-                            type="number"
-                            step="0.01"
-                            min="1"
+                          <AppNumberField
+                            v-model="form.waste_edge_coefficient"
+                            :min="1"
                             density="compact"
                             hide-details
                             class="usd-waste-field"
-                            placeholder="1.00"
-                            hint="1.00 = без изменения"
+                            placeholder="1,00"
+                            hint="1,00 = без изменения"
                             persistent-hint
                           />
                         </div>
@@ -249,16 +239,14 @@
                       <div class="usd-waste-row">
                         <div class="usd-waste-main">
                           <span class="text-subtitle-2 font-weight-bold usd-waste-label">Операции</span>
-                          <v-text-field
-                            v-model.number="form.waste_operations_coefficient"
-                            type="number"
-                            step="0.01"
-                            min="1"
+                          <AppNumberField
+                            v-model="form.waste_operations_coefficient"
+                            :min="1"
                             density="compact"
                             hide-details
                             class="usd-waste-field"
-                            placeholder="1.00"
-                            hint="1.00 = без изменения"
+                            placeholder="1,00"
+                            hint="1,00 = без изменения"
                             persistent-hint
                           />
                         </div>
@@ -348,12 +336,10 @@
 
                 <v-row dense>
                   <v-col cols="12" md="6">
-                    <v-text-field
-                      v-model.number="form.labor_employer_insurance_rate_percent"
-                      type="number"
-                      step="0.1"
-                      min="0"
-                      max="100"
+                    <AppNumberField
+                      v-model="form.labor_employer_insurance_rate_percent"
+                      :min="0"
+                      :max="100"
                       label="Страховые начисления работодателя"
                       suffix="%"
                       :error-messages="fieldErrors.labor_employer_insurance_rate"
@@ -381,45 +367,38 @@
                   </v-col>
 
                   <v-col cols="12" md="6">
-                    <v-text-field
-                      v-model.number="form.labor_load_factor_calendar_hours"
-                      type="number"
-                      step="1"
-                      min="1"
+                    <AppNumberField
+                      v-model="form.labor_load_factor_calendar_hours"
+                      :min="1"
                       label="Календарный фонд часов"
                       :error-messages="fieldErrors.labor_load_factor_calendar_hours"
                     />
                   </v-col>
                   <v-col cols="12" md="6">
-                    <v-text-field
-                      v-model.number="form.labor_load_factor_productive_hours"
-                      type="number"
-                      step="1"
-                      min="1"
+                    <AppNumberField
+                      v-model="form.labor_load_factor_productive_hours"
+                      :min="1"
                       label="Производительные часы"
                       :error-messages="fieldErrors.labor_load_factor_productive_hours"
                     />
                   </v-col>
 
                   <v-col cols="12" md="6">
-                    <v-text-field
-                      v-model.number="form.labor_planned_profitability_rate_percent"
-                      type="number"
-                      step="0.1"
-                      min="0"
-                      max="100"
+                    <AppNumberField
+                      v-model="form.labor_planned_profitability_rate_percent"
+                      :min="0"
+                      :max="100"
                       label="Плановая рентабельность"
                       suffix="%"
                       :error-messages="fieldErrors.labor_planned_profitability_rate"
                     />
                   </v-col>
                   <v-col cols="12" md="6">
-                    <v-text-field
-                      v-model.number="form.labor_rate_rounding_scale"
-                      type="number"
-                      step="1"
-                      min="0"
-                      max="6"
+                    <AppNumberField
+                      v-model="form.labor_rate_rounding_scale"
+                      integer
+                      :min="0"
+                      :max="6"
                       label="Точность округления"
                       hint="Количество знаков после запятой в расчётах."
                       persistent-hint
@@ -760,6 +739,7 @@
 import { confirmAction } from '@/composables/useConfirm'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { notifyByColor } from '@/composables/useNotify'
+import AppNumberField from '@/components/layout/AppNumberField.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/api/axios'
