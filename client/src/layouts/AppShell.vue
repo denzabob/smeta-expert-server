@@ -393,7 +393,8 @@
 
     <!-- Support chat widget -->
     <SupportChatWidget />
-    <AppCommandPalette v-model="commandPaletteOpen" />
+    <AppCommandPalette v-model="commandPaletteOpen" @show-shortcuts="openShortcutsHelp" />
+    <AppShortcutsDialog v-model="shortcutsHelpOpen" />
   </v-app>
 </template>
 
@@ -424,6 +425,8 @@ import ProfileEditModal from '@/components/settings/ProfileEditModal.vue'
 import SupportChatWidget from '@/components/support/SupportChatWidget.vue'
 import AppCommandPalette from '@/components/layout/AppCommandPalette.vue'
 import { isPaletteShortcut } from '@/components/layout/commandPalette'
+import AppShortcutsDialog from '@/components/layout/AppShortcutsDialog.vue'
+import { isHelpShortcut } from '@/components/layout/shortcuts'
 
 const router = useRouter()
 const route = useRoute()
@@ -449,10 +452,24 @@ const showTopToolbar = computed(() => !compactNav.value)
 // Командная палитра: Ctrl+K / ⌘K из любого места приложения
 const commandPaletteOpen = ref(false)
 const paletteShortcutLabel = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'
+// Справка по горячим клавишам: «?» вне полей ввода (блок 4.4)
+const shortcutsHelpOpen = ref(false)
+function openShortcutsHelp() {
+  commandPaletteOpen.value = false
+  shortcutsHelpOpen.value = true
+}
+
 function handlePaletteShortcut(event: KeyboardEvent) {
-  if (!isPaletteShortcut(event)) return
-  event.preventDefault()
-  commandPaletteOpen.value = !commandPaletteOpen.value
+  if (isPaletteShortcut(event)) {
+    event.preventDefault()
+    shortcutsHelpOpen.value = false
+    commandPaletteOpen.value = !commandPaletteOpen.value
+    return
+  }
+  if (isHelpShortcut(event) && !commandPaletteOpen.value) {
+    event.preventDefault()
+    shortcutsHelpOpen.value = !shortcutsHelpOpen.value
+  }
 }
 
 const LAST_PROJECT_KEY = 'prism.lastProject'

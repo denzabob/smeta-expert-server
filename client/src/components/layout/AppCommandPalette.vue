@@ -67,10 +67,13 @@
         </div>
       </div>
 
-      <div class="cmdk__footer" aria-hidden="true">
-        <span><kbd class="cmdk__kbd">↑</kbd><kbd class="cmdk__kbd">↓</kbd> выбор</span>
-        <span><kbd class="cmdk__kbd">Enter</kbd> открыть</span>
-        <span><kbd class="cmdk__kbd">Ctrl</kbd>+<kbd class="cmdk__kbd">Enter</kbd> в новой вкладке</span>
+      <div class="cmdk__footer">
+        <span aria-hidden="true"><kbd class="cmdk__kbd">↑</kbd><kbd class="cmdk__kbd">↓</kbd> выбор</span>
+        <span aria-hidden="true"><kbd class="cmdk__kbd">Enter</kbd> открыть</span>
+        <span aria-hidden="true"><kbd class="cmdk__kbd">Ctrl</kbd>+<kbd class="cmdk__kbd">Enter</kbd> в новой вкладке</span>
+        <button type="button" class="cmdk__help" @click="emit('show-shortcuts')">
+          Все сочетания <kbd class="cmdk__kbd">?</kbd>
+        </button>
       </div>
     </div>
   </v-dialog>
@@ -92,7 +95,10 @@ import {
 } from './commandPalette'
 
 const props = defineProps<{ modelValue: boolean }>()
-const emit = defineEmits<{ (e: 'update:modelValue', value: boolean): void }>()
+const emit = defineEmits<{
+  (e: 'update:modelValue', value: boolean): void
+  (e: 'show-shortcuts'): void
+}>()
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -229,6 +235,7 @@ function open(item: CommandItem, newTab = false) {
 /* Палитра открывается в верхней трети экрана, как в привычных приложениях */
 :global(.cmdk-dialog) {
   align-self: flex-start;
+  /* stylelint-disable-next-line declaration-no-important -- v-dialog центрирует окно своим отступом */
   margin-top: 12vh !important;
 }
 
@@ -367,6 +374,19 @@ function open(item: CommandItem, newTab = false) {
   font-size: var(--font-size-caption);
 }
 
+.cmdk__help {
+  margin-left: auto;
+  color: rgb(var(--v-theme-primary));
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+}
+
+.cmdk__help:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 .cmdk__kbd {
   display: inline-flex;
   align-items: center;
@@ -384,6 +404,7 @@ function open(item: CommandItem, newTab = false) {
 
 @media (max-width: 600px) {
   :global(.cmdk-dialog) {
+    /* stylelint-disable-next-line declaration-no-important -- v-dialog центрирует окно своим отступом */
     margin-top: 8px !important;
   }
 
