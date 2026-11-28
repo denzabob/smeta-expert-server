@@ -7,6 +7,13 @@
       </button>
       <span class="mobile-title">ПРИЗМА</span>
       <div class="mobile-actions">
+        <v-btn
+          icon="mdi-magnify"
+          variant="text"
+          size="small"
+          aria-label="Поиск (Ctrl+K)"
+          @click="commandPaletteOpen = true"
+        />
         <template v-if="isProjectEditorRoute">
           <v-menu
             v-if="projectToolbar.issues.length > 0"
@@ -238,7 +245,19 @@
               </v-card>
             </v-menu>
           </div>
-          <div v-else class="app-top-toolbar__search-slot" aria-hidden="true" />
+          <div v-else class="app-top-toolbar__search-slot">
+            <!-- Командная палитра (блок 3.4): проекты по номеру/адресу, разделы, приложения -->
+            <button
+              type="button"
+              class="app-search-trigger"
+              aria-keyshortcuts="Control+K"
+              @click="commandPaletteOpen = true"
+            >
+              <v-icon icon="mdi-magnify" size="18" />
+              <span class="app-search-trigger__label">Поиск проектов и разделов</span>
+              <kbd class="app-search-trigger__kbd">{{ paletteShortcutLabel }}</kbd>
+            </button>
+          </div>
           <div class="toolbar-actions">
             <template v-if="isProjectEditorRoute">
               <v-tooltip text="Документы" location="bottom">
@@ -374,6 +393,7 @@
 
     <!-- Support chat widget -->
     <SupportChatWidget />
+    <AppCommandPalette v-model="commandPaletteOpen" />
   </v-app>
 </template>
 
@@ -402,6 +422,8 @@ import AppSidebar from './shell/AppSidebarNew.vue'
 import AccountSettingsDialog from './shell/AccountSettingsDialog.vue'
 import ProfileEditModal from '@/components/settings/ProfileEditModal.vue'
 import SupportChatWidget from '@/components/support/SupportChatWidget.vue'
+import AppCommandPalette from '@/components/layout/AppCommandPalette.vue'
+import { isPaletteShortcut } from '@/components/layout/commandPalette'
 
 const router = useRouter()
 const route = useRoute()
@@ -423,6 +445,15 @@ const activeSidebarSections = computed(() => {
 const isProjectEditorRoute = computed(() => route.name === 'ProjectEditorView')
 const isIdeasRoute = computed(() => String(route.path).startsWith('/ideas'))
 const showTopToolbar = computed(() => !compactNav.value)
+
+// Командная палитра: Ctrl+K / ⌘K из любого места приложения
+const commandPaletteOpen = ref(false)
+const paletteShortcutLabel = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'
+function handlePaletteShortcut(event: KeyboardEvent) {
+  if (!isPaletteShortcut(event)) return
+  event.preventDefault()
+  commandPaletteOpen.value = !commandPaletteOpen.value
+}
 
 const LAST_PROJECT_KEY = 'prism.lastProject'
 
@@ -659,6 +690,7 @@ onMounted(() => {
   window.addEventListener('storage', handleLastProjectUpdated)
   window.addEventListener('prism:last-project-updated', handleLastProjectUpdated)
   window.addEventListener('project-toolbar:update', handleProjectToolbarUpdate)
+  window.addEventListener('keydown', handlePaletteShortcut)
   
   applyTheme()
   handleSettingsQueryOpen()
@@ -672,6 +704,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('storage', handleLastProjectUpdated)
   window.removeEventListener('prism:last-project-updated', handleLastProjectUpdated)
   window.removeEventListener('project-toolbar:update', handleProjectToolbarUpdate)
+  window.removeEventListener('keydown', handlePaletteShortcut)
 })
 
 watch(isProjectEditorRoute, (isProjectRoute) => {
@@ -823,6 +856,49 @@ watch(
 .app-top-toolbar__search-slot {
   flex: 1;
   min-width: 0;
+}
+
+.app-search-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(360px, 100%);
+  height: 36px;
+  padding: 0 8px 0 12px;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+  border-radius: 10px;
+  background: rgb(var(--v-theme-surface));
+  color: rgba(var(--v-theme-on-surface), 0.6);
+  font-size: var(--font-size-small);
+  text-align: left;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.app-search-trigger:hover {
+  border-color: rgba(var(--v-theme-on-surface), 0.24);
+  color: rgba(var(--v-theme-on-surface), 0.8);
+}
+
+.app-search-trigger:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+}
+
+.app-search-trigger__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-search-trigger__kbd {
+  padding: 2px 6px;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.14);
+  border-radius: 5px;
+  background: rgba(var(--v-theme-on-surface), 0.04);
+  font-family: inherit;
+  font-size: var(--font-size-caption);
 }
 
 .project-toolbar-context {
