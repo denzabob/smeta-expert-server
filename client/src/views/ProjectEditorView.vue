@@ -410,18 +410,20 @@
             <v-btn icon="mdi-close" variant="text" @click="positionDrawer = false" />
           </v-toolbar>
           <v-divider />
-          <v-card-text class="position-sheet-content" style="max-height: 80vh; overflow-y: auto;">
-          <v-container v-if="selectedPosition" class="pa-4 position-drawer">
-            <div class="position-form-stack">
-            <section class="position-form-section">
-              <div class="position-form-section__header">
-                <div class="position-form-section__title">Основные данные</div>
-                <div class="position-form-section__text">Название и базовые атрибуты позиции.</div>
-              </div>
+          <v-card-text class="position-sheet-content">
+          <!--
+            Компактная форма позиции: без карточек секций, поля сеткой, одна подсказка о выражениях.
+            Модель сохранения прежняя — каждое поле сохраняется само (updatePositionField).
+          -->
+          <v-defaults-provider
+            v-if="selectedPosition"
+            :defaults="{ VAutocomplete: { variant: 'outlined', density: 'compact', hideDetails: 'auto' } }"
+          >
+          <div class="pd-form">
             <v-text-field
               v-model="selectedPosition.custom_name"
               label="Название"
-              density="comfortable"
+              :class="selectedPosition.kind !== 'facade' ? 'pd-span-2' : 'pd-full'"
               @blur="() => updatePositionField(selectedPosition!, 'custom_name', selectedPosition!.custom_name)"
             />
 
@@ -434,49 +436,49 @@
                 item-value="id"
                 label="Тип детали"
                 clearable
-                density="comfortable"
                 :loading="isApplyingDetailType(selectedPosition.id)"
                 :disabled="isApplyingDetailType(selectedPosition.id)"
                 @update:model-value="(v) => applyDetailTypeToPosition(selectedPosition!, v)"
-                class="mb-2"
               />
 
-              <v-btn-toggle
-                v-model="plateMaterialMode"
-                mandatory
-                density="compact"
-                variant="outlined"
-                divided
-                class="mb-2"
-              >
-                <v-btn value="user" size="small">Мои</v-btn>
-                <v-btn value="system" size="small">Системные</v-btn>
-              </v-btn-toggle>
-              <v-autocomplete
-                v-model="selectedPosition.material_id"
-                :items="positionMaterialsPlate"
-                item-title="name"
-                item-value="id"
-                label="Материал"
-                density="comfortable"
-                :loading="materialSearchLoading.plate"
-                :custom-filter="autocompleteWordFilter"
-                :no-data-text="materialNoDataText('plate')"
-                @update:search="onMaterialSearch('plate', $event)"
-                @update:model-value="(v) => updatePositionField(selectedPosition!, 'material_id', v)"
-                class="mb-2"
-              />
+              <div class="pd-full pd-material">
+                <v-autocomplete
+                  v-model="selectedPosition.material_id"
+                  :items="positionMaterialsPlate"
+                  item-title="name"
+                  item-value="id"
+                  label="Плитный материал"
+                  class="pd-material__field"
+                  :loading="materialSearchLoading.plate"
+                  :custom-filter="autocompleteWordFilter"
+                  :no-data-text="materialNoDataText('plate')"
+                  @update:search="onMaterialSearch('plate', $event)"
+                  @update:model-value="(v) => updatePositionField(selectedPosition!, 'material_id', v)"
+                />
+                <v-btn-toggle
+                  v-model="plateMaterialMode"
+                  mandatory
+                  density="compact"
+                  variant="outlined"
+                  divided
+                  class="pd-material__mode"
+                  aria-label="Какие материалы показывать"
+                >
+                  <v-btn value="user" size="small">Мои</v-btn>
+                  <v-btn value="system" size="small">Системные</v-btn>
+                </v-btn-toggle>
+              </div>
               <v-alert
                 v-if="hasMissingMainMaterialPrice(selectedPosition) || hasMissingMainMaterialSheetSize(selectedPosition)"
                 type="warning"
                 variant="tonal"
                 density="compact"
-                class="mb-2"
+                class="pd-full"
               >
                 {{ hasMissingMainMaterialPrice(selectedPosition) ? 'Цена материала не найдена' : 'У материала не указан формат листа' }}
                 — без этого расчёт позиции неполный. Проверьте материал в каталоге.
               </v-alert>
-</template>
+            </template>
 
             <!-- Facade-specific fields -->
             <template v-if="selectedPosition.kind === 'facade'">
@@ -492,7 +494,7 @@
                 @update:search="onFacadeSearch"
                 @update:model-value="(v) => updatePositionField(selectedPosition!, 'finished_product_specification_id', v)"
                 no-filter
-                class="mb-2"
+                class="pd-full"
               >
                 <template #item="{ props: itemProps, item }">
                   <v-list-item v-bind="itemProps">
@@ -505,7 +507,7 @@
               </v-autocomplete>
 
               <!-- Read-only facade info -->
-              <div v-if="selectedPosition.finished_product_specification_id" class="position-support-card mb-2">
+              <div v-if="selectedPosition.finished_product_specification_id" class="position-support-card pd-full">
               <v-row dense class="mb-0">
                 <v-col cols="6">
                   <v-text-field
@@ -550,145 +552,92 @@
               </div>
               </div>
             </template>
-            </section>
 
-            <section class="position-form-section">
-              <div class="position-form-section__header">
-                <div class="position-form-section__title">Размеры и количество</div>
-                <div class="position-form-section__text">Рабочие размеры с поддержкой выражений.</div>
-              </div>
-            <v-row class="position-dimensions-row">
-              <v-col cols="12" sm="5" class="position-dimensions-field">
-                <div class="dimension-field-stack">
-                <v-text-field
-                  :model-value="Math.round(selectedPosition.width || 0)"
-                  :label="selectedPosition.kind === 'facade' ? 'Ширина, мм' : 'Ширина, мм'"
-                  density="comfortable"
-                  @input="sanitizeDimensionExpressionInput"
-                  :error-messages="dimensionErrorMessages(drawerDimensionCalc.width)"
-                  @keyup.enter="(e: any) => handleDimensionInput(selectedPosition!, 'width', (e.target as HTMLInputElement).value)"
-                  @blur="(e: any) => handleDimensionInput(selectedPosition!, 'width', (e.target as HTMLInputElement).value)"
-                />
-                <div class="dimension-feedback-slot">
-                  <div class="dimension-help text-caption text-medium-emphasis">
-                    Допустимо: 600, 600-32, 2400/2
-                  </div>
-                  <div v-if="drawerDimensionCalc.width.expr && !drawerDimensionCalc.width.error" class="dimension-calc-line text-caption">
-                    <span class="text-medium-emphasis">Введено:</span>
-                    <span class="font-weight-medium">{{ drawerDimensionCalc.width.expr }}</span>
-                    <span class="text-primary">→ {{ drawerDimensionCalc.width.result }} мм</span>
-                  </div>
-                </div>
-                </div>
-              </v-col>
-              <v-col cols="12" sm="2" class="dimension-swap-col dimension-swap-col--details">
-                <v-btn
-                  icon="mdi-swap-horizontal"
-                  size="small"
-                  color="primary"
-                  variant="tonal"
-                  class="dimension-swap-btn"
-                  title="Поменять ширину и длину местами"
-                  @click="toggleSelectedPositionDimensions"
-                />
-              </v-col>
-              <v-col cols="12" sm="5" class="position-dimensions-field">
-                <div class="dimension-field-stack">
-                <v-text-field
-                  :model-value="Math.round(selectedPosition.length || 0)"
-                  :label="selectedPosition.kind === 'facade' ? 'Высота, мм' : 'Длина, мм'"
-                  density="comfortable"
-                  @input="sanitizeDimensionExpressionInput"
-                  :error-messages="dimensionErrorMessages(drawerDimensionCalc.length)"
-                  @keyup.enter="(e: any) => handleDimensionInput(selectedPosition!, 'length', (e.target as HTMLInputElement).value)"
-                  @blur="(e: any) => handleDimensionInput(selectedPosition!, 'length', (e.target as HTMLInputElement).value)"
-                />
-                <div class="dimension-feedback-slot">
-                  <div class="dimension-help text-caption text-medium-emphasis">
-                    Допустимо: 600, 600-32, 2400/2
-                  </div>
-                  <div v-if="drawerDimensionCalc.length.expr && !drawerDimensionCalc.length.error" class="dimension-calc-line text-caption">
-                    <span class="text-medium-emphasis">Введено:</span>
-                    <span class="font-weight-medium">{{ drawerDimensionCalc.length.expr }}</span>
-                    <span class="text-primary">→ {{ drawerDimensionCalc.length.result }} мм</span>
-                  </div>
-                </div>
-                </div>
-              </v-col>
-            </v-row>
-
-            <v-text-field
-              v-model.number="selectedPosition.quantity"
-              label="Кол-во"
-              type="number"
-              density="comfortable"
-              @blur="() => updatePositionField(selectedPosition!, 'quantity', selectedPosition!.quantity)"
-            />
-            </section>
-
-            <!-- Edge processing — only for panels -->
-            <template v-if="selectedPosition.kind !== 'facade'">
-              <section class="position-form-section">
-                <div class="position-form-section__header">
-                  <div class="position-form-section__title">Кромка и обработка</div>
-                  <div class="position-form-section__text">Схема торцов и материал кромки для панели.</div>
-                </div>
-              <v-select
-                v-model="selectedPosition.edge_scheme"
-                :items="edgeSchemeOptions"
-                item-title="label"
-                item-value="value"
-                label="Обработка торцов"
-                density="comfortable"
-                class="mb-2"
-                @update:model-value="(v) => handleDrawerEdgeSchemeChange(selectedPosition!, v)"
+            <!-- Размеры и количество — одной строкой -->
+            <div class="pd-full pd-dims">
+              <v-text-field
+                :model-value="Math.round(selectedPosition.width || 0)"
+                label="Ширина, мм"
+                class="pd-dims__size"
+                @input="sanitizeDimensionExpressionInput"
+                :error-messages="dimensionErrorMessages(drawerDimensionCalc.width)"
+                @keyup.enter="(e: any) => handleDimensionInput(selectedPosition!, 'width', (e.target as HTMLInputElement).value)"
+                @blur="(e: any) => handleDimensionInput(selectedPosition!, 'width', (e.target as HTMLInputElement).value)"
               />
-              <div class="edge-preview-block mb-2">
-                <div class="text-caption text-medium-emphasis mb-1">Визуализация кромки</div>
-                <div class="edge-preview-diagram">
-                  <div class="edge-preview-length-label">{{ formatEdgeDimension(selectedPosition.length, 'Длина') }}</div>
-                  <div class="edge-preview-row">
-                    <div class="edge-preview-width-label">{{ formatEdgeDimension(selectedPosition.width, 'Ширина') }}</div>
-                    <div class="edge-preview-box" :style="getEdgePreviewStyle(selectedPosition.width, selectedPosition.length)">
-                  <div class="edge-side top" :class="{ active: isEdgeSideActive(selectedPosition.edge_scheme, 'top') }"></div>
-                  <div class="edge-side right" :class="{ active: isEdgeSideActive(selectedPosition.edge_scheme, 'right') }"></div>
-                  <div class="edge-side bottom" :class="{ active: isEdgeSideActive(selectedPosition.edge_scheme, 'bottom') }"></div>
-                  <div class="edge-side left" :class="{ active: isEdgeSideActive(selectedPosition.edge_scheme, 'left') }"></div>
-                  <div class="edge-center-label">Деталь</div>
-                    </div>
-                  </div>
-                </div>
-                <div class="text-caption mt-1">{{ getEdgeSchemeSummary(selectedPosition.edge_scheme) }}</div>
-              </div>
-              <v-alert
-                v-if="selectedPosition.edge_scheme && selectedPosition.edge_scheme !== 'none' && !selectedPosition.edge_material_id"
-                type="warning"
-                variant="tonal"
-                density="compact"
-                class="mb-2"
-              >
-                Для выбранной схемы назначьте материал кромки.
-              </v-alert>
-
-              <v-autocomplete
-                v-if="selectedPosition.edge_scheme && selectedPosition.edge_scheme !== 'none'"
-                v-model="selectedPosition.edge_material_id"
-                :items="materialsEdge"
-                item-title="name"
-                item-value="id"
-                label="Кромка"
-                density="comfortable"
-                :loading="materialSearchLoading.edge"
-                :custom-filter="autocompleteWordFilter"
-                :no-data-text="materialNoDataText('edge')"
-                @update:search="onMaterialSearch('edge', $event)"
-                @update:model-value="(v) => updatePositionField(selectedPosition!, 'edge_material_id', v)"
+              <v-btn
+                icon="mdi-swap-horizontal"
+                size="small"
+                variant="text"
+                class="pd-dims__swap"
+                aria-label="Поменять ширину и длину местами"
+                title="Поменять ширину и длину местами"
+                @click="toggleSelectedPositionDimensions"
               />
-              </section>
-            </template>
+              <v-text-field
+                :model-value="Math.round(selectedPosition.length || 0)"
+                :label="selectedPosition.kind === 'facade' ? 'Высота, мм' : 'Длина, мм'"
+                class="pd-dims__size"
+                @input="sanitizeDimensionExpressionInput"
+                :error-messages="dimensionErrorMessages(drawerDimensionCalc.length)"
+                @keyup.enter="(e: any) => handleDimensionInput(selectedPosition!, 'length', (e.target as HTMLInputElement).value)"
+                @blur="(e: any) => handleDimensionInput(selectedPosition!, 'length', (e.target as HTMLInputElement).value)"
+              />
+              <AppNumberField
+                v-model="selectedPosition.quantity"
+                label="Кол-во, шт"
+                integer
+                :min="1"
+                class="pd-dims__qty"
+                @blur="() => updatePositionField(selectedPosition!, 'quantity', selectedPosition!.quantity)"
+              />
+            </div>
+            <div class="pd-full pd-dims-help">
+              <span v-if="drawerDimensionCalc.width.expr && !drawerDimensionCalc.width.error">
+                Ширина: {{ drawerDimensionCalc.width.expr }} → <strong>{{ drawerDimensionCalc.width.result }} мм</strong>
+              </span>
+              <span v-if="drawerDimensionCalc.length.expr && !drawerDimensionCalc.length.error">
+                {{ selectedPosition.kind === 'facade' ? 'Высота' : 'Длина' }}: {{ drawerDimensionCalc.length.expr }} → <strong>{{ drawerDimensionCalc.length.result }} мм</strong>
+              </span>
+              <span class="pd-dims-help__hint">Размер можно посчитать: 600-32, 2400/2</span>
+            </div>
 
-</div>
-          </v-container>
+            <!-- Кромка — только для панелей: схема нажатием на стороны + материал -->
+            <div v-if="selectedPosition.kind !== 'facade'" class="pd-full pd-edge">
+              <EdgeSidePicker
+                :scheme="selectedPosition.edge_scheme"
+                :width="selectedPosition.width"
+                :length="selectedPosition.length"
+                class="pd-edge__picker"
+                @update:scheme="(v) => handleDrawerEdgeSchemeChange(selectedPosition!, v)"
+              />
+              <div class="pd-edge__fields">
+                <v-select
+                  v-model="selectedPosition.edge_scheme"
+                  :items="edgeSchemeOptions"
+                  item-title="label"
+                  item-value="value"
+                  label="Схема кромки"
+                  @update:model-value="(v) => handleDrawerEdgeSchemeChange(selectedPosition!, v)"
+                />
+                <v-autocomplete
+                  v-if="selectedPosition.edge_scheme && selectedPosition.edge_scheme !== 'none'"
+                  v-model="selectedPosition.edge_material_id"
+                  :items="materialsEdge"
+                  item-title="name"
+                  item-value="id"
+                  label="Материал кромки"
+                  :loading="materialSearchLoading.edge"
+                  :custom-filter="autocompleteWordFilter"
+                  :no-data-text="materialNoDataText('edge')"
+                  :error-messages="!selectedPosition.edge_material_id ? 'Назначьте материал кромки для выбранных сторон' : undefined"
+                  @update:search="onMaterialSearch('edge', $event)"
+                  @update:model-value="(v) => updatePositionField(selectedPosition!, 'edge_material_id', v)"
+                />
+                <div class="pd-edge__summary">{{ getEdgeSchemeSummary(selectedPosition.edge_scheme) }}</div>
+              </div>
+            </div>
+          </div>
+          </v-defaults-provider>
           <v-container v-else class="pa-4">
             <v-alert type="info" variant="tonal">Выберите позицию в таблице.</v-alert>
           </v-container>
@@ -3539,6 +3488,8 @@ import {
 } from './projectEditor/positionMath'
 import { ref, onMounted, onBeforeUnmount, computed, watch, reactive, nextTick } from 'vue'
 import { autocompleteWordFilter } from '@/utils/textSearch'
+import EdgeSidePicker from './projectEditor/EdgeSidePicker.vue'
+import AppNumberField from '@/components/layout/AppNumberField.vue'
 import { useDisplay } from 'vuetify'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/api/axios'
@@ -11099,6 +11050,77 @@ onBeforeUnmount(() => {
   min-width: 0;
   flex-direction: column;
   gap: 10px;
+}
+
+/* === Компактная форма «Детали позиции» === */
+.pd-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+  padding: 16px 20px 20px;
+}
+
+.pd-full { grid-column: 1 / -1; }
+.pd-span-2 { grid-column: span 2; }
+
+.pd-material {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.pd-material__field { flex: 1 1 auto; min-width: 0; }
+.pd-material__mode { flex: none; margin-top: 4px; }
+
+.pd-dims {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) minmax(0, 0.7fr);
+  align-items: start;
+  gap: 8px;
+}
+
+.pd-dims__swap { margin-top: 4px; }
+
+.pd-dims-help {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: -6px;
+  color: rgba(var(--v-theme-on-surface), 0.6);
+  font-size: var(--font-size-caption);
+}
+
+.pd-dims-help strong { color: rgb(var(--v-theme-primary)); font-weight: 600; }
+.pd-dims-help__hint { margin-left: auto; }
+
+.pd-edge {
+  display: grid;
+  grid-template-columns: minmax(240px, auto) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+}
+
+.pd-edge__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pd-edge__summary {
+  color: rgba(var(--v-theme-on-surface), 0.6);
+  font-size: var(--font-size-small);
+}
+
+@media (max-width: 640px) {
+  .pd-form { grid-template-columns: minmax(0, 1fr); padding: 12px 16px 16px; }
+  .pd-span-2 { grid-column: 1 / -1; }
+  .pd-dims { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  .pd-dims__qty { grid-column: 1 / -1; }
+  .pd-dims-help__hint { margin-left: 0; }
+  .pd-edge { grid-template-columns: minmax(0, 1fr); }
 }
 
 .position-form-section {

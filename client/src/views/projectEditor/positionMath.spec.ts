@@ -3,7 +3,9 @@ import {
   buildPositionPayload,
   detailExceedsSheet,
   evaluateExpression,
+  getEdgeSchemeForSides,
   getEdgeSchemeSummary,
+  getEdgeSidesForScheme,
   getPositionAreaTotal,
   getPositionPricePerM2Display,
   getPositionTotalPrice,
@@ -106,6 +108,33 @@ describe('схема кромки', () => {
     expect(getEdgeSchemeSummary('O')).toBe('Кромка по периметру: верх, низ, левая и правая стороны')
     expect(getEdgeSchemeSummary('П')).toBe('Кромка по схеме П: верх, левая и правая стороны')
     expect(getEdgeSchemeSummary('???')).toBe('Схема не распознана')
+  })
+})
+
+describe('выбор кромки по сторонам', () => {
+  it('каждая схема переводится в стороны и обратно в ту же схему', () => {
+    for (const scheme of ['none', 'O', '=', '||', 'long_one', 'short_one', 'L', 'П']) {
+      expect(getEdgeSchemeForSides(getEdgeSidesForScheme(scheme)), scheme).toBe(scheme)
+    }
+  })
+
+  it('важно число сторон по длине и ширине, а не какие именно', () => {
+    expect(getEdgeSchemeForSides(['top'])).toBe('long_one')
+    expect(getEdgeSchemeForSides(['bottom'])).toBe('long_one')
+    expect(getEdgeSchemeForSides(['left'])).toBe('short_one')
+    expect(getEdgeSchemeForSides(['bottom', 'right'])).toBe('L')
+    expect(getEdgeSchemeForSides(['bottom', 'left', 'right'])).toBe('П')
+    expect(getEdgeSchemeForSides([])).toBe('none')
+  })
+
+  it('обе длины и одна ширина — схемы нет', () => {
+    expect(getEdgeSchemeForSides(['top', 'bottom', 'left'])).toBeNull()
+    expect(getEdgeSchemeForSides(['top', 'bottom', 'right'])).toBeNull()
+  })
+
+  it('неизвестная схема — без сторон', () => {
+    expect(getEdgeSidesForScheme('???')).toEqual([])
+    expect(getEdgeSidesForScheme(null)).toEqual([])
   })
 })
 

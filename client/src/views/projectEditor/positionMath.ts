@@ -94,6 +94,36 @@ export const isEdgeSideActive = (scheme?: string | null, side?: EdgeSide) => {
   return false
 }
 
+export const EDGE_SIDES: EdgeSide[] = ['top', 'right', 'bottom', 'left']
+
+/** Стороны, оклеенные по схеме (для отрисовки и выбора нажатием) */
+export const getEdgeSidesForScheme = (scheme?: string | null): EdgeSide[] =>
+  EDGE_SIDES.filter((side) => isEdgeSideActive(scheme, side))
+
+/**
+ * Схема по выбранным сторонам. Верх и низ — стороны по длине, левая и правая — по ширине.
+ * Метраж кромки на сервере зависит только от числа сторон по длине и по ширине
+ * (SmetaCalculator::calculateEdgePerimeter), поэтому любая раскладка сводится к схеме.
+ * null — комбинации нет в модели (обе длины + одна ширина): сохранять её нельзя.
+ */
+export const getEdgeSchemeForSides = (sides: readonly EdgeSide[]): string | null => {
+  const set = new Set(sides)
+  const lengthSides = Number(set.has('top')) + Number(set.has('bottom'))
+  const widthSides = Number(set.has('left')) + Number(set.has('right'))
+  const key = `${lengthSides}:${widthSides}`
+  const schemes: Record<string, string> = {
+    '0:0': 'none',
+    '2:2': 'O',
+    '2:0': '=',
+    '0:2': '||',
+    '1:0': 'long_one',
+    '0:1': 'short_one',
+    '1:1': 'L',
+    '1:2': 'П',
+  }
+  return schemes[key] ?? null
+}
+
 export const getEdgeSchemeSummary = (scheme?: string | null) => {
   if (!scheme || scheme === 'none') return 'Кромка не применяется'
   if (scheme === 'O') return 'Кромка по периметру: верх, низ, левая и правая стороны'
