@@ -17,7 +17,8 @@
             :disabled="disabled"
             @click="toggle(side)"
           />
-          <span class="edge-picker__hint">{{ disabled ? 'Задано типом детали' : 'Нажмите на сторону' }}</span>
+          <!-- На узкой детали подпись не помещается в строку — не показываем; стороны подписаны сами -->
+          <span v-if="showHint" class="edge-picker__hint">{{ disabled ? 'Задано типом детали' : 'Нажмите на сторону' }}</span>
         </div>
       </div>
     </div>
@@ -73,7 +74,7 @@ const sideLabel = (side: EdgeSide) => {
 }
 
 // Пропорции детали: длина по горизонтали, ширина по вертикали
-const boxStyle = computed(() => {
+const boxSize = computed(() => {
   const length = toMm(props.length) ?? 800
   const width = toMm(props.width) ?? 500
   const aspect = Math.min(3, Math.max(0.5, length / width))
@@ -85,8 +86,12 @@ const boxStyle = computed(() => {
     h = maxH
     w = h * aspect
   }
-  return { width: `${Math.max(80, Math.round(w))}px`, height: `${Math.max(56, Math.round(h))}px` }
+  return { width: Math.max(80, Math.round(w)), height: Math.max(56, Math.round(h)) }
 })
+
+const boxStyle = computed(() => ({ width: `${boxSize.value.width}px`, height: `${boxSize.value.height}px` }))
+
+const showHint = computed(() => boxSize.value.width >= 140)
 </script>
 
 <style scoped>

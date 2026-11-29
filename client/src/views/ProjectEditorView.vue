@@ -559,7 +559,8 @@
                 :model-value="Math.round(selectedPosition.width || 0)"
                 label="Ширина, мм"
                 class="pd-dims__size"
-                @input="sanitizeDimensionExpressionInput"
+                :suffix="dimensionPreviewSuffix('drawer', 'width')"
+                @input="onDrawerDimensionTyped('width', $event)"
                 :error-messages="dimensionErrorMessages(drawerDimensionCalc.width)"
                 @keyup.enter="(e: any) => handleDimensionInput(selectedPosition!, 'width', (e.target as HTMLInputElement).value)"
                 @blur="(e: any) => handleDimensionInput(selectedPosition!, 'width', (e.target as HTMLInputElement).value)"
@@ -577,7 +578,8 @@
                 :model-value="Math.round(selectedPosition.length || 0)"
                 :label="selectedPosition.kind === 'facade' ? 'Высота, мм' : 'Длина, мм'"
                 class="pd-dims__size"
-                @input="sanitizeDimensionExpressionInput"
+                :suffix="dimensionPreviewSuffix('drawer', 'length')"
+                @input="onDrawerDimensionTyped('length', $event)"
                 :error-messages="dimensionErrorMessages(drawerDimensionCalc.length)"
                 @keyup.enter="(e: any) => handleDimensionInput(selectedPosition!, 'length', (e.target as HTMLInputElement).value)"
                 @blur="(e: any) => handleDimensionInput(selectedPosition!, 'length', (e.target as HTMLInputElement).value)"
@@ -591,13 +593,8 @@
                 @blur="() => updatePositionField(selectedPosition!, 'quantity', selectedPosition!.quantity)"
               />
             </div>
+            <!-- Постоянная строка: результат выражения показывается в самом поле, раскладка не прыгает -->
             <div class="pd-full pd-dims-help">
-              <span v-if="drawerDimensionCalc.width.expr && !drawerDimensionCalc.width.error">
-                Ширина: {{ drawerDimensionCalc.width.expr }} → <strong>{{ drawerDimensionCalc.width.result }} мм</strong>
-              </span>
-              <span v-if="drawerDimensionCalc.length.expr && !drawerDimensionCalc.length.error">
-                {{ selectedPosition.kind === 'facade' ? 'Высота' : 'Длина' }}: {{ drawerDimensionCalc.length.expr }} → <strong>{{ drawerDimensionCalc.length.result }} мм</strong>
-              </span>
               <span class="pd-dims-help__hint">Размер можно посчитать: 600-32, 2400/2</span>
             </div>
 
@@ -2368,6 +2365,7 @@
                 placeholder="600-32"
                 class="pd-dims__size"
                 :class="getEdgeSchemeHintClass('width')"
+                :suffix="dimensionPreviewSuffix('dialog', 'width')"
                 :rules="[v => !!v || 'Обязательно', v => (v >= 10 || typeof v === 'string') || 'Должно быть >= 10']"
                 :error-messages="dimensionErrorMessages(dialogDimensionCalc.width)"
                 @input="handleDialogDimensionTyped('width', $event)"
@@ -2390,6 +2388,7 @@
                 placeholder="2400/2"
                 class="pd-dims__size"
                 :class="getEdgeSchemeHintClass('length')"
+                :suffix="dimensionPreviewSuffix('dialog', 'length')"
                 :rules="[v => !!v || 'Обязательно', v => (v >= 10 || typeof v === 'string') || 'Должно быть >= 10']"
                 :error-messages="dimensionErrorMessages(dialogDimensionCalc.length)"
                 @input="handleDialogDimensionTyped('length', $event)"
@@ -2405,13 +2404,9 @@
                 class="pd-dims__qty"
               />
             </div>
+            <!-- Постоянная строка: результат выражения показывается в самом поле, раскладка не прыгает -->
             <div class="pd-full pd-dims-help">
-              <span v-if="dialogDimensionCalc.width.expr && !dialogDimensionCalc.width.error">
-                Ширина: {{ dialogDimensionCalc.width.expr }} → <strong>{{ dialogDimensionCalc.width.result }} мм</strong>
-              </span>
-              <span v-if="dialogDimensionCalc.length.expr && !dialogDimensionCalc.length.error">
-                {{ positionFormModel.kind === 'facade' ? 'Высота' : 'Длина' }}: {{ dialogDimensionCalc.length.expr }} → <strong>{{ dialogDimensionCalc.length.result }} мм</strong>
-              </span>
+              <span class="pd-dims-help__hint">Размер можно посчитать: 600-32, 2400/2</span>
               <span class="pd-dims-help__quick">
                 Быстро:
                 <v-btn
@@ -2427,7 +2422,6 @@
                   {{ qty }}
                 </v-btn>
               </span>
-              <span class="pd-dims-help__hint">Размер можно посчитать: 600-32, 2400/2</span>
             </div>
                   <v-alert
                     v-if="positionFormModel.kind === 'facade' && positionFormModel.width > 0 && positionFormModel.length > 0"
@@ -4233,6 +4227,45 @@ const sanitizeDimensionExpressionInput = (event: Event) => {
 const handleDialogDimensionTyped = (field: 'width' | 'length', event: Event) => {
   dialogDimensionInputDirty.value[field] = true
   sanitizeDimensionExpressionInput(event)
+  dimensionLiveText.dialog[field] = (event.target as HTMLInputElement | null)?.value ?? ''
+}
+
+// Текст, который сейчас набирают в поле размера, — для подсказки «= 568 мм» внутри поля.
+// Сбрасывается, когда значение принято (blur / Enter), — тогда в поле уже стоит результат.
+const dimensionLiveText = reactive({
+  dialog: { width: '', length: '' },
+  drawer: { width: '', length: '' },
+})
+
+const onDrawerDimensionTyped = (field: 'width' | 'length', event: Event) => {
+  sanitizeDimensionExpressionInput(event)
+  dimensionLiveText.drawer[field] = (event.target as HTMLInputElement | null)?.value ?? ''
+}
+
+/**
+ * Подсказка справа в поле: результат выражения так же, как его примет обработчик
+ * (округление до целого; в «Новой позиции» фасада — минус припуск). Для простого числа без
+ * припуска не показывается: в поле и так то, что сохранится.
+ */
+const dimensionPreviewSuffix = (scope: 'dialog' | 'drawer', field: 'width' | 'length'): string | undefined => {
+  const text = dimensionLiveText[scope][field].trim()
+  if (!text) return undefined
+  const result = evaluateExpression(text)
+  if (result === null || result < 0) return undefined
+
+  const allowance = (
+    scope === 'dialog'
+    && !editingPosition.value
+    && positionFormModel.value.kind === 'facade'
+    && applyFacadeAllowance.value
+  )
+    ? getFacadeAllowanceForField(field)
+    : 0
+  const isExpression = /[+*/()]/.test(text) || /\d\s*-/.test(text)
+  if (!isExpression && allowance <= 0) return undefined
+
+  const value = Math.max(0, Math.round(result) - allowance)
+  return allowance > 0 ? `= ${value} мм с припуском` : `= ${value} мм`
 }
 
 const getFacadeAllowanceForField = (field: 'width' | 'length'): number => {
@@ -4261,6 +4294,7 @@ const facadeAllowanceHint = computed(() => (
 ))
 
 const handleDimensionInput = (item: Position, field: 'width' | 'length', inputValue: string) => {
+  dimensionLiveText.drawer[field] = ''
   const trimmed = inputValue.trim()
   drawerDimensionCalc.value[field] = { expr: trimmed, result: null, error: null }
   
@@ -4303,6 +4337,7 @@ const handleDimensionInput = (item: Position, field: 'width' | 'length', inputVa
 }
 
 const handleDialogDimensionInput = (field: 'width' | 'length', inputValue: any) => {
+  dimensionLiveText.dialog[field] = ''
   const strValue = String(inputValue).trim()
   dialogDimensionCalc.value[field] = { expr: strValue, result: null, error: null }
   
@@ -10933,14 +10968,23 @@ onBeforeUnmount(() => {
 .pd-dims-help {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  min-height: 28px;
   gap: 4px 16px;
   margin-top: -6px;
   color: rgba(var(--v-theme-on-surface), 0.6);
   font-size: var(--font-size-caption);
 }
 
-.pd-dims-help strong { color: rgb(var(--v-theme-primary)); font-weight: 600; }
-.pd-dims-help__hint { margin-left: auto; }
+.pd-dims-help__hint { flex: 1 1 auto; }
+
+/* Результат выражения внутри поля размера */
+.pd-dims__size :deep(.v-text-field__suffix) {
+  color: rgb(var(--v-theme-primary));
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 .pd-dims-help__quick {
   display: inline-flex;
@@ -10973,7 +11017,6 @@ onBeforeUnmount(() => {
   .pd-span-2 { grid-column: 1 / -1; }
   .pd-dims { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .pd-dims__qty { grid-column: 1 / -1; }
-  .pd-dims-help__hint { margin-left: 0; }
   .pd-edge { grid-template-columns: minmax(0, 1fr); }
 }
 
