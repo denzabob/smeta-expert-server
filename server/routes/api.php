@@ -45,6 +45,7 @@ use App\Http\Controllers\Api\AdminMaterialDimensionRuleController;
 use App\Http\Controllers\Api\AdminMaterialTypePatternController;
 use App\Http\Controllers\Api\AdminSystemLogController;
 use App\Http\Controllers\Api\AdminUsersController;
+use App\Http\Controllers\Api\AdminUserProjectsController;
 use App\Http\Controllers\Api\Admin\AdminBillingController;
 use App\Http\Controllers\Api\Admin\AdminBillingGateEventsController;
 use App\Http\Controllers\Api\Admin\AdminBillingPlansController;
@@ -674,6 +675,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('system/users/audit-log', [AdminUsersController::class, 'auditLog']);
         Route::post('system/users/bulk-action', [AdminUsersController::class, 'bulkAction']);
         Route::get('system/users/{id}', [AdminUsersController::class, 'show'])->where('id', '[0-9]+');
+        Route::get('system/users/{id}/projects', [AdminUserProjectsController::class, 'index'])->whereNumber('id');
+        Route::get('system/users/{id}/projects/{publicId}', [AdminUserProjectsController::class, 'show'])->whereNumber('id');
         Route::get('system/users/{id}/dependencies', [AdminUsersController::class, 'dependencies'])->where('id', '[0-9]+');
         Route::post('system/users/{id}/block', [AdminUsersController::class, 'block'])->where('id', '[0-9]+');
         Route::post('system/users/{id}/unblock', [AdminUsersController::class, 'unblock'])->where('id', '[0-9]+');

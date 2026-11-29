@@ -453,7 +453,10 @@
 
         <v-divider />
 
-        <v-card-actions>
+        <v-card-actions class="flex-wrap">
+          <v-btn v-if="selectedUser && !selectedUser.deleted_at" color="primary" variant="tonal" prepend-icon="mdi-folder-eye-outline" @click="projectViewerUser = selectedUser">
+            Смотреть проекты
+          </v-btn>
           <v-btn v-if="selectedUser && !selectedUser.deleted_at && selectedUser.auth_status !== 'blocked'" color="warning" variant="tonal" @click="openBlockDialog(selectedUser)">
             <v-icon start>mdi-lock</v-icon>Заблокировать
           </v-btn>
@@ -465,6 +468,8 @@
         </v-card-actions>
       </v-card>
     </v-dialog>
+
+    <AdminUserProjectsDialog v-if="projectViewerUser" :user="projectViewerUser" @close="projectViewerUser = null" />
 
     <!-- Block Dialog -->
     <v-dialog v-model="showBlockDialog" max-width="480">
@@ -710,6 +715,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api/axios'
 import AdminUsersLlmStats from './AdminUsersLlmStats.vue'
+import AdminUserProjectsDialog from './AdminUserProjectsDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import TableToolbar from '@/components/layout/TableToolbar.vue'
 import {
@@ -830,6 +836,7 @@ const sortDir = ref<'asc' | 'desc'>('desc')
 // User card
 const showUserCard = ref(false)
 const selectedUser = ref<UserItem | null>(null)
+const projectViewerUser = ref<UserItem | null>(null)
 const userDetail = ref<UserDetail | null>(null)
 const cardTab = ref('info')
 
@@ -1068,6 +1075,7 @@ function auditActionColor(action: string): string {
 function auditActionLabel(action: string): string {
   const map: Record<string, string> = {
     view: 'Просмотр', block: 'Блокировка', unblock: 'Разблокировка',
+    view_user_projects: 'Список проектов', view_user_project: 'Просмотр проекта',
     soft_delete: 'Удаление', hard_delete: 'Полное удаление', restore: 'Восстановление', role_change: 'Смена роли',
   }
   return map[action] || action
