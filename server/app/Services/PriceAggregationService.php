@@ -14,13 +14,14 @@ class PriceAggregationService
      * Compute aggregated price from a list of values using the specified method.
      *
      * @param float[] $prices  Non-empty array of prices
-     * @param string  $method  single|mean|median|trimmed_mean
+     * @param string  $method  single|min|mean|median|trimmed_mean
      * @param float   $trimFraction  Fraction to trim from each side for trimmed_mean (default 0.10)
+     * @param int     $precision  Decimal places for the aggregated value (default 2)
      * @return array{aggregated: float, min: float, max: float, count: int, method: string, used_prices: float[], excluded_prices: float[]}
      *
      * @throws \InvalidArgumentException
      */
-    public function aggregate(array $prices, string $method, float $trimFraction = 0.10): array
+    public function aggregate(array $prices, string $method, float $trimFraction = 0.10, int $precision = 2): array
     {
         if (empty($prices)) {
             throw new \InvalidArgumentException('Price list must not be empty.');
@@ -34,9 +35,18 @@ class PriceAggregationService
         $max = $prices[$count - 1];
 
         return match ($method) {
-            'mean' => $this->computeMean($prices, $min, $max),
-            'median' => $this->computeMedian($prices, $min, $max),
-            'trimmed_mean' => $this->computeTrimmedMean($prices, $min, $max, $trimFraction),
+            'mean' => $this->computeMean($prices, $min, $max, $precision),
+            'median' => $this->computeMedian($prices, $min, $max, $precision),
+            'min' => [
+                'aggregated' => $min,
+                'min' => $min,
+                'max' => $max,
+                'count' => $count,
+                'method' => 'min',
+                'used_prices' => $prices,
+                'excluded_prices' => [],
+            ],
+            'trimmed_mean' => $this->computeTrimmedMean($prices, $min, $max, $trimFraction, $precision),
             'single' => [
                 'aggregated' => $prices[0],
                 'min' => $min,
@@ -53,11 +63,11 @@ class PriceAggregationService
     /**
      * Arithmetic mean.
      */
-    private function computeMean(array $sorted, float $min, float $max): array
+    private function computeMean(array $sorted, float $min, float $max, int $precision): array
     {
         $sum = array_sum($sorted);
         $count = count($sorted);
-        $mean = round($sum / $count, 2);
+        $mean = round($sum / $count, $precision, PHP_ROUND_HALF_UP);
 
         return [
             'aggregated' => $mean,
@@ -73,14 +83,14 @@ class PriceAggregationService
     /**
      * Median. For even count: average of the two middle values.
      */
-    private function computeMedian(array $sorted, float $min, float $max): array
+    private function computeMedian(array $sorted, float $min, float $max, int $precision): array
     {
         $count = count($sorted);
 
         if ($count % 2 === 0) {
-            $median = round(($sorted[$count / 2 - 1] + $sorted[$count / 2]) / 2, 2);
+            $median = round(($sorted[$count / 2 - 1] + $sorted[$count / 2]) / 2, $precision, PHP_ROUND_HALF_UP);
         } else {
-            $median = round($sorted[intdiv($count, 2)], 2);
+            $median = round($sorted[intdiv($count, 2)], $precision, PHP_ROUND_HALF_UP);
         }
 
         return [
@@ -98,13 +108,13 @@ class PriceAggregationService
      * Trimmed mean: remove trimFraction from each side, compute mean of remainder.
      * Requires n >= 3. If n < 3 after trimming, falls back to median.
      */
-    private function computeTrimmedMean(array $sorted, float $min, float $max, float $trimFraction): array
+    private function computeTrimmedMean(array $sorted, float $min, float $max, float $trimFraction, int $precision): array
     {
         $count = count($sorted);
 
         // Fallback for small samples
         if ($count < 3) {
-            $result = $this->computeMedian($sorted, $min, $max);
+            $result = $this->computeMedian($sorted, $min, $max, $precision);
             $result['method'] = 'trimmed_mean';
             $result['note'] = "n={$count} < 3, fallback to median";
             return $result;
@@ -125,7 +135,7 @@ class PriceAggregationService
 
         $sum = array_sum($used);
         $usedCount = count($used);
-        $trimmedMean = round($sum / $usedCount, 2);
+        $trimmedMean = round($sum / $usedCount, $precision, PHP_ROUND_HALF_UP);
 
         return [
             'aggregated' => $trimmedMean,

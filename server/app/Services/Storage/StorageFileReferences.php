@@ -34,7 +34,7 @@ final class StorageFileReferences
             \App\Models\FinishedProductPriceEvidenceAsset::class => $model->source?->specification?->user_id,
             \App\Models\EvidenceAsset::class => $model->evidenceArtifact ? $this->owner($model->evidenceArtifact) : null,
             \App\Models\EvidenceArtifact::class => $model->revisionRun?->project?->user_id ?? $model->created_by,
-            \App\Models\MaterialPriceHistory::class => $model->evidenceArtifact ? $this->owner($model->evidenceArtifact) : ($model->evidenceRecord?->created_by ?? $this->historyOwner($model)),
+            \App\Models\MaterialPriceHistory::class => $model->evidenceArtifact ? $this->owner($model->evidenceArtifact) : ($model->evidenceRecord?->created_by ?? ($model->isPrivate() ? $model->observed_by_user_id : $this->historyOwner($model))),
             default => $model->user_id,
         };
         if ($model instanceof \App\Models\EvidenceArtifact && $model->created_by && $owner && (int) $model->created_by !== (int) $owner) {

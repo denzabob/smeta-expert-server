@@ -430,9 +430,11 @@ class ChromeExtensionController extends Controller
             'type_resolution' => $result['type_resolution'] ?? null,
             'errors' => $result['errors'],
             'status' => $result['status'],
-            'message' => $result['is_new']
-                ? 'Материал создан и добавлен в библиотеку'
-                : 'Существующий материал обновлён (дедупликация: ' . ($result['dedup_match'] ?? '-') . ')',
+            'message' => match (true) {
+                $result['observation']->isPrivate() => 'Личное наблюдение сохранено',
+                $result['is_new'] => 'Материал создан и добавлен в библиотеку',
+                default => 'Существующий материал обновлён (дедупликация: ' . ($result['dedup_match'] ?? '-') . ')',
+            },
         ]);
     }
 
@@ -624,6 +626,7 @@ class ChromeExtensionController extends Controller
 
         $validated = $request->validate([
             'price_per_unit' => 'required|numeric|min:0.01',
+            'source_unit' => 'nullable|string|max:50',
             'currency' => 'required|string|max:10',
             'source_url' => 'required|url|max:2048',
             'screenshot_file' => 'required|file|image|max:10240',
@@ -658,6 +661,9 @@ class ChromeExtensionController extends Controller
         }
 
         $uploadedFile = $validated['screenshot_file'];
+        $actor = $request->user();
+        $visibility = $actor->can('updatePrice', $material)
+            ? MaterialPriceHistory::VISIBILITY_SHARED : MaterialPriceHistory::VISIBILITY_PRIVATE;
         // File upload is non-transactional; DB writes below are atomic.
         // The account lifecycle compensates the object if DB finalization fails.
         $storage = app(ObjectStorage::class);
@@ -668,8 +674,11 @@ class ChromeExtensionController extends Controller
         $urlNormalizer = app(UrlNormalizer::class);
         $rawUrl = $validated['source_url'];
         $normalized = $urlNormalizer->normalize($rawUrl);
+        $sourceUnit = $validated['source_unit'] ?? $material->unit;
+        $unitConversion = app(\App\Services\PriceUnitConversionService::class)
+            ->convert($material, $validated['price_per_unit'], $sourceUnit);
 
-        $result = $accountFiles->commit([$upload], function () use ($item, $material, $validated, $path, $rawUrl, $normalized, $uploadedFile) {
+        $result = $accountFiles->commit([$upload], function () use ($item, $material, $validated, $path, $rawUrl, $normalized, $uploadedFile, $actor, $visibility, $sourceUnit, $unitConversion) {
             $artifact = EvidenceArtifact::create([
                 'uuid'                  => (string) Str::uuid(),
                 'material_id'           => $material->id,
@@ -703,9 +712,14 @@ class ChromeExtensionController extends Controller
 
             $history = MaterialPriceHistory::create([
                 'material_id' => $material->id,
+                'observed_by_user_id' => $actor->id,
+                'visibility' => $visibility,
                 'version' => (int) ($material->version ?? 1),
                 'valid_from' => now()->toDateString(),
-                'price_per_unit' => (float) $validated['price_per_unit'],
+                'price_per_unit' => $unitConversion['ok'] ? $unitConversion['price_per_calc_unit'] : (float) $validated['price_per_unit'],
+                'source_price' => (float) $validated['price_per_unit'],
+                'source_unit' => $sourceUnit,
+                'conversion_factor' => $unitConversion['ok'] ? $unitConversion['conversion_factor'] : null,
                 'source_url' => $normalized,
                 'raw_source_url' => $rawUrl,
                 'normalized_source_url' => $normalized,

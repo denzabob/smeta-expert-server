@@ -10,18 +10,28 @@
 
       <v-card-text>
         <v-alert type="info" variant="tonal" density="compact" class="mb-4">
-          Укажите актуальную цену с подтверждением ссылкой на источник.
+          Укажите цену и ссылку на источник. Если у вас нет прав менять цену в каталоге, наблюдение сохранится только в вашей истории.
         </v-alert>
 
         <v-row dense>
           <v-col cols="12" sm="6">
             <v-text-field
               v-model.number="form.price_per_unit"
-              label="Цена *"
+              :label="`Цена, ₽/${form.source_unit} *`"
               type="number"
+              min="0"
+              step="0.0001"
               :rules="[rules.required, rules.positive]"
               suffix="₽"
               autofocus
+            />
+          </v-col>
+          <v-col cols="12" sm="6">
+            <v-select
+              v-model="form.source_unit"
+              :items="sourceUnitOptions"
+              label="Единица источника"
+              density="comfortable"
             />
           </v-col>
           <v-col cols="12" sm="6">
@@ -85,18 +95,20 @@
 import { useDialogGuard } from '@/composables/useUnsavedGuard'
 import { ref, reactive, computed, watch } from 'vue'
 import { useMaterialCatalogStore } from '@/stores/materialCatalog'
-import type { AddObservationPayload } from '@/api/materialCatalog'
+import type { AddObservationPayload, PriceObservation } from '@/api/materialCatalog'
 
 const props = defineProps<{
   modelValue: boolean
   materialId: number | null
+  materialType?: 'plate' | 'edge' | 'facade' | 'hardware'
+  defaultSourceUnit?: string | null
   defaultRegionId?: number | null
   regions?: Array<{ id: number; region_name: string }>
 }>()
 
 const emit = defineEmits<{
   (e: 'update:modelValue', val: boolean): void
-  (e: 'saved'): void
+  (e: 'saved', observation: PriceObservation): void
 }>()
 
 const store = useMaterialCatalogStore()
@@ -110,6 +122,7 @@ const saving = ref(false)
 
 const form = reactive<AddObservationPayload>({
   price_per_unit: 0,
+  source_unit: props.defaultSourceUnit ?? 'м²',
   source_url: '',
   region_id: props.defaultRegionId ?? null,
   source_type: 'manual',
@@ -129,6 +142,18 @@ const sourceTypeOptions = [
   { label: 'Chrome-плагин', value: 'chrome_ext' },
 ]
 
+const sourceUnitOptions = computed(() => {
+  const byType: Record<NonNullable<typeof props.materialType>, string[]> = {
+    plate: ['м²', 'лист'],
+    edge: ['м.п.', 'м', 'п.м.', 'рулон'],
+    facade: ['м²', 'лист'],
+    hardware: ['шт', 'упак.'],
+  }
+  const options = byType[props.materialType ?? 'plate']
+  const current = props.defaultSourceUnit ?? 'м²'
+  return options.includes(current) ? options : [current, ...options]
+})
+
 const regionOptions = computed(() => {
   const opts: Array<{ label: string; value: number }> = []
   if (props.regions) {
@@ -147,8 +172,8 @@ async function save() {
   if (!isValid.value || !props.materialId) return
   saving.value = true
   try {
-    await store.addObservation(props.materialId, form)
-    emit('saved')
+    const observation = await store.addObservation(props.materialId, form)
+    emit('saved', observation)
     close()
   } catch {
     // Error handled by store
@@ -169,6 +194,7 @@ function close() {
   dialog.value = false
   Object.assign(form, {
     price_per_unit: 0,
+    source_unit: props.defaultSourceUnit ?? 'м²',
     source_url: '',
     region_id: props.defaultRegionId ?? null,
     source_type: 'manual',
@@ -178,5 +204,8 @@ function close() {
 
 watch(() => props.defaultRegionId, (v) => {
   form.region_id = v ?? null
+})
+watch(() => props.defaultSourceUnit, (v) => {
+  form.source_unit = v ?? 'м²'
 })
 </script>

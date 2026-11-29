@@ -137,7 +137,7 @@ class RevisionRunController extends Controller
                 'items.position.edgeMaterial',
                 'items.projectFitting.material',
                 'items.material',
-                'items.priceHistory',
+                'items.priceHistory' => fn ($history) => $history->visibleTo((int) $project->user_id),
                 'items.evidenceSubject',
                 'items.evidenceArtifacts:id,revision_run_item_id,capture_source,mode,extracted_price,currency,source_url_raw,source_domain,captured_at,created_at,trust_score',
                 'items.evidenceArtifacts.assets:id,evidence_artifact_id,asset_type,mime_type,original_filename,file_size',
@@ -154,9 +154,12 @@ class RevisionRunController extends Controller
         }
 
         $freshnessDays = $this->resolveFreshnessDays($project);
-        $run->items->each(function ($item) use ($freshnessDays) {
+        $run->items->each(function ($item) use ($freshnessDays, $project) {
             $artifact = $item->evidenceArtifacts->first();
-            $coverage = $this->resolveEvidenceCoverage($item, $freshnessDays);
+            $coverage = $this->resolveEvidenceCoverage($item, $freshnessDays, (int) $project->user_id);
+            if ($item->price_history_id && !$item->priceHistory) {
+                $item->price_history_id = null;
+            }
 
             $item->resolved_capture_source = $artifact?->capture_source;
             if (!$item->resolved_capture_source && $coverage['confirmed']) {
@@ -224,7 +227,8 @@ class RevisionRunController extends Controller
 
         // File upload above is non-transactional; DB writes below are atomic.
         // The account lifecycle compensates the object if DB finalization fails.
-        $result = $accountFiles->commit([$upload], function () use ($item, $material, $validated, $path, $rawUrl, $normalized, $uploadedFile) {
+        $actor = $request->user();
+        $result = $accountFiles->commit([$upload], function () use ($item, $material, $validated, $path, $rawUrl, $normalized, $uploadedFile, $actor) {
             $artifact = EvidenceArtifact::create([
                 'uuid'                  => (string) Str::uuid(),
                 'material_id'           => $material->id,
@@ -258,6 +262,10 @@ class RevisionRunController extends Controller
 
             $history = MaterialPriceHistory::create([
                 'material_id' => $material->id,
+                'observed_by_user_id' => $actor->id,
+                'visibility' => $actor->can('updatePrice', $material)
+                    ? MaterialPriceHistory::VISIBILITY_SHARED
+                    : MaterialPriceHistory::VISIBILITY_PRIVATE,
                 'version' => (int) ($material->version ?? 1),
                 'valid_from' => now()->toDateString(),
                 'price_per_unit' => (float) $validated['price_per_unit'],
@@ -334,22 +342,47 @@ class RevisionRunController extends Controller
             ], 422);
         }
 
-        $run = RevisionRun::with(['items.position.finishedProductSpecification', 'items.position.facadeMaterial', 'items.priceHistory', 'items.material', 'items.projectFitting', 'items.evidenceArtifacts.assets', 'items.evidenceSubject'])
+        $relations = [
+            'items.position.finishedProductSpecification', 'items.position.facadeMaterial',
+            'items.priceHistory' => fn ($history) => $history->visibleTo((int) $project->user_id),
+            'items.material', 'items.projectFitting', 'items.evidenceArtifacts.assets', 'items.evidenceSubject',
+        ];
+        $run = RevisionRun::with($relations)
             ->where('project_id', $project->id)
             ->findOrFail($runId);
 
         if ($this->syncEvidenceItems($run)) {
-            $run = RevisionRun::with(['items.position.finishedProductSpecification', 'items.position.facadeMaterial', 'items.priceHistory', 'items.material', 'items.projectFitting', 'items.evidenceArtifacts.assets', 'items.evidenceSubject'])
+            $run = RevisionRun::with($relations)
                 ->where('project_id', $project->id)
                 ->findOrFail($runId);
         }
 
         $blockers = $run->items->where('status', '!=', RevisionRunItem::STATUS_OK)->values();
+        $pricingIssues = $report['totals']['pricing_issues'] ?? [];
         if ($blockers->isNotEmpty()) {
+            foreach ($blockers as $item) {
+                if ($item->price_history_id && !$item->priceHistory) {
+                    $item->price_history_id = null;
+                }
+            }
+
             return response()->json([
                 'success' => false,
                 'message' => 'Есть незакрытые позиции обоснования',
                 'blockers' => $blockers,
+                'pricing_issues' => $pricingIssues,
+            ], 409);
+        }
+
+        $hasBlockingPricingIssues = collect($pricingIssues)->contains(
+            fn (array $row) => array_diff($row['pricing_issues'], ['price_not_pinned']) !== []
+        );
+        if ($hasBlockingPricingIssues && config('smeta.pricing.strict_issues')) {
+            return response()->json([
+                'success' => false,
+                'code' => 'pricing_issues',
+                'message' => 'Перед выпуском ревизии исправьте замечания к ценам и размерам материалов.',
+                'pricing_issues' => $pricingIssues,
             ], 409);
         }
 
@@ -443,7 +476,8 @@ class RevisionRunController extends Controller
                 'article' => $material?->article ?? $fitting?->article,
                 'unit' => $material?->unit ?? $fitting?->unit,
                 'material_type' => $material?->type,
-                'price_history_id' => $item->price_history_id,
+                'price_history_id' => $h?->id,
+                ...($h?->isPrivate() ? ['observation_visibility' => MaterialPriceHistory::VISIBILITY_PRIVATE] : []),
                 'source_url' => $item->source_url,
                 'observed_at' => $h?->observed_at?->toIso8601String(),
                 ...$imageLocator,
@@ -478,7 +512,7 @@ class RevisionRunController extends Controller
             'evidence_summary' => $evidenceSummary,
             'revision_run_id' => $run->id,
         ];
-        $preparedEvidenceSnapshot = $this->snapshotService->buildSnapshotData($project, $evidenceSnapshotExtra);
+        $preparedEvidenceSnapshot = $this->snapshotService->prepareSnapshot($report, $evidenceSnapshotExtra);
         $existingActualEvidenceRevision = $this->findUnchangedEvidenceRevision($project, $preparedEvidenceSnapshot['snapshot']);
 
         try {
@@ -587,10 +621,13 @@ class RevisionRunController extends Controller
 
     private function finalizedRevisionResponse(Project $project, ProjectRevision $revision, string $status = 'created', ?string $message = null): JsonResponse
     {
+        $snapshot = $this->reportReadinessService->decodeRevisionSnapshot($revision);
+
         return response()->json([
             'success' => true,
             'status' => $status,
             'message' => $message,
+            'pricing_issues' => $snapshot['totals']['pricing_issues'] ?? [],
             'revision' => [
                 'id' => $revision->id,
                 'number' => $revision->number,
@@ -754,7 +791,7 @@ class RevisionRunController extends Controller
         $changed = false;
 
         foreach ($run->items as $item) {
-            $coverage = $this->resolveEvidenceCoverage($item, $freshnessDays);
+            $coverage = $this->resolveEvidenceCoverage($item, $freshnessDays, (int) $run->project->user_id);
             if ($coverage['confirmed'] && $item->status !== RevisionRunItem::STATUS_OK) {
                 $item->update([
                     'status' => RevisionRunItem::STATUS_OK,
@@ -782,7 +819,7 @@ class RevisionRunController extends Controller
         return $changed;
     }
 
-    private function resolveEvidenceCoverage(RevisionRunItem $item, int $freshnessDays): array
+    private function resolveEvidenceCoverage(RevisionRunItem $item, int $freshnessDays, int $userId): array
     {
         if (in_array($item->cost_driver_type, CostDriverType::internalOnlyTypes(), true)) {
             $artifact = $item->evidenceArtifacts->first();
@@ -804,10 +841,10 @@ class RevisionRunController extends Controller
             return $this->resolveFacadeCoverage($item, $freshnessDays);
         }
 
-        return $this->resolveMaterialCoverage($item, $freshnessDays);
+        return $this->resolveMaterialCoverage($item, $freshnessDays, $userId);
     }
 
-    private function resolveMaterialCoverage(RevisionRunItem $item, int $freshnessDays): array
+    private function resolveMaterialCoverage(RevisionRunItem $item, int $freshnessDays, int $userId): array
     {
         $material = $item->material
             ?: $item->projectFitting?->material
@@ -822,7 +859,7 @@ class RevisionRunController extends Controller
             return $this->coverageResult(false, ['no_linked_material'], $item->source_url);
         }
 
-        $latest = MaterialPriceHistory::query()
+        $latest = MaterialPriceHistory::visibleTo($userId)
             ->where('material_id', $material->id)
             ->orderByDesc('observed_at')
             ->orderByDesc('created_at')
@@ -830,7 +867,7 @@ class RevisionRunController extends Controller
             ->first();
 
         $sourceUrl = $this->urlNormalizer->normalize($item->source_url ?: $material->source_url ?: $latest?->source_url);
-        $proof = $this->resolveMaterialProof($latest);
+        $proof = $this->resolveMaterialProof($latest, $userId);
         $evidenceDate = $latest?->observed_at ?? $latest?->created_at;
         $isOutdated = $evidenceDate ? $evidenceDate->lt(now()->subDays($freshnessDays)) : true;
         $reasons = [];
@@ -856,12 +893,14 @@ class RevisionRunController extends Controller
         }
 
         $costComponent = $item->cost_driver_type ?: $this->costComponentForMaterialType($material->type);
-        if ($sourceUrl && $costComponent && $this->materialConfirmationService->isFresh($sourceUrl, $costComponent, $freshnessDays)) {
-            $freshRecord = $this->materialConfirmationService->getFreshRecord($sourceUrl, $costComponent, $freshnessDays);
-            $recordProof = $freshRecord ? $this->resolveEvidenceRecordProof($freshRecord->id) : ['has_screenshot' => false, 'has_document' => false];
+        $freshRecord = $sourceUrl && $costComponent
+            ? $this->materialConfirmationService->getFreshRecord($sourceUrl, $costComponent, $freshnessDays, $userId)
+            : null;
+        if ($freshRecord) {
+            $recordProof = $this->resolveEvidenceRecordProof($freshRecord->id, $userId);
             $proof['has_screenshot'] = $proof['has_screenshot'] || $recordProof['has_screenshot'];
             $proof['has_document'] = $proof['has_document'] || $recordProof['has_document'];
-            $evidenceDate = $freshRecord?->observed_at ?? $freshRecord?->created_at ?? $evidenceDate;
+            $evidenceDate = $freshRecord->observed_at ?? $freshRecord->created_at ?? $evidenceDate;
             $isOutdated = false;
             $reasons = array_values(array_diff($reasons, ['no_evidence_record', 'outdated_price', 'no_screenshot_or_document']));
         }
@@ -926,7 +965,7 @@ class RevisionRunController extends Controller
         ];
     }
 
-    private function resolveMaterialProof(?MaterialPriceHistory $history): array
+    private function resolveMaterialProof(?MaterialPriceHistory $history, int $userId): array
     {
         if (!$history) {
             return ['has_screenshot' => false, 'has_document' => false];
@@ -936,7 +975,7 @@ class RevisionRunController extends Controller
         $hasDocument = false;
 
         if (!$hasScreenshot && $history->evidence_record_id) {
-            $recordProof = $this->resolveEvidenceRecordProof((int) $history->evidence_record_id);
+            $recordProof = $this->resolveEvidenceRecordProof((int) $history->evidence_record_id, $userId);
             $hasScreenshot = $recordProof['has_screenshot'];
             $hasDocument = $recordProof['has_document'];
         }
@@ -954,10 +993,11 @@ class RevisionRunController extends Controller
         return ['has_screenshot' => $hasScreenshot, 'has_document' => $hasDocument];
     }
 
-    private function resolveEvidenceRecordProof(int $recordId): array
+    private function resolveEvidenceRecordProof(int $recordId, int $userId): array
     {
         $assets = GenericEvidenceAsset::query()
             ->where('evidence_record_id', $recordId)
+            ->whereHas('evidenceRecord', fn ($record) => $record->visibleForMaterialPricing($userId))
             ->pluck('asset_type');
 
         return [

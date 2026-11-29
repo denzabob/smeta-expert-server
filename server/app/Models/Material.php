@@ -307,12 +307,25 @@ class Material extends Model
     /**
      * Scope: materials visible to a specific user.
      */
-    public function scopeVisibleTo($query, $userId)
+    public function scopeVisibleTo($query, $userId, bool $activeOnly = true)
     {
         return $query->where(function ($q) use ($userId) {
             $q->where('user_id', $userId)
               ->orWhereIn('visibility', [self::VISIBILITY_PUBLIC, self::VISIBILITY_CURATED]);
-        })->where('is_active', true);
+        })->when($activeOnly, fn ($q) => $q->where('is_active', true));
+    }
+
+    public function scopeInPublicCatalog($query)
+    {
+        return $query->where(function ($public) {
+            $public->whereIn('visibility', [self::VISIBILITY_PUBLIC, self::VISIBILITY_CURATED])
+                ->orWhere(function ($system) {
+                    $system->whereNull('user_id')->where('origin', 'parser');
+                })
+                ->orWhereHas('user', function ($owner) {
+                    $owner->where('users.id', 1)->orWhereIn('role', ['admin', 'superadmin']);
+                });
+        });
     }
 
     /**

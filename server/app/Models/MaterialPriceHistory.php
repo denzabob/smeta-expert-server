@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\Storage\ObjectStorage;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -18,6 +19,10 @@ class MaterialPriceHistory extends Model
     public const SOURCE_WEB = 'web';
     public const SOURCE_MANUAL = 'manual';
     public const SOURCE_PRICE_LIST = 'price_list';
+    public const VISIBILITY_SHARED = 'shared';
+    public const VISIBILITY_PRIVATE = 'private';
+
+    protected $attributes = ['visibility' => self::VISIBILITY_SHARED];
     public const SOURCE_CHROME_EXT = 'chrome_ext';
 
     protected $fillable = [
@@ -26,6 +31,9 @@ class MaterialPriceHistory extends Model
         'valid_from',
         'valid_to',
         'price_per_unit',
+        'source_price',
+        'source_unit',
+        'conversion_factor',
         'source_url',
         'screenshot_path',
         'storage_disk',
@@ -46,10 +54,14 @@ class MaterialPriceHistory extends Model
         'is_auto_verified',
         'validation_confidence',
         'evidence_record_id',
+        'observed_by_user_id',
+        'visibility',
     ];
 
     protected $casts = [
         'price_per_unit' => 'decimal:2',
+        'source_price' => 'decimal:4',
+        'conversion_factor' => 'decimal:6',
         'valid_from' => 'date',
         'valid_to' => 'date',
         'observed_at' => 'datetime',
@@ -103,6 +115,26 @@ class MaterialPriceHistory extends Model
     }
 
     // --- Scopes ---
+
+    public function isPrivate(): bool
+    {
+        return $this->visibility === self::VISIBILITY_PRIVATE;
+    }
+
+    public function scopeShared(Builder $query): Builder
+    {
+        return $query->where('visibility', self::VISIBILITY_SHARED);
+    }
+
+    public function scopeVisibleTo(Builder $query, ?int $userId): Builder
+    {
+        return $query->where(function (Builder $visible) use ($userId) {
+            $visible->shared();
+            if ($userId !== null) {
+                $visible->orWhere('observed_by_user_id', $userId);
+            }
+        });
+    }
 
     /**
      * Scope: observations for a specific region (with fallback to any).

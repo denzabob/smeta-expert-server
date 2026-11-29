@@ -32,6 +32,7 @@ class MaterialConfirmationService
         ?string $sourceUrl,
         string $costComponent,
         int $freshnessDays = self::DEFAULT_FRESHNESS_DAYS,
+        ?int $userId = null,
     ): array {
         if (empty($sourceUrl)) {
             return self::missing();
@@ -41,7 +42,8 @@ class MaterialConfirmationService
 
         // Find the latest non-rejected evidence record matching source_url + cost_component
         // that has at least one proof asset (screenshot).
-        $record = EvidenceRecord::where('source_url', $normalizedUrl)
+        $record = EvidenceRecord::visibleForMaterialPricing($userId)
+            ->where('source_url', $normalizedUrl)
             ->where('cost_component', $costComponent)
             ->where('verification_status', '!=', 'rejected')
             ->whereHas('assets', function ($q) {
@@ -81,8 +83,9 @@ class MaterialConfirmationService
         ?string $sourceUrl,
         string $costComponent,
         int $freshnessDays = self::DEFAULT_FRESHNESS_DAYS,
+        ?int $userId = null,
     ): bool {
-        $result = $this->evaluate($sourceUrl, $costComponent, $freshnessDays);
+        $result = $this->evaluate($sourceUrl, $costComponent, $freshnessDays, $userId);
         return $result['state'] === self::STATE_CONFIRMED;
     }
 
@@ -93,10 +96,11 @@ class MaterialConfirmationService
         ?string $sourceUrl,
         string $costComponent,
         int $freshnessDays = self::DEFAULT_FRESHNESS_DAYS,
+        ?int $userId = null,
     ): ?EvidenceRecord {
-        $result = $this->evaluate($sourceUrl, $costComponent, $freshnessDays);
+        $result = $this->evaluate($sourceUrl, $costComponent, $freshnessDays, $userId);
         if ($result['state'] === self::STATE_CONFIRMED && $result['record_id']) {
-            return EvidenceRecord::find($result['record_id']);
+            return EvidenceRecord::visibleForMaterialPricing($userId)->find($result['record_id']);
         }
         return null;
     }
@@ -167,6 +171,9 @@ class MaterialConfirmationService
         if ($userId !== null && (int) $record->created_by !== $userId) {
             return false;
         }
+        if ($userId === null && $record->isPrivateMaterialObservation()) {
+            return false;
+        }
 
         // 1. Exact component match
         if ($record->cost_component !== $itemCostComponent) {
@@ -218,7 +225,8 @@ class MaterialConfirmationService
         ?int $userId = null,
         ?int $finishedProductSpecificationId = null,
     ) {
-        $query = EvidenceRecord::where('cost_component', $costComponent)
+        $query = EvidenceRecord::visibleForMaterialPricing($userId)
+            ->where('cost_component', $costComponent)
             ->where('verification_status', '!=', 'rejected')
             ->where(function (Builder $proof) {
                 $proof->whereHas('assets', function ($q) {

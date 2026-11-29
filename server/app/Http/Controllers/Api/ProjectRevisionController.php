@@ -536,7 +536,16 @@ class ProjectRevisionController extends Controller
             ? $snapshot['price_justifications']
             : [];
 
-        $rows = collect($justifications)->map(function (array $j) {
+        $pricePins = [];
+        foreach (['plate' => 'plates', 'edge' => 'edges'] as $role => $section) {
+            foreach ($snapshot[$section] ?? [] as $row) {
+                if (isset($row['id'], $row['price_pin'])) {
+                    $pricePins[$role][$row['id']] = $row['price_pin'];
+                }
+            }
+        }
+
+        $rows = collect($justifications)->map(function (array $j) use ($pricePins) {
             $normalized = ($j['reference_type'] ?? null) === 'snapshot_summary'
                 ? $this->finishedProductFacadeRevisionRowAssembler->normalizeStoredRevisionReportRow($j)
                 : [
@@ -558,6 +567,7 @@ class ProjectRevisionController extends Controller
                     'source_type' => $j['source_type'] ?? null,
                     'capture_source' => $j['capture_source'] ?? null,
                     'cost_driver_type' => $j['cost_driver_type'] ?? null,
+                    'price_pin' => $pricePins[$j['cost_driver_type'] ?? ''][$j['material_id'] ?? 0] ?? null,
                     'source_domain' => $j['source_domain'] ?? null,
                     'reference_type' => $j['reference_type'] ?? null,
                     'finished_product_specification_id' => $j['finished_product_specification_id'] ?? null,

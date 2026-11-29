@@ -121,6 +121,7 @@ class MaterialController extends Controller
             
             // Получаем последнюю запись из истории цен с valid_to IS NULL
             $lastHistory = MaterialPriceHistory::where('material_id', $material->id)
+                ->shared()
                 ->whereNull('valid_to')
                 ->orderBy('valid_from', 'desc')
                 ->first();
@@ -413,6 +414,7 @@ class MaterialController extends Controller
             $material->price_checked_at = $parsedAt;
             
             $lastHistory = MaterialPriceHistory::where('material_id', $material->id)
+                ->shared()
                 ->whereNull('valid_to')
                 ->orderBy('valid_from', 'desc')
                 ->first();

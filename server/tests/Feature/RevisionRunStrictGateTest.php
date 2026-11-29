@@ -10,6 +10,9 @@ use App\Models\ProjectPosition;
 use App\Models\RevisionRun;
 use App\Models\RevisionRunItem;
 use App\Models\User;
+use App\Services\ProjectReportReadinessService;
+use App\Services\Storage\ObjectStorage;
+use Database\Seeders\BillingPlanSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
@@ -113,11 +116,75 @@ class RevisionRunStrictGateTest extends TestCase
         $response->assertJson([
             'success' => false,
         ]);
+        $response->assertJsonPath('pricing_issues.0.pricing_issues', ['missing_sheet_dimensions']);
+    }
+
+    public function test_finalize_returns_material_warnings_and_saves_them_in_the_revision_by_default(): void
+    {
+        [$project, $run, $material] = $this->makeReadyRunWithIncompletePlate();
+        $url = "/api/projects/{$project->id}/revisions/run/{$run->id}/finalize";
+
+        $this->postJson($url)->assertOk()
+            ->assertJsonPath('status', 'created')
+            ->assertJsonPath('pricing_issues.0.material_id', $material->id)
+            ->assertJsonPath('pricing_issues.0.pricing_issues', ['missing_sheet_dimensions']);
+
+        $revision = $run->fresh()->projectRevision;
+        $snapshot = app(ProjectReportReadinessService::class)->decodeRevisionSnapshot($revision);
+        $this->assertSame(1, $snapshot['totals']['pricing_issues_count']);
+        $this->assertSame(0, $snapshot['totals']['grand_total']);
+        $this->assertTrue($revision->verifySnapshot());
+
+        config()->set('smeta.pricing.strict_issues', true);
+        $this->postJson($url)->assertOk()->assertJsonPath('revision.id', $revision->id)
+            ->assertJsonPath('pricing_issues.0.pricing_issues', ['missing_sheet_dimensions']);
+    }
+
+    public function test_strict_material_pricing_blocks_new_revision_until_the_plate_is_corrected(): void
+    {
+        config()->set('smeta.pricing.strict_issues', true);
+        [$project, $run, $material] = $this->makeReadyRunWithIncompletePlate();
+        $url = "/api/projects/{$project->id}/revisions/run/{$run->id}/finalize";
+
+        $this->postJson($url)->assertConflict()
+            ->assertJsonPath('code', 'pricing_issues')
+            ->assertJsonPath('pricing_issues.0.material_id', $material->id);
+        $this->assertSame(0, $project->revisions()->count());
+        $this->assertSame(RevisionRun::STATUS_READY, $run->fresh()->status);
+
+        $material->update(['width_mm' => 1000, 'length_mm' => 2000]);
+        $this->postJson($url)->assertOk()->assertJsonPath('pricing_issues', []);
+        $this->assertSame(1, $project->revisions()->count());
+    }
+
+    private function makeReadyRunWithIncompletePlate(): array
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user, 'sanctum');
+        $project = $this->makeProject($user);
+        $material = $this->makeMaterial($user);
+        $this->makePosition($project, $material);
+        $run = RevisionRun::create([
+            'project_id' => $project->id,
+            'initiator_user_id' => $user->id,
+            'status' => RevisionRun::STATUS_READY,
+            'total_items' => 1,
+            'ok_items' => 1,
+            'failed_items' => 0,
+        ]);
+        RevisionRunItem::create([
+            'revision_run_id' => $run->id,
+            'status' => RevisionRunItem::STATUS_OK,
+            'cost_driver_type' => 'expense',
+        ]);
+
+        return [$project, $run, $material];
     }
 
     public function test_manual_close_creates_snapshot_with_true_score_zero(): void
     {
-        Storage::fake('public');
+        $this->seed(BillingPlanSeeder::class);
+        Storage::fake(ObjectStorage::DISK);
 
         $user = User::factory()->create();
         $project = $this->makeProject($user);
@@ -157,9 +224,11 @@ class RevisionRunStrictGateTest extends TestCase
 
         $history = MaterialPriceHistory::findOrFail($item->price_history_id);
         $this->assertSame(MaterialPriceHistory::SOURCE_MANUAL, $history->source_type);
+        $this->assertSame(MaterialPriceHistory::VISIBILITY_SHARED, $history->visibility);
+        $this->assertSame($user->id, $history->observed_by_user_id);
         $this->assertSame(0, $history->true_score);
         $this->assertNotNull($history->screenshot_path);
-        Storage::disk('public')->assertExists($history->screenshot_path);
+        Storage::disk(ObjectStorage::DISK)->assertExists($history->screenshot_path);
     }
 
     public function test_start_run_includes_hardware_fittings(): void

@@ -9,7 +9,6 @@ use App\Http\Requests\StoreCatalogMaterialRequest;
 use App\Models\Material;
 use App\Models\MaterialPriceHistory;
 use App\Models\GenericEvidenceAsset;
-use App\Models\User;
 use App\Models\UserMaterialLibrary;
 use App\Models\UserSettings;
 use App\Services\DomainParseService;
@@ -19,13 +18,16 @@ use App\Services\MaterialParseService;
 use App\Services\TrustScoreService;
 use App\Services\UrlNormalizer;
 use App\Services\MaterialConfirmationService;
+use App\Services\PriceUnitConversionService;
 use App\Services\Storage\ObjectStorage;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 
 class MaterialCatalogController extends Controller
 {
@@ -36,6 +38,7 @@ class MaterialCatalogController extends Controller
     protected UrlNormalizer $urlNormalizer;
     protected MaterialConfirmationService $confirmationService;
     protected EdgeMaterialNormalizer $edgeMaterialNormalizer;
+    protected PriceUnitConversionService $priceUnitConversionService;
 
     public function __construct(
         MaterialParseService $parseService,
@@ -44,7 +47,8 @@ class MaterialCatalogController extends Controller
         DomainParseService $domainParseService,
         UrlNormalizer $urlNormalizer,
         MaterialConfirmationService $confirmationService,
-        EdgeMaterialNormalizer $edgeMaterialNormalizer
+        EdgeMaterialNormalizer $edgeMaterialNormalizer,
+        PriceUnitConversionService $priceUnitConversionService
     ) {
         $this->parseService = $parseService;
         $this->trustScoreService = $trustScoreService;
@@ -53,6 +57,7 @@ class MaterialCatalogController extends Controller
         $this->urlNormalizer = $urlNormalizer;
         $this->confirmationService = $confirmationService;
         $this->edgeMaterialNormalizer = $edgeMaterialNormalizer;
+        $this->priceUnitConversionService = $priceUnitConversionService;
     }
 
     // ========================================================================
@@ -92,7 +97,7 @@ class MaterialCatalogController extends Controller
 
         switch ($mode) {
             case 'public':
-                $this->applyPublicCatalogVisibility($query);
+                $query->inPublicCatalog();
                 break;
 
             case 'my':
@@ -346,28 +351,20 @@ class MaterialCatalogController extends Controller
      */
     public function show(Request $request, int $id): JsonResponse
     {
-        $material = Material::findOrFail($id);
-        $user = auth()->user();
-
-        // Access check: own, public catalog visible, or in library.
-        $isAccessible = $material->user_id === $user->id
-            || $this->isPublicCatalogMaterial($material)
-            || UserMaterialLibrary::where('user_id', $user->id)->where('material_id', $id)->exists();
-
-        if (!$isAccessible) {
-            return response()->json(['error' => 'Нет доступа к материалу'], 403);
-        }
+        $material = Material::find($id);
+        abort_unless($material && Gate::allows('viewCatalog', $material), 404);
 
         // Get observations
         $observations = MaterialPriceHistory::where('material_id', $material->id)
+            ->visibleTo($request->user()->id)
             ->orderByDesc('observed_at')
             ->get();
 
-        // Compute trust breakdown
-        $trustBreakdown = $this->computeTrustBreakdown($material, $observations);
+        $sharedObservations = $observations->where('visibility', MaterialPriceHistory::VISIBILITY_SHARED)->values();
+        $trustBreakdown = $this->computeTrustBreakdown($material, $sharedObservations);
 
         // Latest price
-        $latestObs = $observations->first();
+        $latestObs = $sharedObservations->first();
 
         return response()->json([
             'material' => [
@@ -477,11 +474,11 @@ class MaterialCatalogController extends Controller
 
     public function screenshot(Request $request, int $historyId, ObjectStorage $storage)
     {
-        $history = MaterialPriceHistory::with('material')->findOrFail($historyId);
-        $material = $history->material;
+        $history = MaterialPriceHistory::with('material')->visibleTo($request->user()->id)->find($historyId);
+        $material = $history?->material;
 
-        abort_unless($material, 404);
-        if ($material->user_id && (int) $material->user_id !== (int) $request->user()->id) {
+        abort_unless($material && Gate::allows('viewCatalog', $material), 404);
+        if (!$history->isPrivate() && $material->user_id && (int) $material->user_id !== (int) $request->user()->id) {
             abort(403, 'Доступ запрещен');
         }
 
@@ -782,7 +779,7 @@ class MaterialCatalogController extends Controller
         $material = Material::findOrFail($id);
         $user = auth()->user();
 
-        // Check access: owner, curator, or admin
+        // Preserve the existing owner/curator refresh permissions.
         if ($material->user_id !== $user->id && $material->curator_user_id !== $user->id) {
             return response()->json(['error' => 'Нет прав на обновление'], 403);
         }
@@ -809,10 +806,12 @@ class MaterialCatalogController extends Controller
      */
     public function priceObservations(Request $request, int $id): JsonResponse
     {
-        $material = Material::findOrFail($id);
+        $material = Material::find($id);
+        abort_unless($material && Gate::allows('view', $material), 404);
         $regionId = $request->input('region_id');
 
         $query = MaterialPriceHistory::where('material_id', $id)
+            ->visibleTo($request->user()->id)
             ->orderByDesc('observed_at');
 
         if ($regionId) {
@@ -822,15 +821,20 @@ class MaterialCatalogController extends Controller
             });
         }
 
-        $observations = $query->get()->map(function ($obs) {
+        $observations = $query->get()->map(function ($obs) use ($material) {
             return [
                 'id' => $obs->id,
                 'price_per_unit' => $obs->price_per_unit,
+                'source_price' => $obs->source_price ?? $obs->price_per_unit,
+                'source_unit' => $obs->source_unit ?? $material->unit,
+                'conversion_factor' => $obs->conversion_factor,
                 'source_url' => $obs->source_url,
                 'observed_at' => $obs->observed_at,
                 'valid_from' => $obs->valid_from,
                 'region_id' => $obs->region_id,
                 'source_type' => $obs->source_type,
+                'visibility' => $obs->visibility,
+                'observed_by_user_id' => $obs->observed_by_user_id,
                 'is_verified' => $obs->is_verified,
                 'currency' => $obs->currency,
                 'availability' => $obs->availability,
@@ -851,9 +855,9 @@ class MaterialCatalogController extends Controller
      *
      * Add a manual price observation to an existing material.
      */
-    public function addPriceObservation(AddPriceObservationRequest $request, int $id): JsonResponse
+    public function addPriceObservation(AddPriceObservationRequest $request): JsonResponse
     {
-        $material = Material::findOrFail($id);
+        $material = $request->material();
         $user = auth()->user();
         $validated = $request->validated();
 
@@ -864,34 +868,60 @@ class MaterialCatalogController extends Controller
             $regionId = $settings?->region_id;
         }
 
-        $observation = MaterialPriceHistory::create([
-            'material_id' => $material->id,
-            'version' => $material->version,
-            'price_per_unit' => $validated['price_per_unit'],
-            'source_url' => $this->urlNormalizer->normalize($validated['source_url']),
-            'raw_source_url' => $validated['source_url'],
-            'normalized_source_url' => $this->urlNormalizer->normalize($validated['source_url']),
-            'valid_from' => now()->toDateString(),
-            'observed_at' => now(),
-            'region_id' => $regionId,
-            'source_type' => $validated['source_type'] ?? 'manual',
-            'is_verified' => ($validated['source_type'] ?? 'manual') !== 'manual' ? 1 : 0,
-            'true_score' => $this->resolveTrueScore((string) ($validated['source_type'] ?? 'manual')),
-            'currency' => $validated['currency'] ?? 'RUB',
-            'availability' => $validated['availability'] ?? null,
-            'screenshot_path' => $validated['screenshot_path'] ?? null,
-            'snapshot_path' => $validated['snapshot_path'] ?? null,
-            'storage_disk' => $this->smetaStorageDiskForPaths($validated['screenshot_path'] ?? null, $validated['snapshot_path'] ?? null),
-        ]);
+        $sourceUnit = $validated['source_unit'] ?? $material->unit;
 
-        // Update material's current price if this is newer
-        $material->update([
-            'price_per_unit' => $validated['price_per_unit'],
-            'price_checked_at' => now(),
-        ]);
+        $observation = DB::transaction(function () use ($material, $user, $validated, $regionId, $sourceUnit) {
+            $material = Material::query()->lockForUpdate()->findOrFail($material->id);
+            $conversion = $this->priceUnitConversionService->convert($material, $validated['price_per_unit'], $sourceUnit);
+            $storedPrice = $conversion['ok'] ? $conversion['price_per_calc_unit'] : $validated['price_per_unit'];
+            $shared = $user->can('updatePrice', $material);
+            abort_unless($shared || $user->can('view', $material), 403);
 
-        // Recalculate trust score
-        $this->trustScoreService->recalculate($material);
+            $screenshot = $validated['screenshot_path'] ?? null;
+            $snapshot = $validated['snapshot_path'] ?? null;
+            if (!$shared && ($screenshot !== null || $snapshot !== null)) {
+                throw ValidationException::withMessages([
+                    'screenshot_path' => 'Для личного наблюдения используйте загрузку подтверждения через расширение.',
+                ]);
+            }
+
+            $sourceType = $shared ? ($validated['source_type'] ?? MaterialPriceHistory::SOURCE_MANUAL) : MaterialPriceHistory::SOURCE_MANUAL;
+            $normalizedUrl = $this->urlNormalizer->normalize($validated['source_url']);
+            $observation = MaterialPriceHistory::create([
+                'material_id' => $material->id,
+                'observed_by_user_id' => $user->id,
+                'visibility' => $shared ? MaterialPriceHistory::VISIBILITY_SHARED : MaterialPriceHistory::VISIBILITY_PRIVATE,
+                'version' => $material->version,
+                'price_per_unit' => $storedPrice,
+                'source_price' => $validated['price_per_unit'],
+                'source_unit' => $sourceUnit,
+                'conversion_factor' => $conversion['ok'] ? $conversion['conversion_factor'] : null,
+                'source_url' => $normalizedUrl,
+                'raw_source_url' => $validated['source_url'],
+                'normalized_source_url' => $normalizedUrl,
+                'valid_from' => now()->toDateString(),
+                'observed_at' => now(),
+                'region_id' => $regionId,
+                'source_type' => $sourceType,
+                'is_verified' => $sourceType !== MaterialPriceHistory::SOURCE_MANUAL,
+                'true_score' => $this->resolveTrueScore($sourceType),
+                'currency' => $validated['currency'] ?? 'RUB',
+                'availability' => $validated['availability'] ?? null,
+                'screenshot_path' => $screenshot,
+                'snapshot_path' => $snapshot,
+                'storage_disk' => $this->smetaStorageDiskForPaths($screenshot, $snapshot),
+            ]);
+
+            if ($shared && $conversion['ok']) {
+                $material->update([
+                    'price_per_unit' => $storedPrice,
+                    'price_checked_at' => now(),
+                ]);
+                $this->trustScoreService->recalculate($material);
+            }
+
+            return $observation;
+        });
 
         Log::info('MaterialCatalog.addPriceObservation', [
             'material_id' => $material->id,
@@ -974,10 +1004,7 @@ class MaterialCatalogController extends Controller
         $material = Material::findOrFail($id);
         $user = auth()->user();
 
-        // Check visibility access.
-        if ($material->visibility === Material::VISIBILITY_PRIVATE
-            && $material->user_id !== $user->id
-            && !$this->isPublicCatalogMaterial($material)) {
+        if (Gate::denies('viewCatalog', $material)) {
             return response()->json(['error' => 'Материал недоступен'], 403);
         }
 
@@ -1048,14 +1075,10 @@ class MaterialCatalogController extends Controller
             'duplicate_id' => 'required|integer|exists:materials,id|different:primary_id',
         ]);
 
-        $user = auth()->user();
         $primary = Material::findOrFail($request->input('primary_id'));
+        $duplicate = Material::findOrFail($request->input('duplicate_id'));
 
-        // Check permission: must be owner/curator of primary or admin
-        $isOwner = $primary->user_id === $user->id;
-        $isCurator = $primary->curator_user_id === $user->id;
-        // Simple admin check (could be enhanced with roles)
-        if (!$isOwner && !$isCurator) {
+        if (Gate::denies('updatePrice', $primary) || Gate::denies('updatePrice', $duplicate)) {
             return response()->json(['error' => 'Нет прав на слияние'], 403);
         }
 
@@ -1088,6 +1111,8 @@ class MaterialCatalogController extends Controller
     public function recalculateTrust(int $id): JsonResponse
     {
         $material = Material::findOrFail($id);
+        Gate::authorize('recalculateTrust', $material);
+
         $material = $this->trustScoreService->recalculate($material);
 
         return response()->json([
@@ -1109,7 +1134,7 @@ class MaterialCatalogController extends Controller
     {
         if (empty($materialIds)) return [];
 
-        $query = MaterialPriceHistory::whereIn('material_id', $materialIds);
+        $query = MaterialPriceHistory::whereIn('material_id', $materialIds)->shared();
 
         if ($regionId) {
             // Prefer region-specific, fallback to region=null
@@ -1140,37 +1165,5 @@ class MaterialCatalogController extends Controller
         }
 
         return in_array($mode, ['my', 'public'], true) ? $mode : 'my';
-    }
-
-    private function applyPublicCatalogVisibility($query): void
-    {
-        $query->where(function ($public) {
-            $public
-                // Explicitly published user/admin materials. Curated remains public, but no longer has a separate tab.
-                ->whereIn('visibility', [Material::VISIBILITY_PUBLIC, Material::VISIBILITY_CURATED])
-                // Legacy system parser catalog entries.
-                ->orWhere(function ($system) {
-                    $system->whereNull('user_id')
-                        ->where('origin', 'parser');
-                })
-                // Materials owned by administrators are treated as system/public catalog content.
-                ->orWhereHas('user', function ($owner) {
-                    $owner->where('users.id', 1)
-                        ->orWhereIn('role', ['admin', 'superadmin']);
-                });
-        });
-    }
-
-    private function isPublicCatalogMaterial(Material $material): bool
-    {
-        if (in_array($material->visibility, [Material::VISIBILITY_PUBLIC, Material::VISIBILITY_CURATED], true)) {
-            return true;
-        }
-
-        if ($material->user_id === null && $material->origin === 'parser') {
-            return true;
-        }
-
-        return $material->user instanceof User && $material->user->isAdmin();
     }
 }

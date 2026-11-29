@@ -46,6 +46,8 @@ class Project extends Model
         'normohour_method',
         'normohour_justification',
         'price_confirmation_freshness_days',
+        'valuation_date',
+        'price_policy',
     ];
 
     // Автоматически загружать связанные данные при сериализации
@@ -60,6 +62,8 @@ class Project extends Model
         'normohour_date' => 'date',
         'archived_at' => 'datetime',
         'price_confirmation_freshness_days' => 'integer',
+        'valuation_date' => 'date',
+        'price_policy' => 'array',
         'use_area_calc_mode' => 'boolean',
         'apply_waste_to_plate' => 'boolean',
         'apply_waste_to_edge' => 'boolean',
@@ -67,6 +71,32 @@ class Project extends Model
         'facade_width_allowance_mm' => 'integer',
         'facade_height_allowance_mm' => 'integer',
     ];
+
+    public static function defaultMaterialPricePolicy(): array
+    {
+        return [
+            'sources' => ['pinned', 'catalog_reference'],
+            'max_observation_age_days' => 90,
+            'region_strict' => false,
+            'aggregation' => 'single',
+            'min_sources' => 1,
+        ];
+    }
+
+    public function getPricePolicyAttribute(mixed $value): array
+    {
+        if (is_string($value)) {
+            $value = json_decode($value, true);
+        }
+
+        $stored = is_array($value) ? $value : [];
+        $policy = array_replace(self::defaultMaterialPricePolicy(), $stored);
+        if (!is_array($policy['sources'] ?? null) || $policy['sources'] === []) {
+            $policy['sources'] = self::defaultMaterialPricePolicy()['sources'];
+        }
+
+        return $policy;
+    }
 
     protected static function booted(): void
     {

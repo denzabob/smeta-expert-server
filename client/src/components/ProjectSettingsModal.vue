@@ -449,6 +449,120 @@
                   </div>
                 </div>
               </div>
+
+              <div v-if="activeSettingsSection === 5" class="psm-section md3-section-stack">
+                <div class="psm-section-title">Цены материалов</div>
+                <div class="psm-section-hint">Порядок влияет на предложение основания и первое закрепление цены. Уже закреплённая цена действует до её явной смены.</div>
+
+                <v-card variant="outlined" class="psm-content-card">
+                  <v-card-text>
+                    <div class="psm-section-title mb-1">Порядок источников</div>
+                    <v-list density="compact" class="mb-3">
+                      <v-list-item v-for="(source, index) in projectData.price_policy.sources" :key="source">
+                        <template #prepend>
+                          <span class="text-caption text-medium-emphasis mr-3">{{ index + 1 }}</span>
+                        </template>
+                        <v-list-item-title>{{ pricePolicySourceLabels[source] }}</v-list-item-title>
+                        <template #append>
+                          <v-btn icon="mdi-chevron-up" size="small" variant="text" :disabled="index === 0" :aria-label="`Поднять ${pricePolicySourceLabels[source]}`" @click="movePricePolicySource(index, -1)" />
+                          <v-btn icon="mdi-chevron-down" size="small" variant="text" :disabled="index === projectData.price_policy.sources.length - 1" :aria-label="`Опустить ${pricePolicySourceLabels[source]}`" @click="movePricePolicySource(index, 1)" />
+                          <v-btn icon="mdi-close" size="small" variant="text" :aria-label="`Убрать ${pricePolicySourceLabels[source]}`" @click="removePricePolicySource(index)" />
+                        </template>
+                      </v-list-item>
+                    </v-list>
+                    <v-select
+                      v-model="newPricePolicySource"
+                      :items="availablePricePolicySources"
+                      item-title="title"
+                      item-value="value"
+                      label="Добавить источник"
+                      density="compact"
+                      clearable
+                      hide-details
+                      @update:model-value="addPricePolicySource"
+                    />
+                    <p class="text-caption text-medium-emphasis mt-3 mb-0">
+                      Другие подходящие основания можно выбрать вручную в окне закрепления цены.
+                    </p>
+                  </v-card-text>
+                </v-card>
+
+                <v-card variant="outlined" class="psm-content-card mt-4">
+                  <v-card-text>
+                    <v-row dense>
+                      <v-col cols="12" md="6">
+                        <v-autocomplete
+                          v-model="projectData.region_id"
+                          :items="regions"
+                          item-title="name"
+                          item-value="id"
+                          label="Регион цен"
+                          clearable
+                          density="compact"
+                        />
+                      </v-col>
+                      <v-col cols="12" md="6">
+                        <v-text-field
+                          v-model="projectData.valuation_date"
+                          label="Дата оценки"
+                          type="date"
+                          clearable
+                          density="compact"
+                          hint="Пустое значение означает дату расчёта"
+                          persistent-hint
+                        />
+                      </v-col>
+                      <v-col cols="12" md="6">
+                        <v-text-field
+                          v-model.number="projectData.price_policy.max_observation_age_days"
+                          label="Срок давности наблюдений, дней"
+                          type="number"
+                          min="1"
+                          max="3650"
+                          step="1"
+                          density="compact"
+                        />
+                      </v-col>
+                      <v-col cols="12" md="6">
+                        <v-switch
+                          v-model="projectData.price_policy.region_strict"
+                          label="Учитывать только точное совпадение региона"
+                          density="compact"
+                          color="primary"
+                          hide-details
+                        />
+                      </v-col>
+                    </v-row>
+                    <v-row dense class="mt-3">
+                      <v-col cols="12" md="6">
+                        <v-select
+                          v-model="projectData.price_policy.aggregation"
+                          :items="priceAggregationOptions"
+                          item-title="title"
+                          item-value="value"
+                          label="Метод выбора цены"
+                          density="compact"
+                        />
+                      </v-col>
+                      <v-col cols="12" md="6">
+                        <v-text-field
+                          v-model.number="projectData.price_policy.min_sources"
+                          label="Минимум источников"
+                          type="number"
+                          min="1"
+                          step="1"
+                          density="compact"
+                          hint="При меньшей выборке расчёт помечается предупреждением"
+                          persistent-hint
+                        />
+                      </v-col>
+                    </v-row>
+                    <p class="text-caption text-medium-emphasis mb-0">
+                      Один источник выбирается по порядку списка. Медиана, минимум и среднее агрегируют все подходящие основания из перечня политики.
+                    </p>
+                  </v-card-text>
+                </v-card>
+              </div>
             </v-form>
 
           <template #footer>
@@ -502,6 +616,14 @@ interface Project {
   waste_operations_description?: CoefficientDescription | null
   text_blocks?: TextBlock[]
   price_confirmation_freshness_days?: number | null
+  valuation_date?: string | null
+  price_policy: {
+    sources: string[]
+    max_observation_age_days: number
+    region_strict: boolean
+    aggregation: 'single' | 'median' | 'min' | 'mean'
+    min_sources: number
+  }
   [key: string]: any
 }
 
@@ -565,13 +687,65 @@ const settingsSections = [
   { id: 2, title: 'Материалы', icon: 'mdi-package-variant' },
   { id: 3, title: 'Отходы', icon: 'mdi-recycle' },
   { id: 4, title: 'Справочные блоки', icon: 'mdi-text-box-outline' },
+  { id: 5, title: 'Цены', icon: 'mdi-currency-rub' },
 ]
+
+const defaultPricePolicy = {
+  sources: ['pinned', 'catalog_reference'],
+  max_observation_age_days: 90,
+  region_strict: false,
+  aggregation: 'single' as const,
+  min_sources: 1 as const,
+}
+const priceAggregationOptions = [
+  { value: 'single', title: 'Один источник' },
+  { value: 'median', title: 'Медиана' },
+  { value: 'min', title: 'Минимум' },
+  { value: 'mean', title: 'Среднее' },
+]
+const pricePolicySourceLabels: Record<string, string> = {
+  pinned: 'Уже закреплённая цена',
+  project_price_lists: 'Прайсы проекта',
+  own_observations: 'Мои наблюдения',
+  shared_observations: 'Общие наблюдения',
+  catalog_reference: 'Цена каталога',
+}
+const pricePolicySourceOptions = Object.entries(pricePolicySourceLabels).map(([value, title]) => ({ value, title }))
+const newPricePolicySource = ref<string | null>(null)
+const availablePricePolicySources = computed(() => pricePolicySourceOptions.filter(
+  source => !projectData.value.price_policy.sources.includes(source.value),
+))
 
 const syncProjectData = (source: Project) => {
   isSyncing.value = true
   projectData.value = JSON.parse(JSON.stringify(source))
+  const sources = projectData.value.price_policy?.sources
+  projectData.value.price_policy = {
+    ...defaultPricePolicy,
+    ...(projectData.value.price_policy ?? {}),
+    sources: Array.isArray(sources) && sources.length ? sources : [...defaultPricePolicy.sources],
+  }
+  projectData.value.valuation_date = projectData.value.valuation_date?.slice(0, 10) ?? null
   isDirty.value = false
   setTimeout(() => { isSyncing.value = false }, 0)
+}
+
+const addPricePolicySource = (source: string | null) => {
+  if (source && !projectData.value.price_policy.sources.includes(source)) {
+    projectData.value.price_policy.sources.push(source)
+  }
+  newPricePolicySource.value = null
+}
+
+const removePricePolicySource = (index: number) => {
+  if (projectData.value.price_policy.sources.length > 1) projectData.value.price_policy.sources.splice(index, 1)
+}
+
+const movePricePolicySource = (index: number, direction: -1 | 1) => {
+  const nextIndex = index + direction
+  const sources = projectData.value.price_policy.sources
+  if (nextIndex < 0 || nextIndex >= sources.length) return
+  ;[sources[index], sources[nextIndex]] = [sources[nextIndex]!, sources[index]!]
 }
 
 // Watch parent project changes (only when modal is closed or no pending edits)

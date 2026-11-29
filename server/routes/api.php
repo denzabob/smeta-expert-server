@@ -326,6 +326,15 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('projects.positions', ProjectPositionController::class);
     Route::apiResource('project-positions', ProjectPositionController::class)->only(['show','update','destroy']);
 
+    Route::prefix('projects/{project}/material-prices')->controller(\App\Http\Controllers\Api\ProjectMaterialPriceController::class)->group(function () {
+        Route::get('/', 'index');
+        Route::post('pin-current', 'pinCurrent');
+        Route::get('{role}/{materialId}/candidates', 'candidates')->whereIn('role', ['plate', 'edge'])->whereNumber('materialId');
+        Route::get('{role}/{materialId}/sources', 'sources')->whereIn('role', ['plate', 'edge'])->whereNumber('materialId');
+        Route::put('{role}/{materialId}', 'update')->whereIn('role', ['plate', 'edge'])->whereNumber('materialId');
+        Route::delete('{role}/{materialId}', 'destroy')->whereIn('role', ['plate', 'edge'])->whereNumber('materialId');
+    });
+
     // Facade materials API (legacy — kept for backward compat)
     Route::get('facade-materials/spec-constants', [FacadeMaterialController::class, 'specConstants']);
     Route::get('facade-materials', [FacadeMaterialController::class, 'index']);
@@ -382,7 +391,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // ========== Material Catalog (Block 1) — ID-based routes ==========
     Route::post('materials/{id}/refresh', [MaterialCatalogController::class, 'refresh']);
     Route::get('materials/{id}/price-observations', [MaterialCatalogController::class, 'priceObservations']);
-    Route::post('materials/{id}/price-observations', [MaterialCatalogController::class, 'addPriceObservation']);
+    Route::post('materials/{id}/price-observations', [MaterialCatalogController::class, 'addPriceObservation'])->whereNumber('id');
     Route::post('materials/{id}/library', [MaterialCatalogController::class, 'addToLibrary']);
     Route::delete('materials/{id}/library', [MaterialCatalogController::class, 'removeFromLibrary']);
     Route::patch('materials/{id}/library', [MaterialCatalogController::class, 'updateLibraryEntry']);

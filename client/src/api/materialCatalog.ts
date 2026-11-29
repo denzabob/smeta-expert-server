@@ -61,12 +61,17 @@ export interface CatalogResponse {
 
 export interface PriceObservation {
   id: number
-  price_per_unit: number
+  price_per_unit: number | string
+  source_price?: number | string | null
+  source_unit?: string | null
+  conversion_factor?: number | null
   source_url: string | null
   observed_at: string | null
   valid_from: string | null
   region_id: number | null
   source_type: SourceType
+  visibility?: 'private' | 'shared'
+  observed_by_user_id?: number | null
   is_verified: boolean
   currency: string
   availability: string | null
@@ -148,6 +153,7 @@ export interface StoreMaterialPayload {
 
 export interface AddObservationPayload {
   price_per_unit: number
+  source_unit?: string
   source_url: string
   region_id?: number | null
   source_type?: SourceType

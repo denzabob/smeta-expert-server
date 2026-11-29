@@ -10,12 +10,14 @@ use App\Models\MaterialPrice;
 use App\Models\Operation;
 use App\Models\OperationPrice;
 use App\Models\Project;
+use App\Models\ProjectMaterialPrice;
 use App\Models\ProjectPosition;
 use App\Services\EdgeProcessingService;
 use App\Services\FinishedProductFacadeRevisionRowAssembler;
 use App\Services\FinishedProductFacadeSnapshotPresenter;
 use App\Services\FinishedProductPositionSnapshotReader;
 use App\Services\OperationPricingSummaryService;
+use App\Services\ProjectMaterialPriceService;
 use Illuminate\Support\Collection;
 
 /**
@@ -114,8 +116,10 @@ class SmetaCalculator
      * 
      * @return PlateAggregateDto[]
      */
-    public function calculatePlateData(Project $project): array
+    public function calculatePlateData(Project $project, ?Collection $projectPins = null): array
     {
+        $pins = $this->projectPricePins($project, ProjectMaterialPrice::ROLE_PLATE, $projectPins);
+
         try {
             $positions = $project->positions()->with('material', 'detailType')->get();
             if ($positions->isEmpty()) {
@@ -149,9 +153,26 @@ class SmetaCalculator
                         ? ($material->length_mm * $material->width_mm) / 1_000_000
                         : 0;
 
-                    $pricePerM2 = ($material->price_per_unit && $sheetAreaM2 > 0)
-                        ? ($material->price_per_unit / $sheetAreaM2)
-                        : 0;
+                    $pin = $pins?->get($material->id);
+                    $appliedPrice = (float) ($pin?->price_per_calc_unit ?? $material->price_per_unit ?? 0);
+                    $pinDetails = $pin?->source_details ?? [];
+                    $priceIsPerMaterialArea = ($pinDetails['normalization_version'] ?? null) === 'material_unit_v1'
+                        && in_array(mb_strtolower((string) ($pinDetails['target_unit'] ?? ''), 'UTF-8'), ['м²', 'м2'], true);
+                    $pricePerSheet = $priceIsPerMaterialArea ? $appliedPrice * $sheetAreaM2 : $appliedPrice;
+                    $pricePerM2 = $priceIsPerMaterialArea
+                        ? $appliedPrice
+                        : (($appliedPrice && $sheetAreaM2 > 0) ? ($appliedPrice / $sheetAreaM2) : 0);
+
+                    $pricingIssues = $this->materialPriceIssues($appliedPrice, $pins !== null && $pin === null);
+                    $pricingIssues = array_values(array_unique([
+                        ...$pricingIssues,
+                        ...$this->materialPriceSampleIssues($project, $material, ProjectMaterialPrice::ROLE_PLATE, $pin, $pins),
+                    ]));
+                    if ($material->length_mm === null || $material->width_mm === null) {
+                        $pricingIssues[] = 'missing_sheet_dimensions';
+                    } elseif ($material->length_mm <= 0 || $material->width_mm <= 0) {
+                        $pricingIssues[] = 'zero_sheet_area';
+                    }
 
                     $plateMap[$position->material_id] = [
                         'id' => $position->material_id,
@@ -161,12 +182,14 @@ class SmetaCalculator
                         'area_with_waste' => 0,
                         'sheet_area' => $sheetAreaM2,
                         'sheets_count' => 0,
-                        'price_per_sheet' => $material->price_per_unit ?? 0,
+                        'price_per_sheet' => $pricePerSheet,
                         'price_per_m2' => $pricePerM2,
                         'total_cost' => 0,
-                        'updated_at' => $material->updated_at,
-                        'source_url' => $material->source_url,
+                        'updated_at' => $pin ? $pin->pinned_at?->toDateTimeString() : $material->updated_at,
+                        'source_url' => $pin ? $pin->source_url : $material->source_url,
                         'position_details' => [],
+                        'pricing_issues' => $pricingIssues,
+                        'price_pin' => $pin?->toPricingArray(),
                     ];
                 }
 
@@ -216,6 +239,8 @@ class SmetaCalculator
                 updated_at: $entry['updated_at'],
                 source_url: $entry['source_url'],
                 position_details: $entry['position_details'],
+                pricing_issues: $entry['pricing_issues'],
+                price_pin: $entry['price_pin'],
             ), array_values($plateMap));
 
         } catch (\Exception $e) {
@@ -386,8 +411,10 @@ class SmetaCalculator
      * 
      * @return EdgeAggregateDto[]
      */
-    public function calculateEdgeData(Project $project): array
+    public function calculateEdgeData(Project $project, ?Collection $projectPins = null): array
     {
+        $pins = $this->projectPricePins($project, ProjectMaterialPrice::ROLE_EDGE, $projectPins);
+
         try {
             $positions = $project->positions()->with('edgeMaterial', 'detailType')->get();
             if ($positions->isEmpty()) {
@@ -421,17 +448,25 @@ class SmetaCalculator
                 );
 
                 if (!isset($edgeMap[$position->edge_material_id])) {
+                    $pin = $pins?->get($material->id);
+                    $appliedPrice = (float) ($pin?->price_per_calc_unit ?? $material->price_per_unit ?? 0);
+
                     $edgeMap[$position->edge_material_id] = [
                         'id' => $position->edge_material_id,
                         'name' => $material->name,
                         'length_linear' => 0,
                         'waste_coeff' => $wasteCoeff,
                         'length_with_waste' => 0,
-                        'price_per_unit' => $material->price_per_unit ?? 0,
+                        'price_per_unit' => $appliedPrice,
                         'total_cost' => 0,
-                        'updated_at' => $material->updated_at,
-                        'source_url' => $material->source_url,
+                        'updated_at' => $pin ? $pin->pinned_at?->toDateTimeString() : $material->updated_at,
+                        'source_url' => $pin ? $pin->source_url : $material->source_url,
                         'position_details' => [],
+                        'pricing_issues' => array_values(array_unique([
+                            ...$this->materialPriceIssues($appliedPrice, $pins !== null && $pin === null),
+                            ...$this->materialPriceSampleIssues($project, $material, ProjectMaterialPrice::ROLE_EDGE, $pin, $pins),
+                        ])),
+                        'price_pin' => $pin?->toPricingArray(),
                     ];
                 }
 
@@ -467,6 +502,8 @@ class SmetaCalculator
                 updated_at: $entry['updated_at'],
                 source_url: $entry['source_url'],
                 position_details: $entry['position_details'],
+                pricing_issues: $entry['pricing_issues'],
+                price_pin: $entry['price_pin'],
             ), array_values($edgeMap));
 
         } catch (\Exception $e) {
@@ -477,6 +514,52 @@ class SmetaCalculator
             ]);
             return [];
         }
+    }
+
+    /** @return Collection<int, ProjectMaterialPrice>|null */
+    private function projectPricePins(Project $project, string $role, ?Collection $projectPins): ?Collection
+    {
+        if (!config('smeta.pricing.project_pins_enabled')) {
+            return null;
+        }
+
+        $projectPins ??= app(ProjectMaterialPriceService::class)->listForProject($project);
+
+        return $projectPins->where('role', $role)->keyBy('material_id');
+    }
+
+    /** @return list<string> */
+    private function materialPriceIssues(float $appliedPrice, bool $priceNotPinned): array
+    {
+        $issues = $appliedPrice <= 0 ? ['missing_price'] : [];
+        if ($priceNotPinned) {
+            $issues[] = 'price_not_pinned';
+        }
+
+        return $issues;
+    }
+
+    /** @return list<string> */
+    private function materialPriceSampleIssues(
+        Project $project,
+        Material $material,
+        string $role,
+        ?ProjectMaterialPrice $pin,
+        ?Collection $pins,
+    ): array {
+        if ($pins === null) {
+            return [];
+        }
+        if ($pin) {
+            return $pin->toPricingArray()['pricing_issues'] ?? [];
+        }
+
+        $actor = $project->user;
+        if (!$actor) {
+            return [];
+        }
+
+        return app(ProjectMaterialPriceService::class)->pricingIssues($project, $actor, $material, $role);
     }
 
     /**

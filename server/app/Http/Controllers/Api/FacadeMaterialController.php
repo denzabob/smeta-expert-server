@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Material;
 use App\Models\MaterialPrice;
 use App\Models\PriceListVersion;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
 /**
@@ -31,7 +32,7 @@ class FacadeMaterialController extends Controller
             ? (int) $request->price_list_version_id
             : null;
 
-        $query = Material::where('type', Material::TYPE_FACADE);
+        $query = $this->visibleFacades($request);
 
         // Filter by is_active (default: show all; pass is_active=1 to show active only)
         if ($request->has('is_active')) {
@@ -155,7 +156,8 @@ class FacadeMaterialController extends Controller
      */
     public function show(Request $request, int $id)
     {
-        $material = Material::where('type', Material::TYPE_FACADE)->findOrFail($id);
+        $material = $this->visibleFacades($request)->find($id);
+        abort_unless($material, 404);
 
         $priceQuery = MaterialPrice::where('material_id', $material->id);
 
@@ -192,6 +194,21 @@ class FacadeMaterialController extends Controller
             'supplier_id' => $price?->supplier_id,
             'spec' => $spec,
         ]);
+    }
+
+    private function visibleFacades(Request $request): Builder
+    {
+        $user = $request->user();
+        $query = Material::where('type', Material::TYPE_FACADE);
+
+        if (!$user->isAdmin()) {
+            $query->where(function (Builder $facades) use ($user) {
+                $facades->whereNull('user_id') // Shared facade records created by the price list import.
+                    ->orWhere(fn (Builder $visible) => $visible->visibleTo($user->id, activeOnly: false));
+            });
+        }
+
+        return $query;
     }
 
     /**

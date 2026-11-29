@@ -7,6 +7,7 @@ use App\Models\Material;
 use App\Models\MaterialPriceHistory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use App\Services\UrlNormalizer;
@@ -43,9 +44,9 @@ class MaterialController extends Controller
 
         $query = Material::where(function ($q) use ($user) {
             // Include:
-            // 1. All parser materials (system catalog) - regardless of user_id
+            // 1. Shared parser materials
             // 2. User's own materials
-            $q->where('origin', 'parser')
+            $q->where(fn ($parser) => $parser->where('origin', 'parser')->inPublicCatalog())
               ->orWhere('user_id', $user->id);
         });
 
@@ -215,7 +216,9 @@ class MaterialController extends Controller
      */
     public function show(string $id)
     {
-        $material = Material::findOrFail($id);
+        $material = Material::find($id);
+        abort_unless($material && Gate::allows('viewCatalog', $material), 404);
+
         return response()->json($material);
     }
 
@@ -225,12 +228,10 @@ class MaterialController extends Controller
     public function update(Request $request, string $id)
     {
         $material = Material::findOrFail($id);
-        $validated = $this->validatePayload($request);
-
-        // Проверка на принадлежность (если не парсерный)
-        if ($material->origin === 'user' && $material->user_id !== auth()->id()) {
+        if (Gate::denies('manageLegacyRecord', $material)) {
             return response()->json(['error' => 'Unauthorized'], 403);
         }
+        $validated = $this->validatePayload($request);
 
         // Centralized dimension parsing for plate materials.
         if ($validated['type'] === 'plate') {
@@ -273,8 +274,7 @@ class MaterialController extends Controller
     {
         $material = Material::findOrFail($id);
 
-        // Проверка на принадлежность
-        if ($material->origin === 'user' && $material->user_id !== auth()->id()) {
+        if (Gate::denies('manageLegacyRecord', $material)) {
             return response()->json(['error' => 'Unauthorized'], 403);
         }
 
@@ -288,10 +288,12 @@ class MaterialController extends Controller
      */
     public function history(string $id)
     {
-        $material = Material::findOrFail($id);
+        $material = Material::find($id);
+        abort_unless($material && Gate::allows('view', $material), 404);
         
         // Получаем историю цен, отсортированную по дате (новые сверху)
         $history = MaterialPriceHistory::where('material_id', $id)
+            ->visibleTo(auth()->id())
             ->orderBy('valid_from', 'desc')
             ->get();
         

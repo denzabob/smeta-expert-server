@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Material;
 use App\Models\MaterialPriceHistory;
+use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 
@@ -54,16 +55,20 @@ class MaterialDeduplicationService
      * @param string $type
      * @return Collection  [{material: Material, reason: string, confidence: string}]
      */
-    public function findDuplicates(?string $url, ?string $article, ?string $name, ?string $unit, string $type): Collection
+    public function findDuplicates(?string $url, ?string $article, ?string $name, ?string $unit, string $type, ?User $actor = null): Collection
     {
         $candidates = collect();
+        $visibleMaterials = Material::where('is_active', true);
+        if ($actor && !$actor->isAdmin()) {
+            $visibleMaterials->where(fn ($query) => $query->visibleTo($actor->id)->orWhere('curator_user_id', $actor->id));
+        }
 
         // 1. Exact URL match (highest confidence)
         if ($url) {
             $normalizedUrl = self::normalizeUrl($url);
             if ($normalizedUrl) {
                 // Check materials.source_url
-                $bySourceUrl = Material::where('is_active', true)
+                $bySourceUrl = (clone $visibleMaterials)
                     ->where('source_url', 'LIKE', '%' . parse_url($normalizedUrl, PHP_URL_HOST) . '%')
                     ->get()
                     ->filter(fn($m) => self::normalizeUrl($m->source_url) === $normalizedUrl);
@@ -75,13 +80,14 @@ class MaterialDeduplicationService
                 // Check material_price_histories.source_url
                 if ($candidates->isEmpty()) {
                     $historyMatches = MaterialPriceHistory::where('source_url', 'LIKE', '%' . parse_url($normalizedUrl, PHP_URL_HOST) . '%')
+                        ->visibleTo($actor?->id)
                         ->get()
                         ->filter(fn($h) => self::normalizeUrl($h->source_url) === $normalizedUrl)
                         ->pluck('material_id')
                         ->unique();
 
                     if ($historyMatches->isNotEmpty()) {
-                        $materials = Material::where('is_active', true)
+                        $materials = (clone $visibleMaterials)
                             ->whereIn('id', $historyMatches)
                             ->get();
                         foreach ($materials as $m) {
@@ -94,7 +100,7 @@ class MaterialDeduplicationService
 
         // 2. Article + type match (high confidence)
         if ($article && !$candidates->where('confidence', 'high')->isNotEmpty()) {
-            $byArticle = Material::where('is_active', true)
+            $byArticle = (clone $visibleMaterials)
                 ->where('article', $article)
                 ->where('type', $type)
                 ->get();
@@ -109,7 +115,7 @@ class MaterialDeduplicationService
         // 3. Normalized name + unit + type (soft/medium confidence)
         if ($name) {
             $searchName = Material::normalizeSearchName($name);
-            $bySoftMatch = Material::where('is_active', true)
+            $bySoftMatch = (clone $visibleMaterials)
                 ->where('search_name', $searchName)
                 ->where('type', $type)
                 ->when($unit, fn($q) => $q->where('unit', $unit))

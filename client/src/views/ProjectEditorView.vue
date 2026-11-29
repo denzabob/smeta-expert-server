@@ -664,7 +664,21 @@
         <v-chip size="small" variant="tonal" color="primary">Плитных: {{ plateData.length }}</v-chip>
         <v-chip size="small" variant="tonal">Кромка: {{ edgeData.length }}</v-chip>
         <v-chip size="small" variant="tonal" color="success" prepend-icon="mdi-currency-rub">Итого: {{ materialsTotalCost.toFixed(2) }} ₽</v-chip>
+        <v-chip v-if="materialPricingIssues.length" size="small" variant="tonal" color="warning" prepend-icon="mdi-alert-outline">
+          Материалов с замечаниями: {{ materialPricingIssues.length }}
+        </v-chip>
+        <v-btn v-if="materialPricesEnabled && !isProjectReadOnly && (plateData.length || edgeData.length)"
+          size="small" variant="outlined" color="primary" prepend-icon="mdi-pin-outline"
+          :loading="pinningCurrentPrices" @click="pinCurrentProjectMaterialPrices">
+          Закрепить цены проекта
+        </v-btn>
       </div>
+      <v-alert v-if="materialPricesError" type="warning" variant="tonal" density="compact" class="mb-3">
+        Не удалось загрузить закреплённые цены. Обновите проект, чтобы сверить суммы.
+      </v-alert>
+      <ProjectMaterialPriceDialog :project-id="projectApiId" :target="materialPriceTarget"
+        :current="materialPriceTarget ? getProjectMaterialPrice(materialPriceTarget.role, materialPriceTarget.materialId) : null"
+        @close="materialPriceTarget = null" @changed="onProjectMaterialPriceChanged" />
       <section class="dense-module-shell">
         <div class="dense-module-hero">
           <div class="dense-module-hero__content">
@@ -701,9 +715,15 @@
           <div v-else-if="plateData.length > 0" class="dense-module-table-wrap">
             <v-data-table :items="plateData" :headers="plateHeaders" density="comfortable" class="dense-module-table" show-expand>
           <template v-slot:item.name="{ item }">
-            <span :class="{ 'text-error': hasPlateMaterialIssue(item) }">
-              {{ item.name }}
-            </span>
+            <div>{{ item.name }}</div>
+            <v-chip v-if="item.price_pin" size="x-small" variant="tonal" color="primary" class="mt-1">
+              {{ materialPriceSourceLabels[item.price_pin.source_kind] }} · {{ formatMaterialPriceDate(item.price_pin.price_date) }}
+            </v-chip>
+            <div v-for="issue in item.pricing_issues" :key="issue" class="text-caption text-warning">
+              {{ materialPricingIssueLabels[issue] }}
+            </div>
+            <v-btn v-if="materialPricesEnabled && !isProjectReadOnly" size="x-small" variant="text" color="primary"
+              @click="materialPriceTarget = { role: 'plate', materialId: item.id, name: item.name, unit: item.unit }">Сменить основание</v-btn>
           </template>
           <template v-slot:header.price_per_m2="{ column }">
             <v-tooltip text="Цена рассчитана из цены листа">
@@ -846,6 +866,17 @@
           <v-skeleton-loader v-if="loadingStates.materials && edgeData.length === 0" type="table" />
           <div v-else-if="edgeData.length > 0" class="dense-module-table-wrap">
             <v-data-table :items="edgeData" :headers="edgeHeaders" density="comfortable" class="dense-module-table" show-expand>
+          <template v-slot:item.name="{ item }">
+            <div>{{ item.name }}</div>
+            <v-chip v-if="item.price_pin" size="x-small" variant="tonal" color="primary" class="mt-1">
+              {{ materialPriceSourceLabels[item.price_pin.source_kind] }} · {{ formatMaterialPriceDate(item.price_pin.price_date) }}
+            </v-chip>
+            <div v-for="issue in item.pricing_issues" :key="issue" class="text-caption text-warning">
+              {{ materialPricingIssueLabels[issue] }}
+            </div>
+            <v-btn v-if="materialPricesEnabled && !isProjectReadOnly" size="x-small" variant="text" color="primary"
+              @click="materialPriceTarget = { role: 'edge', materialId: item.id, name: item.name, unit: item.unit }">Сменить основание</v-btn>
+          </template>
           <template v-slot:item.length_linear="{ item }">
             {{ item.length_linear.toFixed(2) }}
           </template>
@@ -1670,6 +1701,19 @@
             </v-card>
           </div>
         </section>
+
+        <v-alert
+          v-if="activeRevisionRun && activeRevisionPricingIssues.length"
+          type="warning"
+          variant="tonal"
+          title="Замечания к расчёту материалов"
+        >
+          <ul class="pl-4">
+            <li v-for="row in activeRevisionPricingIssues" :key="`${row.role}-${row.material_id}`">
+              {{ row.name }} — {{ row.pricing_issues.map(issue => materialPricingIssueLabels[issue]).join(', ') }}
+            </li>
+          </ul>
+        </v-alert>
 
         <section
           v-if="missingEvidenceItems.length > 0"
@@ -3390,11 +3434,17 @@ import {
 } from './projectEditor/positionMath'
 import { ref, onMounted, onBeforeUnmount, computed, watch, reactive, nextTick } from 'vue'
 import { autocompleteWordFilter } from '@/utils/textSearch'
+import { getMaterialPricingIssues, materialPricingIssueLabels, type MaterialPricingIssue, type MaterialPricingIssueRow } from '@/utils/materialPricingIssues'
 import EdgeSidePicker from './projectEditor/EdgeSidePicker.vue'
+import ProjectMaterialPriceDialog from './projectEditor/ProjectMaterialPriceDialog.vue'
 import AppNumberField from '@/components/layout/AppNumberField.vue'
 import { useDisplay } from 'vuetify'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/api/axios'
+import {
+  formatMaterialPriceDate, materialPriceSourceLabels, projectMaterialPricesApi,
+  type ProjectMaterialPrice, type ProjectMaterialPriceTarget, type ProjectMaterialRole,
+} from '@/api/projectMaterialPrices'
 import { finishedProductSpecificationsApi, type FinishedProductSpecification } from '@/api/finishedProductSpecifications'
 import laborWorksApi, { type LaborWork } from '@/api/laborWorks'
 import { revisionRunApi, evidenceAssetFileUrl, type RevisionRun, type RevisionRunItem, type EvidenceArtifactDetail } from '@/api/revisionRun'
@@ -3481,6 +3531,14 @@ interface Project {
   normohour_date?: string | null
   normohour_method?: string | null
   normohour_justification?: string | null
+  valuation_date?: string | null
+  price_policy: {
+    sources: string[]
+    max_observation_age_days: number
+    region_strict: boolean
+    aggregation: 'single' | 'median' | 'min' | 'mean'
+    min_sources: number
+  }
   billing_workspace?: {
     read_only: boolean
     reason?: string | null
@@ -3622,6 +3680,69 @@ const route = useRoute()
 const projectRouteIdentifier = String(route.params.projectPublicId ?? route.params.id ?? '').trim()
 const projectApiId = ref(projectRouteIdentifier)
 let projectId = projectRouteIdentifier
+const materialPricesEnabled = ref(false)
+const materialPricesError = ref(false)
+const pinningCurrentPrices = ref(false)
+const projectMaterialPrices = ref<ProjectMaterialPrice[]>([])
+const materialPriceTarget = ref<ProjectMaterialPriceTarget | null>(null)
+let materialPricesRequestId = 0
+const projectMaterialPriceKey = (role: ProjectMaterialRole, id: number) => `${role}:${id}`
+const projectMaterialPricesByKey = computed(() => new Map(projectMaterialPrices.value.map(price => [
+  projectMaterialPriceKey(price.role, price.material_id), price,
+])))
+
+const getProjectMaterialPrice = (role: ProjectMaterialRole, id: number) =>
+  materialPricesEnabled.value ? projectMaterialPricesByKey.value.get(projectMaterialPriceKey(role, id)) ?? null : null
+
+const getAppliedMaterialPrice = (material: Material) => {
+  const pin = material.type === 'plate' || material.type === 'edge' ? getProjectMaterialPrice(material.type, material.id) : null
+  return Number(pin?.price_per_calc_unit ?? material.price_per_unit) || 0
+}
+
+const getAppliedMaterialPriceIssues = (material: Material, pin: ProjectMaterialPrice | null) => {
+  const issues = getMaterialPricingIssues({ ...material, price_per_unit: pin?.price_per_calc_unit ?? material.price_per_unit })
+  if (materialPricesEnabled.value && !materialPricesError.value && !pin) issues.push('price_not_pinned')
+  return issues
+}
+
+const refreshProjectMaterialPrices = async () => {
+  const requestId = ++materialPricesRequestId
+  try {
+    const response = await projectMaterialPricesApi.list(projectId)
+    if (requestId !== materialPricesRequestId) return
+    materialPricesEnabled.value = response.enabled
+    projectMaterialPrices.value = response.data
+    materialPricesError.value = false
+  } catch (error) {
+    if (requestId === materialPricesRequestId) materialPricesError.value = true
+    console.warn('Не удалось загрузить цены проекта', error)
+  }
+}
+
+const pinCurrentProjectMaterialPrices = async () => {
+  if (pinningCurrentPrices.value || guardReadOnlyAction()) return
+  pinningCurrentPrices.value = true
+  try {
+    const response = await projectMaterialPricesApi.pinCurrent(projectId)
+    materialPricesRequestId++
+    projectMaterialPrices.value = response.data
+    materialPricesError.value = false
+    const remaining = [...plateData.value, ...edgeData.value].some(row => row.pricing_issues.includes('price_not_pinned'))
+    showNotification(remaining ? 'Закреплены доступные цены. Проверьте строки без закрепления.' : 'Цены проекта закреплены', remaining ? 'warning' : 'success')
+  } catch (error) {
+    if (!showBillingLockedError(error)) showNotification('Не удалось закрепить цены проекта', 'error')
+  } finally {
+    pinningCurrentPrices.value = false
+  }
+}
+
+const onProjectMaterialPriceChanged = (target: ProjectMaterialPriceTarget, price: ProjectMaterialPrice | null) => {
+  materialPricesRequestId++
+  const rows = projectMaterialPrices.value.filter(row => row.role !== target.role || row.material_id !== target.materialId)
+  projectMaterialPrices.value = price ? [...rows, price] : rows
+  materialPriceTarget.value = null
+  showNotification(price ? 'Цена материала закреплена' : 'Закрепление снято', 'success')
+}
 const laborCalculationPanelRef = ref<{ reload?: () => Promise<void> | void } | null>(null)
 
 function handleLaborEvidenceSourcesChanged() {
@@ -3659,6 +3780,14 @@ const project = ref<Project>({
   normohour_date: null,
   normohour_method: null,
   normohour_justification: null,
+  valuation_date: null,
+  price_policy: {
+    sources: ['pinned', 'catalog_reference'],
+    max_observation_age_days: 90,
+    region_strict: false,
+    aggregation: 'single',
+    min_sources: 1,
+  },
   billing_workspace: {
     read_only: false,
     reason: null,
@@ -4881,6 +5010,7 @@ const selectedRevisionSnapshot = ref('')
 const hasRevisions = computed(() => Boolean(latestRevision.value) || revisions.value.length > 0)
 const activeRevisionRun = ref<RevisionRun | null>(null)
 const revisionRunItems = ref<RevisionRunItem[]>([])
+const revisionFinalizationPricingIssues = ref<MaterialPricingIssueRow[] | null>(null)
 const revisionRunLoading = ref(false)
 const revisionRunRetryLoading = ref(false)
 const revisionRunFinalizeLoading = ref(false)
@@ -5296,7 +5426,7 @@ const hasMissingMainMaterialPrice = (item: Position): boolean => {
   }
   if (!item.material_id) return false
   const mat = materials.value.find(m => m.id === item.material_id)
-  const result = !mat || !(Number(mat.price_per_unit) > 0)
+  const result = !mat || !(getAppliedMaterialPrice(mat) > 0)
   if (item.material_id === 691) {
     console.warn('DEBUG hasMissingMainMaterialPrice for ID 691:', {
       found: !!mat,
@@ -5328,7 +5458,7 @@ const hasMissingMainMaterialSheetSize = (item: Position): boolean => {
 const hasMissingEdgeMaterialPrice = (item: Position): boolean => {
   if (item.kind === 'facade' || !item.edge_material_id) return false
   const mat = materials.value.find(m => m.id === item.edge_material_id)
-  return !mat || !(Number(mat.price_per_unit) > 0)
+  return !mat || !(getAppliedMaterialPrice(mat) > 0)
 }
 
 const getDetailTypeName = (id: number | null) => {
@@ -5969,11 +6099,11 @@ const fetchData = async (): Promise<boolean> => {
     }
     
     loadingMessage.value = 'Считаем позиции и суммы…'
-    // Три независимых чтения — параллельно; ошибка любого по-прежнему уходит в общий catch
     const [positionsRes, fittingsRes, expensesRes] = await Promise.all([
       api.get(`/api/projects/${projectId}/positions`),
       api.get(`/api/projects/${projectId}/fittings`),
       api.get(`/api/projects/${projectId}/expenses`),
+      refreshProjectMaterialPrices(),
     ])
     positions.value = positionsRes.data
     fittings.value = fittingsRes.data
@@ -6306,6 +6436,9 @@ const updatePositionFields = (item: Position, payload: Partial<Position>) => {
       if (positionFieldSaves.get(id) === save && response?.data && typeof response.data === 'object') {
         mergeUpdatedPosition(response.data)
       }
+      if (materialPricesEnabled.value && ['material_id', 'edge_material_id', 'edge_scheme', 'kind'].some(key => key in payload)) {
+        await refreshProjectMaterialPrices()
+      }
       if (trackForDrawer) drawerSaveState.saved += 1
       scheduleRecalc()
     } catch (e: any) {
@@ -6397,6 +6530,7 @@ const applyDetailTypeToPosition = async (item: Position, rawDetailTypeId: unknow
     }
 
     const applied = Array.isArray(response?.data?.applied) ? response.data.applied : []
+    if (materialPricesEnabled.value && applied.includes('edge_scheme')) await refreshProjectMaterialPrices()
     showNotification(
       applied.includes('edge_scheme')
         ? 'Настройки типа детали применены'
@@ -8283,8 +8417,10 @@ const finalizeRevisionRun = async () => {
     showNotification(
       data.status === 'unchanged'
         ? 'Документ подтверждения цен уже актуален. Изменений после последнего формирования нет.'
-        : 'Документ подтверждения цен готов. PDF готов.',
-      data.status === 'unchanged' ? 'info' : 'success'
+        : data.pricing_issues?.length
+          ? 'Документ подтверждения цен готов. В смете есть замечания к материалам.'
+          : 'Документ подтверждения цен готов. PDF готов.',
+      data.status === 'unchanged' ? 'info' : data.pricing_issues?.length ? 'warning' : 'success'
     )
     setStoredRevisionRunId(null)
     stopRevisionRunPolling()
@@ -8296,7 +8432,12 @@ const finalizeRevisionRun = async () => {
     if (showBillingLockedError(error)) return
 
     if (error.response?.status === 409) {
-      showNotification('Есть незакрытые позиции. Закройте все и повторите завершение', 'warning')
+      const pricingIssues = error.response.data?.pricing_issues
+      if (Array.isArray(pricingIssues)) revisionFinalizationPricingIssues.value = pricingIssues
+      const message = error.response.data?.code === 'pricing_issues'
+        ? error.response.data.message
+        : 'Есть незакрытые позиции. Закройте все и повторите завершение'
+      showNotification(message, 'warning')
       await refreshRevisionRun()
     } else {
       const code = error.response?.data?.code
@@ -8797,7 +8938,7 @@ const materialsData = computed(() => {
       
       if (!materialMap.has(pos.material_id)) {
         // Сохраняем оригинальную цену за лист
-        const pricePerSheet = material.price_per_unit || 0
+        const pricePerSheet = getAppliedMaterialPrice(material)
         
         // Рассчитываем цену за единицу измерения
         let pricePerUnit = pricePerSheet
@@ -8832,6 +8973,23 @@ const materialsData = computed(() => {
 })
 
 // === Плитные материалы ===
+interface PlateEstimateRow {
+  id: number
+  name: string
+  unit: string
+  area_details: number
+  waste_coeff: number
+  area_with_waste: number
+  sheet_area: number
+  sheets_count: number
+  price_per_sheet: number
+  price_per_m2: number
+  updated_at?: string
+  source_url?: string | null
+  pricing_issues: MaterialPricingIssue[]
+  price_pin: ProjectMaterialPrice | null
+}
+
 const plateData = computed(() => {
   try {
     if (!positions.value || positions.value.length === 0) {
@@ -8840,7 +8998,7 @@ const plateData = computed(() => {
     }
     
     const wasteCoeff = getWasteCoefficientForPlate()
-    const plateMap = new Map<number, any>()
+    const plateMap = new Map<number, PlateEstimateRow>()
     
     // Сначала собираем все площади по материалам
     positions.value.forEach(pos => {
@@ -8859,28 +9017,35 @@ const plateData = computed(() => {
       const area = ((pos.width || 0) / 1000) * ((pos.length || 0) / 1000) * (pos.quantity || 0)
       
       if (!plateMap.has(pos.material_id)) {
+        const pin = getProjectMaterialPrice('plate', material.id)
+        const appliedPrice = getAppliedMaterialPrice(material)
         const sheetAreaM2 = material.length_mm && material.width_mm 
           ? (material.length_mm * material.width_mm) / 1_000_000
           : 0
+        const priceIsPerMaterialUnit = pin?.normalization_version === 'material_unit_v1' && material.unit === 'м²'
+        const pricePerM2 = priceIsPerMaterialUnit
+          ? appliedPrice
+          : (appliedPrice && sheetAreaM2 > 0 ? appliedPrice / sheetAreaM2 : 0)
         
         plateMap.set(pos.material_id, {
           id: pos.material_id,
           name: material.name,
+          unit: material.unit || 'м²',
           area_details: 0,
           waste_coeff: wasteCoeff,
           area_with_waste: 0,
           sheet_area: sheetAreaM2,
           sheets_count: 0,
-          price_per_sheet: material.price_per_unit || 0,
-          price_per_m2: material.price_per_unit && sheetAreaM2 > 0
-            ? (material.price_per_unit / sheetAreaM2)
-            : 0,
-          updated_at: material.updated_at,
-          source_url: (material as any).source_url
+          price_per_sheet: priceIsPerMaterialUnit ? appliedPrice * sheetAreaM2 : appliedPrice,
+          price_per_m2: pricePerM2,
+          updated_at: pin ? pin.pinned_at : material.updated_at,
+          source_url: pin ? pin.source_url : material.source_url,
+          pricing_issues: getAppliedMaterialPriceIssues(material, pin),
+          price_pin: pin,
         })
       }
       
-      const entry = plateMap.get(pos.material_id)
+      const entry = plateMap.get(pos.material_id)!
       entry.area_details += area
     })
     
@@ -8906,19 +9071,26 @@ const plateData = computed(() => {
   }
 })
 
-const hasPlateMaterialIssue = (item: any): boolean => {
-  const missingSheetSize = !(Number(item?.sheet_area) > 0)
-  const missingSheetPrice = !(Number(item?.price_per_sheet) > 0)
-  return missingSheetSize || missingSheetPrice
+// === Кромка ===
+interface EdgeEstimateRow {
+  id: number
+  name: string
+  unit: string
+  length_linear: number
+  waste_coeff: number
+  length_with_waste: number
+  price_per_unit: number
+  updated_at?: string
+  pricing_issues: MaterialPricingIssue[]
+  price_pin: ProjectMaterialPrice | null
 }
 
-// === Кромка ===
 const edgeData = computed(() => {
   try {
     if (!positions.value || positions.value.length === 0) return []
     
     const wasteCoeff = getWasteCoefficientForEdge()
-    const edgeMap = new Map<number, any>()
+    const edgeMap = new Map<number, EdgeEstimateRow>()
     
     positions.value.forEach(pos => {
       if (!pos.edge_material_id || !pos.edge_scheme || pos.edge_scheme === 'none') return
@@ -8929,14 +9101,18 @@ const edgeData = computed(() => {
       const perimeterMeters = getEdgeLengthMeters(pos.edge_scheme, pos.width || 0, pos.length || 0) * (pos.quantity || 0)
       
       if (!edgeMap.has(pos.edge_material_id)) {
+        const pin = getProjectMaterialPrice('edge', material.id)
         edgeMap.set(pos.edge_material_id, {
           id: pos.edge_material_id,
           name: material.name,
+          unit: material.unit || 'м.п.',
           length_linear: 0,
           waste_coeff: wasteCoeff,
           length_with_waste: 0,
-          price_per_unit: material.price_per_unit || 0,
-          updated_at: material.updated_at
+          price_per_unit: getAppliedMaterialPrice(material),
+          updated_at: pin ? pin.pinned_at : material.updated_at,
+          pricing_issues: getAppliedMaterialPriceIssues(material, pin),
+          price_pin: pin,
         })
       }
       
@@ -8954,6 +9130,19 @@ const edgeData = computed(() => {
     console.error('Ошибка вычисления кромки:', error)
     return []
   }
+})
+
+const materialPricingIssues = computed<MaterialPricingIssueRow[]>(() => [
+  ...plateData.value.filter(row => row.pricing_issues.length).map(row => ({
+    role: 'plate' as const, material_id: row.id, name: row.name, pricing_issues: row.pricing_issues,
+  })),
+  ...edgeData.value.filter(row => row.pricing_issues.length).map(row => ({
+    role: 'edge' as const, material_id: row.id, name: row.name, pricing_issues: row.pricing_issues,
+  })),
+])
+const activeRevisionPricingIssues = computed(() => revisionFinalizationPricingIssues.value ?? materialPricingIssues.value)
+watch([materialPricingIssues, () => activeRevisionRun.value?.id], () => {
+  revisionFinalizationPricingIssues.value = null
 })
 
 const plateTotalCost = computed(() => {
@@ -9049,7 +9238,7 @@ const sidebarModules = computed<SidebarModule[]>(() => [
     label: 'Материалы',
     icon: 'mdi-package-variant',
     count: plateData.value.length + edgeData.value.length,
-    warnings: plateData.value.filter(p => hasPlateMaterialIssue(p)).length
+    warnings: materialPricingIssues.value.length,
   },
   {
     key: 'operations',
@@ -9104,9 +9293,8 @@ const healthIssues = computed<HealthIssue[]>(() => {
     issues.push({ severity: 'warning', message: `${noPrice} позиций без цены материала`, action: 'materials', actionLabel: 'Материалы' })
   }
 
-  const problemPlates = plateData.value.filter(p => hasPlateMaterialIssue(p)).length
-  if (problemPlates > 0) {
-    issues.push({ severity: 'warning', message: `${problemPlates} плитных материалов с проблемами (цена/лист)`, action: 'materials', actionLabel: 'Материалы' })
+  if (materialPricingIssues.value.length > 0) {
+    issues.push({ severity: 'warning', message: `Материалов с замечаниями к цене или размерам: ${materialPricingIssues.value.length}`, action: 'materials', actionLabel: 'Материалы' })
   }
 
   if (hasMissingLaborRates.value) {

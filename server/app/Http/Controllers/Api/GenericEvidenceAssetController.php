@@ -16,6 +16,10 @@ class GenericEvidenceAssetController extends Controller
         $userId = (int) $request->user()->id;
         $record = $asset->evidenceRecord;
 
+        if ($record?->isPrivateMaterialObservation()) {
+            abort_unless((int) $record->created_by === $userId, 404);
+        }
+
         $ownedLaborSource = DB::table('labor_evidence_sources')
             ->where('evidence_record_id', $asset->evidence_record_id)
             ->where('user_id', $userId)

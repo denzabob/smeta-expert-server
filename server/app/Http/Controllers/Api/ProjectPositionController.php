@@ -19,6 +19,7 @@ use App\Services\ProjectPositionsExcelExportService;
 use App\Services\PriceAggregationService;
 use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class ProjectPositionController extends Controller
@@ -121,7 +122,7 @@ class ProjectPositionController extends Controller
         } else {
             unset($validated['price_method']);
         }
-        $position = ProjectPosition::create($validated);
+        $position = $this->saveWithMaterialPrices(fn () => ProjectPosition::create($validated));
 
         if (!empty($position->finished_product_specification_id)) {
             $position->priceQuotes()->delete();
@@ -216,7 +217,7 @@ class ProjectPositionController extends Controller
             unset($validated['price_method']);
         }
         $validated = $this->normalizeClearedEdge($validated, $newKind);
-        $projectPosition->update($validated);
+        $this->saveWithMaterialPrices(fn () => $projectPosition->update($validated));
 
         if (!empty($projectPosition->finished_product_specification_id)) {
             $projectPosition->priceQuotes()->delete();
@@ -491,12 +492,16 @@ class ProjectPositionController extends Controller
             $updates['finished_product_pricing_snapshot'] = null;
         }
 
-        $updated = 0;
-        foreach ($applicable as $position) {
-            $position->fill($updates);
-            $position->save();
-            $updated++;
-        }
+        $updated = $this->saveWithMaterialPrices(function () use ($applicable, $updates): int {
+            $count = 0;
+            foreach ($applicable as $position) {
+                $position->fill($updates);
+                $position->save();
+                $count++;
+            }
+
+            return $count;
+        });
 
         return response()->json([
             'success' => true,
@@ -506,6 +511,11 @@ class ProjectPositionController extends Controller
             'skipped' => count($skipped),
             'skipped_details' => collect($skipped)->take(5)->values(),
         ]);
+    }
+
+    private function saveWithMaterialPrices(callable $save): mixed
+    {
+        return config('smeta.pricing.project_pins_enabled') ? DB::transaction($save) : $save();
     }
 
     /**

@@ -34,8 +34,9 @@
           no-data-text="Нет наблюдений цен"
         >
           <template #item.price_per_unit="{ item }">
-            <span class="font-weight-medium">{{ formatMoney(item.price_per_unit) }}</span>
+            <span class="font-weight-medium">{{ formatMoney(Number(item.source_price ?? item.price_per_unit)) }}</span>
             <span class="text-caption ml-1">{{ item.currency }}</span>
+            <span class="text-caption ml-1">/{{ item.source_unit || 'ед. материала' }}</span>
           </template>
 
           <template #item.observed_at="{ item }">
@@ -45,6 +46,9 @@
           <template #item.source_type="{ item }">
             <v-chip size="x-small" :color="sourceTypeColor(item.source_type)" variant="tonal">
               {{ sourceTypeLabel(item.source_type) }}
+            </v-chip>
+            <v-chip v-if="item.visibility === 'private'" size="x-small" variant="tonal" color="primary" class="ml-1">
+              Личное
             </v-chip>
           </template>
 

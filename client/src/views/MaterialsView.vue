@@ -558,6 +558,9 @@
           >
             <template #item.price_per_unit="{ item }">
               {{ formatPrice(item.price_per_unit) }}
+              <v-chip v-if="item.visibility === 'private'" size="x-small" variant="tonal" color="primary" class="ml-1">
+                Личное
+              </v-chip>
             </template>
             <template #item.valid_from="{ item }">
               {{ new Date(item.valid_from).toLocaleDateString('ru-RU') }}
