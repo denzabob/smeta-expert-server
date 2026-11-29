@@ -187,7 +187,10 @@ class AuthController extends Controller
             ->where('user_id', $user->id)
             ->where('id', '!=', $currentSessionId)
             ->delete();
-        $user->update(['current_session_id' => $currentSessionId]);
+        $user->update([
+            'current_session_id' => $currentSessionId,
+            'last_login_at' => now(),
+        ]);
 
         // Check for trusted device cookie
         $deviceId = $request->cookie('tdid');

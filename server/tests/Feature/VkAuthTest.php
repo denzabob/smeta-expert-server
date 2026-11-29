@@ -150,6 +150,7 @@ class VkAuthTest extends TestCase
 
         $user->refresh();
         $this->assertNotNull($user->current_session_id);
+        $this->assertNotNull($user->last_login_at);
         $this->assertEquals('vk', $user->last_login_channel);
     }
 

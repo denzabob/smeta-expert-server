@@ -161,6 +161,7 @@ class YandexAuthController extends Controller
                 ->delete();
             $user->update([
                 'current_session_id' => $currentSessionId,
+                'last_login_at' => now(),
                 'last_login_channel' => 'yandex',
             ]);
 

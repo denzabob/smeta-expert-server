@@ -152,6 +152,7 @@ class YandexAuthTest extends TestCase
         // Single session enforcement
         $user->refresh();
         $this->assertNotNull($user->current_session_id);
+        $this->assertNotNull($user->last_login_at);
         $this->assertEquals('yandex', $user->last_login_channel);
     }
 

@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /**
@@ -131,6 +132,60 @@ class AuthSecurityTest extends TestCase
     }
 
     // ─── 2. Audit logging for login ─────────────────────────────────────────
+
+    public function test_last_login_is_updated_on_success_and_visible_in_admin_users(): void
+    {
+        Notification::fake();
+        $this->freezeSecond();
+        $previousLogin = now()->subDay();
+        $owner = $this->serviceOwner();
+        $owner->update([
+            'email' => 'owner-login-'.Str::uuid().'@example.test',
+            'email_verified_at' => now(),
+            'auth_status' => 'active',
+            'password' => Hash::make('correct-password'),
+            'last_login_at' => $previousLogin,
+        ]);
+
+        $this->postJson('/api/login', ['email' => $owner->email, 'password' => 'wrong-password'])
+            ->assertUnauthorized();
+        $this->assertEquals($previousLogin, $owner->fresh()->last_login_at);
+
+        $login = $this->postJson('/api/login', ['email' => $owner->email, 'password' => 'correct-password'])
+            ->assertOk()
+            ->assertJsonPath('last_login_at', now()->toISOString());
+
+        $sessionCookie = $login->getCookie(config('session.cookie'), false);
+        $this->assertNotNull($sessionCookie);
+        $this->withCredentials()->withUnencryptedCookie($sessionCookie->getName(), $sessionCookie->getValue());
+
+        $lastLogin = now();
+        $this->travel(5)->minutes();
+        $this->getJson('/api/admin/system/users?search='.urlencode($owner->email))
+            ->assertOk()
+            ->assertJsonPath('users.0.last_login_at', $lastLogin->toISOString());
+        $this->getJson("/api/admin/system/users/{$owner->id}")
+            ->assertOk()
+            ->assertJsonPath('user.last_login_at', $lastLogin->toISOString());
+        $this->assertEquals($lastLogin, $owner->fresh()->last_login_at);
+    }
+
+    public function test_successful_pin_login_records_last_login(): void
+    {
+        $this->freezeSecond();
+        $user = $this->makeUser([
+            'pin_enabled' => true,
+            'pin_hash' => Hash::make('1234'),
+        ]);
+        $device = TrustedDevice::createForUser($user, 'Test browser', '127.0.0.1');
+
+        $this->withCredentials()
+            ->withCookies(['tdid' => $device['device_id'], 'tds' => $device['device_secret']])
+            ->postJson('/api/auth/pin/login', ['pin' => '1234'])
+            ->assertOk();
+
+        $this->assertEquals(now(), $user->fresh()->last_login_at);
+    }
 
     public function test_audit_log_written_on_login_success(): void
     {

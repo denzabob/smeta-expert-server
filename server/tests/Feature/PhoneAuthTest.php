@@ -195,6 +195,7 @@ class PhoneAuthTest extends TestCase
             ->assertJson(['status' => 'authenticated']);
 
         $this->assertAuthenticatedAs($user);
+        $this->assertNotNull($user->fresh()->last_login_at);
     }
 
     public function test_verify_code_for_new_user_needs_onboarding(): void
@@ -457,6 +458,7 @@ class PhoneAuthTest extends TestCase
             ->assertJsonPath('auth.status', 'authenticated');
 
         $this->assertAuthenticatedAs($user);
+        $this->assertNotNull($user->fresh()->last_login_at);
     }
 
     public function test_call_status_creates_new_user_and_returns_onboarding_when_verified(): void

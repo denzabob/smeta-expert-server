@@ -568,7 +568,9 @@ class PinAuthController extends Controller
             ->where('id', '!=', $currentSessionId)
             ->delete();
 
-        // Записать current_session_id
-        $user->update(['current_session_id' => $currentSessionId]);
+        $user->update([
+            'current_session_id' => $currentSessionId,
+            'last_login_at' => now(),
+        ]);
     }
 }
