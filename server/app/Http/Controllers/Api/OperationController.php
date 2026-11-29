@@ -26,6 +26,7 @@ class OperationController extends Controller
     {
         return Operation::query()
             ->ownOrSystem((int) auth()->id())
+            ->with('catalogOperation:id,name,unit,operation_kind,visibility')
             ->withCount([
                 'prices as linked_prices_count' => function ($q) {
                     $q->whereNotNull('operation_id');
@@ -70,6 +71,58 @@ class OperationController extends Controller
         });
 
         return response()->json($operation, 201);
+    }
+
+    /**
+     * Add a catalog operation to the user's own operations: a private copy linked to the
+     * catalog entry. Idempotent: returns the existing linked operation if there is one.
+     */
+    public function adopt(Request $request, Operation $operation): JsonResponse
+    {
+        $userId = (int) $request->user()->id;
+
+        if (!$operation->isInCatalog() || $operation->catalog_operation_id !== null) {
+            abort(404);
+        }
+
+        if ($operation->user_id !== null && (int) $operation->user_id === $userId) {
+            throw ValidationException::withMessages([
+                'operation' => ['Это ваша операция, она уже есть в вашем списке.'],
+            ]);
+        }
+
+        $existing = Operation::query()
+            ->where('user_id', $userId)
+            ->where('catalog_operation_id', $operation->id)
+            ->first();
+
+        if ($existing) {
+            return response()->json($existing->load('catalogOperation:id,name,unit,operation_kind,visibility'));
+        }
+
+        $copy = DB::transaction(function () use ($operation, $userId) {
+            $copy = new Operation([
+                'name' => $operation->name,
+                'category' => $operation->category,
+                'operation_kind' => $operation->operation_kind,
+                'unit' => $operation->unit,
+                'description' => $operation->description,
+                'min_thickness' => $operation->min_thickness,
+                'max_thickness' => $operation->max_thickness,
+                'user_id' => $userId,
+                'origin' => 'user',
+            ]);
+            $copy->forceFill([
+                'visibility' => Operation::VISIBILITY_PRIVATE,
+                'catalog_operation_id' => $operation->id,
+            ])->save();
+
+            $this->syncAutomaticRuleForOperation($copy);
+
+            return $copy->fresh();
+        });
+
+        return response()->json($copy->load('catalogOperation:id,name,unit,operation_kind,visibility'), 201);
     }
 
     public function show(Operation $operation)
@@ -231,6 +284,19 @@ class OperationController extends Controller
 
         $validated = $this->validateOperationPayload($request);
 
+        if ($operation->isInCatalog() && $operation->foreignLinksCount() > 0) {
+            $normalized = $this->normalizeOperationPayload($validated);
+            $kindChanged = isset($normalized['operation_kind']) && $normalized['operation_kind'] !== $operation->operation_kind;
+            $unitChanged = array_key_exists('unit', $normalized)
+                && OperationPrice::normalizeUnit($normalized['unit']) !== OperationPrice::normalizeUnit($operation->unit);
+
+            if ($kindChanged || $unitChanged) {
+                throw ValidationException::withMessages([
+                    'operation' => ['Операцию из каталога уже используют другие пользователи: вид и единицу изменить нельзя.'],
+                ]);
+            }
+        }
+
         $updatedOperation = DB::transaction(function () use ($operation, $validated) {
             $previousKind = $operation->operation_kind;
             $payload = $this->normalizeOperationPayload($validated);
@@ -262,6 +328,12 @@ class OperationController extends Controller
             return response()->json([
                 'message' => 'Вы можете удалять только свои операции.'
             ], 403);
+        }
+
+        if ($operation->isInCatalog() && $operation->foreignLinksCount() > 0) {
+            return response()->json([
+                'message' => 'Операцию из каталога уже используют другие пользователи, удалить её нельзя.'
+            ], 422);
         }
 
         $operation->delete();

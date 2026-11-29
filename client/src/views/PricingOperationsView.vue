@@ -8,6 +8,14 @@
       <template #actions>
         <ButtonGroup>
           <v-btn
+            variant="tonal"
+            color="primary"
+            prepend-icon="mdi-bookshelf"
+            @click="openCatalogDialog('browse')"
+          >
+            Каталог операций
+          </v-btn>
+          <v-btn
             color="primary"
             variant="flat"
             prepend-icon="mdi-plus"
@@ -110,6 +118,10 @@
         <template v-slot:[`item.name`]="{ item }">
           <div class="operation-name-cell">
             <div class="operation-name-cell__title">{{ item.name }}</div>
+            <div v-if="catalogBadgeLabel(item)" class="operation-name-cell__catalog">
+              <v-icon size="14">mdi-bookshelf</v-icon>
+              {{ catalogBadgeLabel(item) }}
+            </div>
             <div v-if="tableOperationIssueLabel(item)" class="operation-name-cell__issue">
               ⚠ {{ tableOperationIssueLabel(item) }}
             </div>
@@ -275,6 +287,36 @@
             <div class="meta-cell">
               <div class="meta-label">В списке</div>
               <div class="meta-value">{{ drawerEvidenceCountLabel }}</div>
+            </div>
+          </div>
+
+          <div class="section-kicker">Общий каталог</div>
+          <div class="catalog-block">
+            <div class="catalog-block__text">{{ drawerCatalogStatusText }}</div>
+            <div class="catalog-block__actions">
+              <template v-if="drawer.operation && !isSystemOperation(drawer.operation)">
+                <template v-if="drawer.operation.catalog_operation_id">
+                  <v-btn size="small" variant="text" color="primary" :loading="catalogActionPending" @click="openCatalogDialog('pick')">
+                    Изменить связь
+                  </v-btn>
+                  <v-btn size="small" variant="text" :loading="catalogActionPending" @click="unlinkFromCatalog">
+                    Отвязать
+                  </v-btn>
+                </template>
+                <template v-else-if="isPublished(drawer.operation)">
+                  <v-btn size="small" variant="text" :loading="catalogActionPending" @click="unpublishFromCatalog">
+                    Снять с публикации
+                  </v-btn>
+                </template>
+                <template v-else>
+                  <v-btn size="small" variant="tonal" color="primary" :loading="catalogActionPending" @click="openCatalogDialog('pick')">
+                    Связать с каталогом
+                  </v-btn>
+                  <v-btn size="small" variant="text" color="primary" :loading="catalogActionPending" @click="publishToCatalog">
+                    Опубликовать в каталог
+                  </v-btn>
+                </template>
+              </template>
             </div>
           </div>
 
@@ -449,6 +491,15 @@
       </template>
     </v-navigation-drawer>
 
+    <OperationCatalogDialog
+      v-model="catalogDialog.open"
+      :mode="catalogDialog.mode"
+      :fixed-kind="catalogDialog.mode === 'pick' ? (drawer.operation?.operation_kind ?? null) : null"
+      :exclude-id="drawer.operation?.id ?? null"
+      @picked="linkToCatalog"
+      @adopted="refreshOperationsAfterMutation()"
+    />
+
     <OperationFormDialog
       v-model="operationDialog.open"
       :mode="operationDialog.mode"
@@ -550,6 +601,15 @@ import StatusChip from '@/components/layout/StatusChip.vue'
 import OperationFormDialog from '@/components/pricing/OperationFormDialog.vue'
 import OperationPriceSources from '@/components/pricing/OperationPriceSources.vue'
 import OperationRuleEditor from '@/components/pricing/OperationRuleEditor.vue'
+import OperationCatalogDialog from '@/components/pricing/OperationCatalogDialog.vue'
+import {
+  linkOperationToCatalog,
+  publishOperation,
+  unpublishOperation,
+  type CatalogOperation,
+  type CatalogOperationRef,
+  type OperationVisibility,
+} from '@/api/operationCatalog'
 
 type OperationKind = 'cutting' | 'edging' | 'drilling' | 'other'
 
@@ -563,6 +623,10 @@ interface OperationRow {
   max_thickness?: number | null
   description?: string | null
   origin?: string | null
+  user_id?: number | null
+  visibility?: OperationVisibility
+  catalog_operation_id?: number | null
+  catalog_operation?: CatalogOperationRef | null
   linked_prices_count?: number
   current_price?: number | null
 }
@@ -752,6 +816,92 @@ const drawer = ref<{
   operation: null,
   saving: false,
 })
+
+// ── Shared catalog ───────────────────────────────────────────────────────────
+const catalogDialog = ref<{ open: boolean; mode: 'browse' | 'pick' }>({ open: false, mode: 'browse' })
+const catalogActionPending = ref(false)
+
+function isPublished(operation: OperationRow | null | undefined): boolean {
+  return operation?.visibility === 'public' || operation?.visibility === 'curated'
+}
+
+function catalogBadgeLabel(operation: OperationRow): string {
+  if (operation.catalog_operation) return `Каталог: ${operation.catalog_operation.name}`
+  if (isSystemOperation(operation)) return ''
+  if (operation.visibility === 'curated') return 'В каталоге · проверено'
+  if (operation.visibility === 'public') return 'Опубликована в каталоге'
+  return ''
+}
+
+const drawerCatalogStatusText = computed<string>(() => {
+  const operation = drawer.value.operation
+  if (!operation) return ''
+  if (isSystemOperation(operation)) return 'Системная операция, доступна всем пользователям.'
+  if (operation.catalog_operation) {
+    return `Связана с «${operation.catalog_operation.name}». Общие цены этой операции каталога смогут применяться к вашей.`
+  }
+  if (operation.visibility === 'curated') return 'Опубликована в каталоге и проверена администратором.'
+  if (operation.visibility === 'public') return 'Опубликована в каталоге: другие пользователи могут добавить её себе.'
+  return 'Личная операция. Свяжите её с операцией каталога или опубликуйте, чтобы делиться ценами.'
+})
+
+function openCatalogDialog(mode: 'browse' | 'pick') {
+  catalogDialog.value = { open: true, mode }
+}
+
+async function runCatalogAction(action: () => Promise<unknown>, successMessage: string, fallbackError: string) {
+  catalogActionPending.value = true
+  try {
+    await action()
+    showSnackbar(successMessage)
+    await refreshOperationsAfterMutation()
+  } catch (error) {
+    showSnackbar(extractApiErrorMessage(error, fallbackError), 'error')
+  } finally {
+    catalogActionPending.value = false
+  }
+}
+
+async function linkToCatalog(catalogOperation: CatalogOperation) {
+  const operation = drawer.value.operation
+  if (!operation) return
+  catalogDialog.value.open = false
+  await runCatalogAction(
+    () => linkOperationToCatalog(operation.id, catalogOperation.id),
+    'Операция связана с каталогом',
+    'Не удалось связать операцию',
+  )
+}
+
+async function unlinkFromCatalog() {
+  const operation = drawer.value.operation
+  if (!operation) return
+  await runCatalogAction(
+    () => linkOperationToCatalog(operation.id, null),
+    'Связь с каталогом удалена',
+    'Не удалось отвязать операцию',
+  )
+}
+
+async function publishToCatalog() {
+  const operation = drawer.value.operation
+  if (!operation) return
+  await runCatalogAction(
+    () => publishOperation(operation.id),
+    'Операция опубликована в каталоге',
+    'Не удалось опубликовать операцию',
+  )
+}
+
+async function unpublishFromCatalog() {
+  const operation = drawer.value.operation
+  if (!operation) return
+  await runCatalogAction(
+    () => unpublishOperation(operation.id),
+    'Операция снята с публикации',
+    'Не удалось снять операцию с публикации',
+  )
+}
 
 // ── Table config ─────────────────────────────────────────────────────────────
 
@@ -1877,6 +2027,32 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.operation-name-cell__catalog {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  opacity: 0.75;
+}
+
+.catalog-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.catalog-block__text {
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+
+.catalog-block__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .table-toolbar {
   padding: 12px 16px 8px;
 }

@@ -283,6 +283,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('price-sources/{id}/activate', [\App\Http\Controllers\Api\OperationPriceSourceController::class, 'activate']);
     Route::delete('price-sources/{id}', [\App\Http\Controllers\Api\OperationPriceSourceController::class, 'destroy']);
     Route::get('units', [\App\Http\Controllers\Api\UnitController::class, 'index']);
+    // Shared operation catalog
+    Route::get('operation-catalog', [\App\Http\Controllers\Api\OperationCatalogController::class, 'index']);
+    Route::post('operation-catalog/{operation}/adopt', [OperationController::class, 'adopt']);
+    Route::post('operations/{operation}/publish', [\App\Http\Controllers\Api\OperationCatalogController::class, 'publish']);
+    Route::post('operations/{operation}/unpublish', [\App\Http\Controllers\Api\OperationCatalogController::class, 'unpublish']);
+    Route::put('operations/{operation}/catalog-link', [\App\Http\Controllers\Api\OperationCatalogController::class, 'link']);
+
     Route::apiResource('operations', OperationController::class);
     Route::apiResource('detail-types', DetailTypeController::class);
     
@@ -633,6 +640,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('notifications/{id}/click', [UserNotificationController::class, 'click']);
     
     Route::prefix('admin')->middleware(EnsureServiceConsoleAccess::class)->group(function () {
+        // ========== Admin Operation Catalog ==========
+        Route::post('operation-catalog/{operation}/curate', [\App\Http\Controllers\Api\OperationCatalogController::class, 'curate']);
+        Route::post('operation-catalog/{operation}/merge', [\App\Http\Controllers\Api\OperationCatalogController::class, 'merge']);
+
         // ========== Admin LLM Settings API ==========
         Route::get('llm-providers', [AdminLLMController::class, 'providers']);
         Route::get('llm-provider-states', [AdminLLMController::class, 'providerStates']);

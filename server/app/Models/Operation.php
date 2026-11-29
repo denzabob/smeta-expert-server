@@ -17,6 +17,11 @@ class Operation extends Model
     public const KIND_DRILLING = 'drilling';
     public const KIND_OTHER = 'other';
 
+    // Shared catalog visibility (not mass-assignable: changed only via catalog actions).
+    public const VISIBILITY_PRIVATE = 'private';
+    public const VISIBILITY_PUBLIC = 'public';
+    public const VISIBILITY_CURATED = 'curated';
+
     public const AUTO_KIND_TO_EXCLUSION_GROUP = [
         self::KIND_CUTTING => 'cutting',
         self::KIND_EDGING => 'edging',
@@ -53,6 +58,9 @@ class Operation extends Model
             }
             if (!isset($operation->origin)) {
                 $operation->origin = $operation->user_id ? 'user' : 'system';
+            }
+            if (!isset($operation->visibility)) {
+                $operation->visibility = $operation->user_id ? self::VISIBILITY_PRIVATE : self::VISIBILITY_CURATED;
             }
             // Generate search_name
             if (!isset($operation->search_name) && isset($operation->name)) {
@@ -214,5 +222,47 @@ class Operation extends Model
     public function applicationRules()
     {
         return $this->hasMany(OperationApplicationRule::class);
+    }
+
+    /**
+     * Catalog operation this personal operation is linked to.
+     */
+    public function catalogOperation()
+    {
+        return $this->belongsTo(self::class, 'catalog_operation_id');
+    }
+
+    /**
+     * Personal operations linked to this catalog operation.
+     */
+    public function linkedOperations()
+    {
+        return $this->hasMany(self::class, 'catalog_operation_id');
+    }
+
+    public function isInCatalog(): bool
+    {
+        return in_array($this->visibility, [self::VISIBILITY_PUBLIC, self::VISIBILITY_CURATED], true);
+    }
+
+    /**
+     * Catalog entries: published or curated operations that are not themselves linked.
+     */
+    public function scopeInCatalog(Builder $query): Builder
+    {
+        return $query->whereIn('visibility', [self::VISIBILITY_PUBLIC, self::VISIBILITY_CURATED])
+            ->whereNull('catalog_operation_id');
+    }
+
+    /**
+     * Number of operations of other users linked to this catalog operation.
+     */
+    public function foreignLinksCount(): int
+    {
+        return $this->linkedOperations()
+            ->where(function (Builder $query) {
+                $query->whereNull('user_id')->orWhere('user_id', '!=', $this->user_id ?? 0);
+            })
+            ->count();
     }
 }

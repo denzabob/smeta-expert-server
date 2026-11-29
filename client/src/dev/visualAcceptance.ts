@@ -260,9 +260,19 @@ const demoImportItems = [
 ]
 
 const demoOperations = [
-  { id: 11, name: 'Распил прямолинейный', category: 'Раскрой', unit: 'п.м.', operation_kind: 'cutting', origin: 'system', linked_prices_count: 2 },
-  { id: 12, name: 'Кромление ПВХ', category: 'Кромка', unit: 'п.м.', operation_kind: 'edging', origin: 'system', linked_prices_count: 1 },
-  { id: 13, name: 'Сверление отверстий', category: 'Присадка', unit: 'шт.', operation_kind: 'drilling', origin: 'user', linked_prices_count: 0 },
+  { id: 11, name: 'Распил прямолинейный', category: 'Раскрой', unit: 'п.м.', operation_kind: 'cutting', origin: 'system', user_id: null, visibility: 'curated', catalog_operation_id: null, catalog_operation: null, linked_prices_count: 2 },
+  { id: 12, name: 'Кромление ПВХ', category: 'Кромка', unit: 'п.м.', operation_kind: 'edging', origin: 'system', user_id: null, visibility: 'curated', catalog_operation_id: null, catalog_operation: null, linked_prices_count: 1 },
+  { id: 13, name: 'Сверление отверстий', category: 'Присадка', unit: 'шт.', operation_kind: 'drilling', origin: 'user', user_id: 1, visibility: 'private', catalog_operation_id: null, catalog_operation: null, linked_prices_count: 0 },
+  { id: 14, name: 'Раскрой ЛДСП (мой)', category: 'Раскрой', unit: 'м²', operation_kind: 'cutting', origin: 'user', user_id: 1, visibility: 'private', catalog_operation_id: 21, catalog_operation: { id: 21, name: 'Раскрой ЛДСП', unit: 'м²', operation_kind: 'cutting', visibility: 'curated' }, linked_prices_count: 0 },
+  { id: 15, name: 'Пазование под ХДФ', category: 'Фрезеровка', unit: 'м.п.', operation_kind: 'other', origin: 'user', user_id: 1, visibility: 'public', catalog_operation_id: null, catalog_operation: null, linked_prices_count: 0 },
+]
+
+const demoOperationCatalog = [
+  { id: 21, name: 'Раскрой ЛДСП', category: 'Раскрой', unit: 'м²', operation_kind: 'cutting', description: null, visibility: 'curated', linked_count: 14, is_own: false, my_operation_id: 14 },
+  { id: 22, name: 'Раскрой листа ЛДСП 2800×2070', category: 'Раскрой', unit: 'лист', operation_kind: 'cutting', description: null, visibility: 'public', linked_count: 3, is_own: false, my_operation_id: null },
+  { id: 23, name: 'Кромление ПВХ 0,4 мм', category: 'Кромка', unit: 'м.п.', operation_kind: 'edging', description: null, visibility: 'curated', linked_count: 9, is_own: false, my_operation_id: null },
+  { id: 24, name: 'Присадка под конфирмат', category: 'Присадка', unit: 'шт.', operation_kind: 'drilling', description: null, visibility: 'public', linked_count: 2, is_own: false, my_operation_id: null },
+  { id: 15, name: 'Пазование под ХДФ', category: 'Фрезеровка', unit: 'м.п.', operation_kind: 'other', description: null, visibility: 'public', linked_count: 0, is_own: true, my_operation_id: null },
 ]
 
 const demoMaterials = [
@@ -1269,6 +1279,20 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
         },
       }
     }
+    if (methodName === 'post' && /^\/api\/operation-catalog\/\d+\/adopt$/.test(path)) {
+      const id = Number(path.match(/^\/api\/operation-catalog\/(\d+)\/adopt$/)?.[1] ?? 0)
+      return { id: 900 + id, catalog_operation_id: id }
+    }
+    if (methodName === 'post' && /^\/api\/operations\/\d+\/(publish|unpublish)$/.test(path)) {
+      const [, id, action] = path.match(/^\/api\/operations\/(\d+)\/(publish|unpublish)$/) ?? []
+      return { id: Number(id), visibility: action === 'publish' ? 'public' : 'private' }
+    }
+    if (methodName === 'put' && /^\/api\/operations\/\d+\/catalog-link$/.test(path)) {
+      const id = Number(path.match(/^\/api\/operations\/(\d+)\/catalog-link$/)?.[1] ?? 0)
+      const catalogId = (requestData as { catalog_operation_id?: number | null } | undefined)?.catalog_operation_id ?? null
+      const target = demoOperationCatalog.find((item) => item.id === catalogId) ?? null
+      return { id, catalog_operation_id: catalogId, catalog_operation: target }
+    }
     return undefined
   }
 
@@ -1533,6 +1557,15 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
     return { current_page: 1, data: demoLaborProfiles, per_page: 100, total: demoLaborProfiles.length, last_page: 1 }
   }
   if (path === '/api/operations') return demoOperations
+  if (path === '/api/operation-catalog') {
+    const params = new URL(url, window.location.origin).searchParams
+    const search = (params.get('search') ?? '').toLowerCase()
+    const kind = params.get('kind')
+    return demoOperationCatalog.filter((item) => (
+      (!search || item.name.toLowerCase().includes(search))
+      && (!kind || item.operation_kind === kind)
+    ))
+  }
   if (path === '/api/materials') return demoMaterials
   if (path === '/api/units') return ['шт.', 'м²', 'м.п.', 'п.м.', 'компл.']
   if (path === '/api/regions') {
