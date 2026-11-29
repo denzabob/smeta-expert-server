@@ -202,7 +202,7 @@ class PriceIndicesSeriesAdminApiTest extends TestCase
         $uri = '/api/indices/admin/imports/'.$fixture['import']->public_id.'/series';
 
         $this->getJson($uri)->assertUnauthorized();
-        foreach ([['user', 200], ['auditor', 201], ['user', 1]] as [$role, $id]) {
+        foreach ([['user', 200], ['auditor', 201], ['user', 1], ['admin', 900], ['superadmin', 901]] as [$role, $id]) {
             $this->actingAsRole($role, $id);
             $this->getJson($uri)->assertForbidden();
         }
@@ -314,7 +314,7 @@ class PriceIndicesSeriesAdminApiTest extends TestCase
             $user = new User();
             $user->forceFill(['id' => $id, 'role' => $role]);
         } else {
-            $user = User::factory()->create(['role' => $role]);
+            $user = $this->serviceOwner($role);
         }
         Sanctum::actingAs($user);
 

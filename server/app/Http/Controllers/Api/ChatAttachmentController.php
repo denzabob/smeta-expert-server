@@ -6,7 +6,6 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Chat\ChatAttachment;
-use App\Models\Chat\ChatConversation;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
@@ -30,7 +29,7 @@ class ChatAttachmentController extends Controller
         $conversation = $message->conversation;
 
         $isOwner  = $conversation->created_by_user_id === $user->id;
-        $isAdmin  = $user->isAdmin();
+        $isAdmin  = $user->canAccessServiceConsole();
 
         if (!$isOwner && !$isAdmin) {
             abort(403, 'Нет доступа к этому вложению.');

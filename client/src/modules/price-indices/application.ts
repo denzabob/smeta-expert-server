@@ -1,3 +1,4 @@
+import { canAccessServiceConsole } from '@/utils/serviceAccess'
 import type {
   ApplicationId,
   ApplicationMenuItem,
@@ -63,7 +64,7 @@ export function buildApplicationMenu(
     routeName: 'expert-dashboard',
   })
 
-  if (isExistingAdminUser(user)) {
+  if (canAccessServiceConsole(user)) {
     items.push(
       {
         id: 'admin',
@@ -117,12 +118,4 @@ export function persistLastApplication(
 
 function matchesPath(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`)
-}
-
-function isExistingAdminUser(user: ApplicationUser): boolean {
-  if (!user) return false
-  if (user.is_admin) return true
-
-  const role = String(user.role ?? user.user_role ?? '').toLowerCase()
-  return Number(user.id) === 1 || role === 'admin' || role === 'superadmin'
 }

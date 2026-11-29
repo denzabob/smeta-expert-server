@@ -151,7 +151,7 @@ class AdminBillingOverviewTest extends TestCase
 
     private function makeBillingFixture(): array
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $user = User::factory()->create(['role' => 'user']);
         $project = Project::query()->create([
             'user_id' => $user->id,

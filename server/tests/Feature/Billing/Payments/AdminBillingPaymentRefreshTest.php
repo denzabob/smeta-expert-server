@@ -112,7 +112,7 @@ class AdminBillingPaymentRefreshTest extends TestCase
     {
         $this->configureYooKassa();
 
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $user = User::factory()->create(['role' => 'user']);
 
         BillingPlan::query()->create([

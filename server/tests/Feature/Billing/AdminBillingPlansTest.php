@@ -25,7 +25,7 @@ class AdminBillingPlansTest extends TestCase
 
     public function test_admin_can_see_plans_list(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $plan = $this->makePlan(code: 'visible_plan', name: 'Visible Plan');
 
         $this->actingAs($admin, 'sanctum')
@@ -40,7 +40,7 @@ class AdminBillingPlansTest extends TestCase
 
     public function test_admin_can_create_plan(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
 
         $response = $this->actingAs($admin, 'sanctum')
             ->postJson('/api/admin/billing/plans', $this->planPayload('created_plan'))
@@ -64,7 +64,7 @@ class AdminBillingPlansTest extends TestCase
 
     public function test_admin_can_create_public_plan(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
 
         $this->actingAs($admin, 'sanctum')
             ->postJson('/api/admin/billing/plans', [
@@ -78,7 +78,7 @@ class AdminBillingPlansTest extends TestCase
 
     public function test_incomplete_plan_cannot_be_published(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $plan = BillingPlan::query()->create([
             'code' => 'draft_plan',
             'name' => 'Draft plan',
@@ -100,7 +100,7 @@ class AdminBillingPlansTest extends TestCase
 
     public function test_code_must_be_unique(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $this->makePlan(code: 'duplicate_plan');
 
         $this->actingAs($admin, 'sanctum')
@@ -110,7 +110,7 @@ class AdminBillingPlansTest extends TestCase
 
     public function test_admin_can_update_price_limits_name_and_active_flag(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $plan = $this->makePlan(code: 'editable_plan');
 
         $this->actingAs($admin, 'sanctum')
@@ -138,7 +138,7 @@ class AdminBillingPlansTest extends TestCase
 
     public function test_code_cannot_be_changed_with_patch(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $plan = $this->makePlan(code: 'immutable_code');
 
         $this->actingAs($admin, 'sanctum')
@@ -156,7 +156,7 @@ class AdminBillingPlansTest extends TestCase
 
     public function test_legacy_unlimited_cannot_be_made_inactive(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $legacy = $this->makeLegacyUnlimitedPlan();
 
         $this->actingAs($admin, 'sanctum')
@@ -168,7 +168,7 @@ class AdminBillingPlansTest extends TestCase
 
     public function test_legacy_unlimited_cannot_be_made_paid(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $legacy = $this->makeLegacyUnlimitedPlan();
 
         $this->actingAs($admin, 'sanctum')
@@ -180,7 +180,7 @@ class AdminBillingPlansTest extends TestCase
 
     public function test_legacy_unlimited_cannot_have_limited_capabilities(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $legacy = $this->makeLegacyUnlimitedPlan();
 
         $this->actingAs($admin, 'sanctum')
@@ -194,7 +194,7 @@ class AdminBillingPlansTest extends TestCase
 
     public function test_missing_limit_keys_are_normalized_to_null(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
 
         $this->actingAs($admin, 'sanctum')
             ->postJson('/api/admin/billing/plans', [
@@ -217,7 +217,7 @@ class AdminBillingPlansTest extends TestCase
 
     public function test_empty_string_limits_become_null(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
 
         $this->actingAs($admin, 'sanctum')
             ->postJson('/api/admin/billing/plans', [
@@ -237,7 +237,7 @@ class AdminBillingPlansTest extends TestCase
 
     public function test_storage_byte_limit_is_saved_through_the_existing_plan_admin_contract(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
 
         $response = $this->actingAs($admin, 'sanctum')
             ->postJson('/api/admin/billing/plans', [

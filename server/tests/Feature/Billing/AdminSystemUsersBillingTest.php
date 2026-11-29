@@ -17,7 +17,7 @@ class AdminSystemUsersBillingTest extends TestCase
 
     public function test_admin_users_list_contains_billing_summary(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $user = User::factory()->create(['role' => 'user', 'email' => 'billing-summary@example.com']);
         $plan = $this->makePlan('expert_pro', 'Expert Pro');
 
@@ -57,7 +57,7 @@ class AdminSystemUsersBillingTest extends TestCase
     {
         Carbon::setTestNow('2026-04-30 12:00:00');
 
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $user = User::factory()->create(['role' => 'user']);
         $plan = $this->makePlan('expert_pro', 'Expert Pro');
 

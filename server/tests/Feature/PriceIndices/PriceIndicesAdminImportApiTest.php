@@ -47,7 +47,7 @@ class PriceIndicesAdminImportApiTest extends TestCase
         Storage::fake($this->importTestDisk);
     }
 
-    public function test_new_routes_preserve_exact_role_access(): void
+    public function test_new_routes_require_owner_and_admin_role(): void
     {
         $dataset = StatisticalDataset::factory()->create();
         $file = StatisticalSourceFile::factory()->create([
@@ -64,7 +64,7 @@ class PriceIndicesAdminImportApiTest extends TestCase
             $this->json($method, $uri)->assertUnauthorized();
         }
 
-        foreach ([['user', 200], ['auditor', 201], ['user', 1]] as [$role, $id]) {
+        foreach ([['user', 200], ['auditor', 201], ['user', 1], ['admin', 900], ['superadmin', 901]] as [$role, $id]) {
             $this->actingAsRole($role, $id);
             foreach ($requests as [$method, $uri]) {
                 $this->json($method, $uri)->assertForbidden();
@@ -649,7 +649,7 @@ class PriceIndicesAdminImportApiTest extends TestCase
             $user = new User;
             $user->forceFill(['id' => $id, 'role' => $role]);
         } else {
-            $user = User::factory()->create(['role' => $role]);
+            $user = $this->serviceOwner($role);
         }
         Sanctum::actingAs($user);
 

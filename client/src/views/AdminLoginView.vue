@@ -5,7 +5,7 @@
         <v-card width="380">
           <v-card-title class="text-h6">Вход в админ‑панель</v-card-title>
           <v-card-subtitle class="text-medium-emphasis">
-            Доступ только для пользователя с правами администратора
+            Доступ только для владельца системы
           </v-card-subtitle>
           <v-card-text class="auth-card-text">
             <AuthLogin @forgot="goForgot" @register="goRegister" />

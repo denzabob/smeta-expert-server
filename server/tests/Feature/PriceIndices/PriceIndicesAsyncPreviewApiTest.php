@@ -37,7 +37,7 @@ class PriceIndicesAsyncPreviewApiTest extends TestCase
         Storage::fake($this->importTestDisk);
     }
 
-    public function test_preview_endpoints_preserve_exact_role_access(): void
+    public function test_preview_endpoints_require_owner_and_admin_role(): void
     {
         Queue::fake();
         $dataset = $this->createReferenceDataset();
@@ -53,7 +53,7 @@ class PriceIndicesAsyncPreviewApiTest extends TestCase
         foreach ($requests as [$method, $uri]) {
             $this->json($method, $uri)->assertUnauthorized();
         }
-        foreach ([['user', 301], ['auditor', 302], ['user', 1]] as [$role, $id]) {
+        foreach ([['user', 301], ['auditor', 302], ['user', 1], ['admin', 900], ['superadmin', 901]] as [$role, $id]) {
             $this->actingAsRole($role, $id);
             foreach ($requests as [$method, $uri]) {
                 $this->json($method, $uri)->assertForbidden();
@@ -317,7 +317,7 @@ class PriceIndicesAsyncPreviewApiTest extends TestCase
             $user = new User();
             $user->forceFill(['id' => $id, 'role' => $role]);
         } else {
-            $user = User::factory()->create(['role' => $role]);
+            $user = $this->serviceOwner($role);
         }
         Sanctum::actingAs($user);
 

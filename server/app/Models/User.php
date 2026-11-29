@@ -84,6 +84,11 @@ class User extends Authenticatable implements MustVerifyEmail
         return in_array($this->role, ['admin', 'superadmin']) || (int) $this->id === 1;
     }
 
+    public function canAccessServiceConsole(): bool
+    {
+        return (int) $this->id === 1;
+    }
+
     /**
      * Override the default ResetPassword notification with our branded, queued version.
      * Called by Password::sendResetLink() → Password::broker()->sendResetLink().

@@ -298,7 +298,7 @@ class AdminBillingUserSubscriptionsTest extends TestCase
     private function makeUsers(): array
     {
         return [
-            User::factory()->create(['role' => 'admin']),
+            $this->serviceOwner(),
             User::factory()->create(['role' => 'user']),
         ];
     }

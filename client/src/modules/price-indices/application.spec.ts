@@ -35,13 +35,11 @@ describe('Price Indices application helpers', () => {
     const availableAdminItems = buildApplicationMenu({ id: 3, role: 'admin' }, 'available')
 
     expect(regularItems.map((item) => item.id)).toEqual(['estimates', 'expert'])
-    expect(pendingAdminItems.map((item) => item.id)).toEqual(['estimates', 'expert', 'admin', 'parser'])
+    expect(pendingAdminItems.map((item) => item.id)).toEqual(['estimates', 'expert'])
     expect(availableAdminItems.map((item) => item.id)).toEqual([
       'estimates',
       'price_indices',
       'expert',
-      'admin',
-      'parser',
     ])
   })
 
@@ -49,6 +47,17 @@ describe('Price Indices application helpers', () => {
     const items = buildApplicationMenu({ id: 1, role: 'user' }, 'available')
 
     expect(items.map((item) => item.id)).toEqual(['estimates', 'expert', 'admin', 'parser'])
+  })
+
+  it.each([
+    { id: 2, role: 'user', is_admin: true },
+    { id: 2, role: 'admin', is_admin: true },
+    { id: 2, role: 'superadmin', is_admin: true },
+    { id: 2, user_role: 'superadmin' },
+    { id: true, role: 'admin' },
+  ])('hides admin and parser for %j', (user) => {
+    expect(buildApplicationMenu(user, 'available').some((item) => item.id === 'admin' || item.id === 'parser'))
+      .toBe(false)
   })
 
   it.each([

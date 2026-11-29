@@ -19,6 +19,7 @@ import AppShell from '@/layouts/AppShell.vue'
 import ParserLayout from '@/layouts/ParserLayout.vue'
 import DetailTypesView from "@/views/DetailTypesView.vue"
 import { parserRoutes } from './parser'
+import { canAccessServiceConsole } from '@/utils/serviceAccess'
 
 
 
@@ -378,7 +379,7 @@ const router = createRouter({
     {
       path: '/parser',
       component: ParserLayout,
-      meta: { requiresAuth: true },
+      meta: { requiresAuth: true, requiresAdmin: true },
       children: parserRoutes
     }
   ]
@@ -390,21 +391,13 @@ router.beforeEach(async (to, from, next) => {
   const billingCapabilities = useBillingCapabilitiesStore()
   const priceIndicesCapabilities = usePriceIndicesCapabilitiesStore()
 
-  const isAdminUser = () => {
-    const u = authStore.user as any
-    if (!u) return false
-    if (u.is_admin) return true
-    const role = String(u.role ?? u.user_role ?? '').toLowerCase()
-    return Number(u.id) === 1 || role === 'admin' || role === 'superadmin'
-  }
-
   if (to.name === 'admin-login') {
     if (!authStore.authChecked) {
       await authStore.checkAuth()
     }
 
     if (authStore.isAuthenticated) {
-      return isAdminUser() ? next({ name: 'admin-panel' }) : next({ name: 'projects' })
+      return canAccessServiceConsole(authStore.user) ? next({ name: 'admin-panel' }) : next({ name: 'projects' })
     }
 
     return next()
@@ -454,7 +447,7 @@ router.beforeEach(async (to, from, next) => {
       await authStore.checkAuth()
     }
 
-    if (!isAdminUser()) {
+    if (!canAccessServiceConsole(authStore.user)) {
       return next({ name: 'projects' })
     }
   }

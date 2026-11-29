@@ -84,6 +84,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api/axios'
 import { useAuthStore } from '@/stores/auth'
+import { canAccessServiceConsole } from '@/utils/serviceAccess'
 import { sidebarSections, accountMenuItems } from '@/layouts/shell/sidebarConfig'
 import { buildApplicationMenu } from '@/modules/price-indices/application'
 import { usePriceIndicesCapabilitiesStore } from '@/modules/price-indices/stores/priceIndicesCapabilities'
@@ -134,7 +135,12 @@ async function loadProjects(force = false) {
 
 // ── Разделы, приложения, аккаунт: из тех же конфигураций, что и меню ──
 function routeHref(name: string): string | null {
-  return router.hasRoute(name) ? router.resolve({ name }).href : null
+  if (!router.hasRoute(name)) return null
+
+  const route = router.resolve({ name })
+  if (route.meta.requiresAdmin && !canAccessServiceConsole(authStore.user)) return null
+
+  return route.href
 }
 
 const staticItems = computed<CommandItem[]>(() => {
@@ -151,7 +157,7 @@ const staticItems = computed<CommandItem[]>(() => {
     }
   }
 
-  for (const app of buildApplicationMenu(me as never, priceIndicesCapabilities.status)) {
+  for (const app of buildApplicationMenu(me, priceIndicesCapabilities.status)) {
     const to = routeHref(app.routeName)
     if (!to) continue
     items.push({ id: `app:${app.id}`, group: 'apps', title: app.label, icon: app.icon, to })

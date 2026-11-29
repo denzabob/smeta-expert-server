@@ -10,6 +10,7 @@ use App\Domain\PriceIndices\Http\Controllers\SourceFileImportAdminController;
 use App\Domain\PriceIndices\Http\Controllers\StatisticalImportAdminController;
 use App\Domain\PriceIndices\Http\Controllers\StatisticalImportPreviewAdminController;
 use App\Domain\PriceIndices\Http\Controllers\UserStatisticalSeriesController;
+use App\Http\Middleware\EnsureServiceConsoleAccess;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('indices')
@@ -18,7 +19,7 @@ Route::prefix('indices')
         Route::get('capabilities', PriceIndicesCapabilitiesController::class)
             ->name('price-indices.capabilities');
 
-        Route::prefix('admin')->name('price-indices.admin.')->group(function () {
+        Route::prefix('admin')->middleware(EnsureServiceConsoleAccess::class)->name('price-indices.admin.')->group(function () {
             Route::get('datasets', [DatasetAdminController::class, 'index'])->name('datasets.index');
             Route::post('datasets', [DatasetAdminController::class, 'store'])->name('datasets.store');
             Route::get('datasets/{dataset}', [DatasetAdminController::class, 'show'])->name('datasets.show');

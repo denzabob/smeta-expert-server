@@ -73,6 +73,7 @@ use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\IdeaController;
 use App\Http\Controllers\Api\VoteController;
 use App\Http\Controllers\ProjectImportController;
+use App\Http\Middleware\EnsureServiceConsoleAccess;
 use App\Http\Middleware\InternalOnlyMiddleware;
 
 use App\Http\Controllers\Api\MaterialCatalogController;
@@ -519,60 +520,64 @@ Route::middleware('auth:sanctum')->group(function () {
     // Delete import session
     Route::delete('imports/{importSession}', [ProjectImportController::class, 'destroy']);
     
-    // ========== Парсинг API ==========
-    Route::apiResource('parsing/sessions', ParsingController::class);
-    
-    // URL Collection
-    Route::post('parsing/collect-urls/{supplier}', [UrlCollectionController::class, 'collectUrls']);
-    Route::get('parsing/url-stats/{supplier}', [UrlCollectionController::class, 'getStats']);
-    Route::get('parsing/sessions/{session}/logs', [ParsingController::class, 'logs']);
-    Route::post('parsing/sessions/{session}/stop', [ParsingController::class, 'stop']);
-    Route::post('parsing/update-total', [ParsingController::class, 'updateTotal']); // Обновление total_urls после сбора
-    
-    // NEW: Session state & retry-failed endpoints (ANTI-LOOP)
+    // Состояние сессии читает также фоновый процесс парсера.
     Route::get('parsing/sessions/{session}/state', [ParsingController::class, 'getState']);
-    Route::post('parsing/sessions/{session}/retry-failed-urls', [ParsingController::class, 'retryFailedUrls']);
-    
-    // System Status
-    Route::get('system/parser/status', [SystemController::class, 'parserStatus']);
-    
-    // Supplier Health
-    Route::get('parsing/suppliers/health', [SupplierHealthController::class, 'index']);
-    Route::get('parsing/suppliers/health/{supplier}', [SupplierHealthController::class, 'show']);
 
-    // Supplier Configs
-    Route::get('parsing/suppliers', [\App\Http\Controllers\Api\ParserSupplierConfigController::class, 'index']);
-    Route::get('parsing/suppliers/{supplier}/config', [\App\Http\Controllers\Api\ParserSupplierConfigController::class, 'show']);
-    Route::put('parsing/suppliers/{supplier}/config', [\App\Http\Controllers\Api\ParserSupplierConfigController::class, 'update']);
+    Route::middleware(EnsureServiceConsoleAccess::class)->group(function () {
+        // ========== Парсинг API ==========
+        Route::apiResource('parsing/sessions', ParsingController::class);
 
-    // Supplier Collect Profiles
-    Route::get('parsing/suppliers/{supplier}/collect-profiles', [\App\Http\Controllers\Api\ParserSupplierCollectProfileController::class, 'index']);
-    Route::post('parsing/suppliers/{supplier}/collect-profiles', [\App\Http\Controllers\Api\ParserSupplierCollectProfileController::class, 'store']);
-    Route::put('parsing/suppliers/{supplier}/collect-profiles/{profile}', [\App\Http\Controllers\Api\ParserSupplierCollectProfileController::class, 'update']);
-    Route::delete('parsing/suppliers/{supplier}/collect-profiles/{profile}', [\App\Http\Controllers\Api\ParserSupplierCollectProfileController::class, 'destroy']);
-    
-    // Analytics
-    Route::get('parsing/analytics/chart', [AnalyticsController::class, 'chart']);
-    Route::get('parsing/analytics/stats', [AnalyticsController::class, 'stats']);
-    Route::get('parsing/sessions/{session}/stats', [AnalyticsController::class, 'stats']);
-    
-    // Settings
-    Route::get('parsing/settings', [ParserSettingsController::class, 'index']);
-    Route::put('parsing/settings', [ParserSettingsController::class, 'update']);
-    Route::post('parsing/settings/regenerate-token', [ParserSettingsController::class, 'regenerateToken']);
-    Route::get('parsing/settings/allowed-ips', [ParserSettingsController::class, 'getAllowedIps']);
-    Route::put('parsing/settings/allowed-ips', [ParserSettingsController::class, 'updateAllowedIps']);
-    
-    // Maintenance
-    Route::post('parsing/maintenance/cleanup', [ParserSettingsController::class, 'cleanup']);
-    Route::post('parsing/maintenance/prune', [ParserSettingsController::class, 'prune']);
-    Route::post('parsing/maintenance/clear-logs', [ParserSettingsController::class, 'clearAllLogs']);
-    
-    // URL Queue Management (веб-интерфейс)
-    Route::get('parser/urls', [\App\Http\Controllers\Api\Parser\UrlQueueController::class, 'index']);
-    Route::get('parser/urls/stats', [\App\Http\Controllers\Api\Parser\UrlQueueController::class, 'stats']);
-    Route::post('parser/urls/reset-stale', [\App\Http\Controllers\Api\Parser\UrlQueueController::class, 'resetStale']);
-    Route::post('parser/urls/reset-failed', [\App\Http\Controllers\Api\Parser\UrlQueueController::class, 'resetFailed']);
+        // URL Collection
+        Route::post('parsing/collect-urls/{supplier}', [UrlCollectionController::class, 'collectUrls']);
+        Route::get('parsing/url-stats/{supplier}', [UrlCollectionController::class, 'getStats']);
+        Route::get('parsing/sessions/{session}/logs', [ParsingController::class, 'logs']);
+        Route::post('parsing/sessions/{session}/stop', [ParsingController::class, 'stop']);
+        Route::post('parsing/update-total', [ParsingController::class, 'updateTotal']); // Обновление total_urls после сбора
+
+        // Повторная обработка неудачных URL.
+        Route::post('parsing/sessions/{session}/retry-failed-urls', [ParsingController::class, 'retryFailedUrls']);
+
+        // System Status
+        Route::get('system/parser/status', [SystemController::class, 'parserStatus']);
+
+        // Supplier Health
+        Route::get('parsing/suppliers/health', [SupplierHealthController::class, 'index']);
+        Route::get('parsing/suppliers/health/{supplier}', [SupplierHealthController::class, 'show']);
+
+        // Supplier Configs
+        Route::get('parsing/suppliers', [\App\Http\Controllers\Api\ParserSupplierConfigController::class, 'index']);
+        Route::get('parsing/suppliers/{supplier}/config', [\App\Http\Controllers\Api\ParserSupplierConfigController::class, 'show']);
+        Route::put('parsing/suppliers/{supplier}/config', [\App\Http\Controllers\Api\ParserSupplierConfigController::class, 'update']);
+
+        // Supplier Collect Profiles
+        Route::get('parsing/suppliers/{supplier}/collect-profiles', [\App\Http\Controllers\Api\ParserSupplierCollectProfileController::class, 'index']);
+        Route::post('parsing/suppliers/{supplier}/collect-profiles', [\App\Http\Controllers\Api\ParserSupplierCollectProfileController::class, 'store']);
+        Route::put('parsing/suppliers/{supplier}/collect-profiles/{profile}', [\App\Http\Controllers\Api\ParserSupplierCollectProfileController::class, 'update']);
+        Route::delete('parsing/suppliers/{supplier}/collect-profiles/{profile}', [\App\Http\Controllers\Api\ParserSupplierCollectProfileController::class, 'destroy']);
+
+        // Analytics
+        Route::get('parsing/analytics/chart', [AnalyticsController::class, 'chart']);
+        Route::get('parsing/analytics/stats', [AnalyticsController::class, 'stats']);
+        Route::get('parsing/sessions/{session}/stats', [AnalyticsController::class, 'stats']);
+
+        // Settings
+        Route::get('parsing/settings', [ParserSettingsController::class, 'index']);
+        Route::put('parsing/settings', [ParserSettingsController::class, 'update']);
+        Route::post('parsing/settings/regenerate-token', [ParserSettingsController::class, 'regenerateToken']);
+        Route::get('parsing/settings/allowed-ips', [ParserSettingsController::class, 'getAllowedIps']);
+        Route::put('parsing/settings/allowed-ips', [ParserSettingsController::class, 'updateAllowedIps']);
+
+        // Maintenance
+        Route::post('parsing/maintenance/cleanup', [ParserSettingsController::class, 'cleanup']);
+        Route::post('parsing/maintenance/prune', [ParserSettingsController::class, 'prune']);
+        Route::post('parsing/maintenance/clear-logs', [ParserSettingsController::class, 'clearAllLogs']);
+
+        // URL Queue Management (веб-интерфейс)
+        Route::get('parser/urls', [\App\Http\Controllers\Api\Parser\UrlQueueController::class, 'index']);
+        Route::get('parser/urls/stats', [\App\Http\Controllers\Api\Parser\UrlQueueController::class, 'stats']);
+        Route::post('parser/urls/reset-stale', [\App\Http\Controllers\Api\Parser\UrlQueueController::class, 'resetStale']);
+        Route::post('parser/urls/reset-failed', [\App\Http\Controllers\Api\Parser\UrlQueueController::class, 'resetFailed']);
+    });
 
     Route::post('logout', [AuthController::class, 'logout']);
     Route::get('me', [AuthController::class, 'me']);
@@ -617,107 +622,109 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('notifications/read-all', [UserNotificationController::class, 'readAll']);
     Route::post('notifications/{id}/click', [UserNotificationController::class, 'click']);
     
-    // ========== Admin LLM Settings API ==========
-    Route::get('admin/llm-providers', [AdminLLMController::class, 'providers']);
-    Route::get('admin/llm-provider-states', [AdminLLMController::class, 'providerStates']);
-    Route::get('admin/llm-settings', [AdminLLMController::class, 'index']);
-    Route::put('admin/llm-settings', [AdminLLMController::class, 'update']);
-    Route::post('admin/llm-test', [AdminLLMController::class, 'test']);
-    Route::post('admin/llm-reset-circuit', [AdminLLMController::class, 'resetCircuit']);
-    Route::get('admin/llm-profiles/expert-chat', [AdminLLMProfileController::class, 'effective']);
-    Route::put('admin/llm-profiles/expert-chat', [AdminLLMProfileController::class, 'save']);
-    Route::get('admin/llm-model-catalog/routerai', [AdminLLMProfileController::class, 'catalog']);
-    Route::post('admin/llm-model-catalog/routerai/refresh', [AdminLLMProfileController::class, 'refreshCatalog']);
-    Route::post('admin/llm-profiles/expert-chat/smoke', [AdminLLMProfileController::class, 'smoke']);
-    Route::get('admin/llm-profiles/expert-chat/preview', [AdminLLMProfileController::class, 'preview']);
-    Route::get('admin/expert-feedback', [\App\Http\Controllers\Api\AdminExpertFeedbackController::class, 'index']);
-    Route::get('admin/expert-feedback/{feedback}', [\App\Http\Controllers\Api\AdminExpertFeedbackController::class, 'show']);
-    Route::get('admin/expert-ai-runs', [AdminExpertAiRunController::class, 'index']);
-    Route::get('admin/expert-ai-runs/{runId}', [AdminExpertAiRunController::class, 'show'])
-        ->where('runId', '[0-9a-fA-F-]{36}');
-    
-    // ========== Admin LLM Prompts API ==========
-    Route::get('admin/llm-prompts', [AdminLLMController::class, 'getPrompts']);
-    Route::put('admin/llm-prompts', [AdminLLMController::class, 'savePrompts']);
-    Route::post('admin/llm-prompts/reset', [AdminLLMController::class, 'resetPrompts']);
-    Route::post('admin/llm-prompts/preview', [AdminLLMController::class, 'previewPrompt']);
-    
-    // ========== Admin LLM Statistics API ==========
-    Route::get('admin/llm-stats', [AdminLLMStatsController::class, 'index']);
-    Route::get('admin/llm-stats/users', [AdminLLMStatsController::class, 'users']);
-    Route::get('admin/llm-stats/providers', [AdminLLMStatsController::class, 'providers']);
-    Route::get('admin/llm-stats/activity', [AdminLLMStatsController::class, 'activity']);
-    
-    // ========== Admin Notifications API ==========
-    Route::get('admin/notifications', [AdminNotificationController::class, 'index']);
-    Route::post('admin/notifications', [AdminNotificationController::class, 'store']);
-    Route::get('admin/notifications/{id}', [AdminNotificationController::class, 'show']);
-    Route::put('admin/notifications/{id}', [AdminNotificationController::class, 'update']);
-    Route::post('admin/notifications/{id}/send', [AdminNotificationController::class, 'send']);
-    Route::post('admin/notifications/{id}/cancel', [AdminNotificationController::class, 'cancel']);
-    Route::delete('admin/notifications/{id}', [AdminNotificationController::class, 'destroy']);
-    Route::get('admin/notifications/{id}/stats', [AdminNotificationController::class, 'stats']);
-    Route::get('admin/users/search', [AdminNotificationController::class, 'searchUsers']);
+    Route::prefix('admin')->middleware(EnsureServiceConsoleAccess::class)->group(function () {
+        // ========== Admin LLM Settings API ==========
+        Route::get('llm-providers', [AdminLLMController::class, 'providers']);
+        Route::get('llm-provider-states', [AdminLLMController::class, 'providerStates']);
+        Route::get('llm-settings', [AdminLLMController::class, 'index']);
+        Route::put('llm-settings', [AdminLLMController::class, 'update']);
+        Route::post('llm-test', [AdminLLMController::class, 'test']);
+        Route::post('llm-reset-circuit', [AdminLLMController::class, 'resetCircuit']);
+        Route::get('llm-profiles/expert-chat', [AdminLLMProfileController::class, 'effective']);
+        Route::put('llm-profiles/expert-chat', [AdminLLMProfileController::class, 'save']);
+        Route::get('llm-model-catalog/routerai', [AdminLLMProfileController::class, 'catalog']);
+        Route::post('llm-model-catalog/routerai/refresh', [AdminLLMProfileController::class, 'refreshCatalog']);
+        Route::post('llm-profiles/expert-chat/smoke', [AdminLLMProfileController::class, 'smoke']);
+        Route::get('llm-profiles/expert-chat/preview', [AdminLLMProfileController::class, 'preview']);
+        Route::get('expert-feedback', [\App\Http\Controllers\Api\AdminExpertFeedbackController::class, 'index']);
+        Route::get('expert-feedback/{feedback}', [\App\Http\Controllers\Api\AdminExpertFeedbackController::class, 'show']);
+        Route::get('expert-ai-runs', [AdminExpertAiRunController::class, 'index']);
+        Route::get('expert-ai-runs/{runId}', [AdminExpertAiRunController::class, 'show'])
+            ->where('runId', '[0-9a-fA-F-]{36}');
 
-    // ========== Admin System Logs API ==========
-    Route::get('admin/system/logs', [AdminSystemLogController::class, 'index']);
-    Route::get('admin/system/logs/download', [AdminSystemLogController::class, 'download']);
+        // ========== Admin LLM Prompts API ==========
+        Route::get('llm-prompts', [AdminLLMController::class, 'getPrompts']);
+        Route::put('llm-prompts', [AdminLLMController::class, 'savePrompts']);
+        Route::post('llm-prompts/reset', [AdminLLMController::class, 'resetPrompts']);
+        Route::post('llm-prompts/preview', [AdminLLMController::class, 'previewPrompt']);
 
-    // ========== Admin Users Management API ==========
-    Route::get('admin/system/users', [AdminUsersController::class, 'index']);
-    Route::get('admin/system/users/audit-log', [AdminUsersController::class, 'auditLog']);
-    Route::post('admin/system/users/bulk-action', [AdminUsersController::class, 'bulkAction']);
-    Route::get('admin/system/users/{id}', [AdminUsersController::class, 'show'])->where('id', '[0-9]+');
-    Route::get('admin/system/users/{id}/dependencies', [AdminUsersController::class, 'dependencies'])->where('id', '[0-9]+');
-    Route::post('admin/system/users/{id}/block', [AdminUsersController::class, 'block'])->where('id', '[0-9]+');
-    Route::post('admin/system/users/{id}/unblock', [AdminUsersController::class, 'unblock'])->where('id', '[0-9]+');
-    Route::delete('admin/system/users/{id}', [AdminUsersController::class, 'softDelete'])->where('id', '[0-9]+');
-    Route::delete('admin/system/users/{id}/force', [AdminUsersController::class, 'hardDelete'])->where('id', '[0-9]+');
-    Route::post('admin/system/users/{id}/restore', [AdminUsersController::class, 'restore'])->where('id', '[0-9]+');
-    Route::put('admin/system/users/{id}/role', [AdminUsersController::class, 'updateRole'])->where('id', '[0-9]+');
+        // ========== Admin LLM Statistics API ==========
+        Route::get('llm-stats', [AdminLLMStatsController::class, 'index']);
+        Route::get('llm-stats/users', [AdminLLMStatsController::class, 'users']);
+        Route::get('llm-stats/providers', [AdminLLMStatsController::class, 'providers']);
+        Route::get('llm-stats/activity', [AdminLLMStatsController::class, 'activity']);
 
-    // ========== Admin Billing Usage Overview API ==========
-    Route::prefix('admin/billing')->group(function () {
-        Route::get('overview', [AdminBillingController::class, 'overview']);
-        Route::get('users/{user}/overview', [AdminBillingController::class, 'userOverview'])->whereNumber('user');
-        Route::get('users/{user}/subscription', [AdminBillingUserSubscriptionsController::class, 'show'])->whereNumber('user');
-        Route::post('users/{user}/subscription/assign', [AdminBillingUserSubscriptionsController::class, 'assign'])->whereNumber('user');
-        Route::post('users/{user}/subscription/extend', [AdminBillingUserSubscriptionsController::class, 'extend'])->whereNumber('user');
-        Route::post('users/{user}/subscription/cancel', [AdminBillingUserSubscriptionsController::class, 'cancel'])->whereNumber('user');
-        Route::post('users/{user}/subscription/legacy', [AdminBillingUserSubscriptionsController::class, 'legacy'])->whereNumber('user');
-        Route::get('users/{user}/subscription/history', [AdminBillingUserSubscriptionsController::class, 'history'])->whereNumber('user');
-        Route::get('usage', [AdminBillingController::class, 'usage']);
-        Route::get('events', [AdminBillingController::class, 'events']);
-        Route::get('gate-events', [AdminBillingGateEventsController::class, 'index']);
-        Route::get('gate-events/summary', [AdminBillingGateEventsController::class, 'summary']);
-        Route::get('plans', [AdminBillingPlansController::class, 'index']);
-        Route::post('plans', [AdminBillingPlansController::class, 'store']);
-        Route::get('plans/{plan}', [AdminBillingPlansController::class, 'show'])->whereNumber('plan');
-        Route::patch('plans/{plan}', [AdminBillingPlansController::class, 'update'])->whereNumber('plan');
-        Route::get('invoices', [AdminBillingPaymentsController::class, 'invoices']);
-        Route::post('invoices', [AdminBillingPaymentsController::class, 'storeInvoice']);
-        Route::post('invoices/{invoice}/payments', [AdminBillingPaymentsController::class, 'storePayment'])->whereNumber('invoice');
-        Route::get('invoices/{invoice}/details', [AdminBillingPaymentsController::class, 'invoiceDetails'])->whereNumber('invoice');
-        Route::get('invoices/{invoice}', [AdminBillingPaymentsController::class, 'showInvoice'])->whereNumber('invoice');
-        Route::get('payments', [AdminBillingPaymentsController::class, 'payments']);
-        Route::post('payments/{payment}/refresh-provider-status', [AdminBillingPaymentsController::class, 'refreshProviderStatus'])->whereNumber('payment');
-        Route::get('payments/{payment}/details', [AdminBillingPaymentsController::class, 'paymentDetails'])->whereNumber('payment');
-        Route::get('payments/{payment}', [AdminBillingPaymentsController::class, 'showPayment'])->whereNumber('payment');
-        Route::get('provider-events', [AdminBillingPaymentsController::class, 'providerEvents']);
-        Route::get('provider-events/{event}/details', [AdminBillingPaymentsController::class, 'providerEventDetails'])->whereNumber('event');
-        Route::get('payment-plans', [AdminBillingPaymentsController::class, 'paymentPlans']);
+        // ========== Admin Notifications API ==========
+        Route::get('notifications', [AdminNotificationController::class, 'index']);
+        Route::post('notifications', [AdminNotificationController::class, 'store']);
+        Route::get('notifications/{id}', [AdminNotificationController::class, 'show']);
+        Route::put('notifications/{id}', [AdminNotificationController::class, 'update']);
+        Route::post('notifications/{id}/send', [AdminNotificationController::class, 'send']);
+        Route::post('notifications/{id}/cancel', [AdminNotificationController::class, 'cancel']);
+        Route::delete('notifications/{id}', [AdminNotificationController::class, 'destroy']);
+        Route::get('notifications/{id}/stats', [AdminNotificationController::class, 'stats']);
+        Route::get('users/search', [AdminNotificationController::class, 'searchUsers']);
+
+        // ========== Admin System Logs API ==========
+        Route::get('system/logs', [AdminSystemLogController::class, 'index']);
+        Route::get('system/logs/download', [AdminSystemLogController::class, 'download']);
+
+        // ========== Admin Users Management API ==========
+        Route::get('system/users', [AdminUsersController::class, 'index']);
+        Route::get('system/users/audit-log', [AdminUsersController::class, 'auditLog']);
+        Route::post('system/users/bulk-action', [AdminUsersController::class, 'bulkAction']);
+        Route::get('system/users/{id}', [AdminUsersController::class, 'show'])->where('id', '[0-9]+');
+        Route::get('system/users/{id}/dependencies', [AdminUsersController::class, 'dependencies'])->where('id', '[0-9]+');
+        Route::post('system/users/{id}/block', [AdminUsersController::class, 'block'])->where('id', '[0-9]+');
+        Route::post('system/users/{id}/unblock', [AdminUsersController::class, 'unblock'])->where('id', '[0-9]+');
+        Route::delete('system/users/{id}', [AdminUsersController::class, 'softDelete'])->where('id', '[0-9]+');
+        Route::delete('system/users/{id}/force', [AdminUsersController::class, 'hardDelete'])->where('id', '[0-9]+');
+        Route::post('system/users/{id}/restore', [AdminUsersController::class, 'restore'])->where('id', '[0-9]+');
+        Route::put('system/users/{id}/role', [AdminUsersController::class, 'updateRole'])->where('id', '[0-9]+');
+
+        // ========== Admin Billing Usage Overview API ==========
+        Route::prefix('billing')->group(function () {
+            Route::get('overview', [AdminBillingController::class, 'overview']);
+            Route::get('users/{user}/overview', [AdminBillingController::class, 'userOverview'])->whereNumber('user');
+            Route::get('users/{user}/subscription', [AdminBillingUserSubscriptionsController::class, 'show'])->whereNumber('user');
+            Route::post('users/{user}/subscription/assign', [AdminBillingUserSubscriptionsController::class, 'assign'])->whereNumber('user');
+            Route::post('users/{user}/subscription/extend', [AdminBillingUserSubscriptionsController::class, 'extend'])->whereNumber('user');
+            Route::post('users/{user}/subscription/cancel', [AdminBillingUserSubscriptionsController::class, 'cancel'])->whereNumber('user');
+            Route::post('users/{user}/subscription/legacy', [AdminBillingUserSubscriptionsController::class, 'legacy'])->whereNumber('user');
+            Route::get('users/{user}/subscription/history', [AdminBillingUserSubscriptionsController::class, 'history'])->whereNumber('user');
+            Route::get('usage', [AdminBillingController::class, 'usage']);
+            Route::get('events', [AdminBillingController::class, 'events']);
+            Route::get('gate-events', [AdminBillingGateEventsController::class, 'index']);
+            Route::get('gate-events/summary', [AdminBillingGateEventsController::class, 'summary']);
+            Route::get('plans', [AdminBillingPlansController::class, 'index']);
+            Route::post('plans', [AdminBillingPlansController::class, 'store']);
+            Route::get('plans/{plan}', [AdminBillingPlansController::class, 'show'])->whereNumber('plan');
+            Route::patch('plans/{plan}', [AdminBillingPlansController::class, 'update'])->whereNumber('plan');
+            Route::get('invoices', [AdminBillingPaymentsController::class, 'invoices']);
+            Route::post('invoices', [AdminBillingPaymentsController::class, 'storeInvoice']);
+            Route::post('invoices/{invoice}/payments', [AdminBillingPaymentsController::class, 'storePayment'])->whereNumber('invoice');
+            Route::get('invoices/{invoice}/details', [AdminBillingPaymentsController::class, 'invoiceDetails'])->whereNumber('invoice');
+            Route::get('invoices/{invoice}', [AdminBillingPaymentsController::class, 'showInvoice'])->whereNumber('invoice');
+            Route::get('payments', [AdminBillingPaymentsController::class, 'payments']);
+            Route::post('payments/{payment}/refresh-provider-status', [AdminBillingPaymentsController::class, 'refreshProviderStatus'])->whereNumber('payment');
+            Route::get('payments/{payment}/details', [AdminBillingPaymentsController::class, 'paymentDetails'])->whereNumber('payment');
+            Route::get('payments/{payment}', [AdminBillingPaymentsController::class, 'showPayment'])->whereNumber('payment');
+            Route::get('provider-events', [AdminBillingPaymentsController::class, 'providerEvents']);
+            Route::get('provider-events/{event}/details', [AdminBillingPaymentsController::class, 'providerEventDetails'])->whereNumber('event');
+            Route::get('payment-plans', [AdminBillingPaymentsController::class, 'paymentPlans']);
+        });
+
+        // ========== Admin Material Dimensions API ==========
+        Route::post('material-dimension-rules/preview', [AdminMaterialDimensionRuleController::class, 'preview']);
+        Route::apiResource('material-dimension-rules', AdminMaterialDimensionRuleController::class);
+        Route::get('material-dimension-failures', [AdminMaterialDimensionParseFailureController::class, 'index']);
+        Route::get('material-dimension-failures/{materialDimensionParseFailure}', [AdminMaterialDimensionParseFailureController::class, 'show']);
+        Route::patch('material-dimension-failures/{materialDimensionParseFailure}', [AdminMaterialDimensionParseFailureController::class, 'update']);
+
+        // ========== Admin Material Type Patterns API ==========
+        Route::post('material-type-patterns/preview', [AdminMaterialTypePatternController::class, 'preview']);
+        Route::apiResource('material-type-patterns', AdminMaterialTypePatternController::class);
     });
-
-    // ========== Admin Material Dimensions API ==========
-    Route::post('admin/material-dimension-rules/preview', [AdminMaterialDimensionRuleController::class, 'preview']);
-    Route::apiResource('admin/material-dimension-rules', AdminMaterialDimensionRuleController::class);
-    Route::get('admin/material-dimension-failures', [AdminMaterialDimensionParseFailureController::class, 'index']);
-    Route::get('admin/material-dimension-failures/{materialDimensionParseFailure}', [AdminMaterialDimensionParseFailureController::class, 'show']);
-    Route::patch('admin/material-dimension-failures/{materialDimensionParseFailure}', [AdminMaterialDimensionParseFailureController::class, 'update']);
-
-    // ========== Admin Material Type Patterns API ==========
-    Route::post('admin/material-type-patterns/preview', [AdminMaterialTypePatternController::class, 'preview']);
-    Route::apiResource('admin/material-type-patterns', AdminMaterialTypePatternController::class);
     
     // ========== Suppliers & Price Lists API ==========
     Route::apiResource('suppliers', \App\Http\Controllers\Api\SupplierController::class);
@@ -798,7 +805,7 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     // ========== Support Chat (Admin) ==========
-    Route::prefix('admin/chat')->group(function () {
+    Route::prefix('admin/chat')->middleware(EnsureServiceConsoleAccess::class)->group(function () {
         Route::get('profile', [\App\Http\Controllers\Api\AdminChatController::class, 'profile']);
         Route::patch('profile', [\App\Http\Controllers\Api\AdminChatController::class, 'updateProfile']);
         Route::get('conversations', [\App\Http\Controllers\Api\AdminChatController::class, 'index']);

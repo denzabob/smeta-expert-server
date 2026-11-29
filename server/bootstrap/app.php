@@ -5,10 +5,12 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Auth\AuthenticationException;  // ← Обязательно импортируйте
 use Illuminate\Http\Request;                  // ← Для типа Request
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use App\Domain\PriceIndices\Http\Middleware\EnsurePriceIndicesAccess;
 use App\Domain\PriceIndices\Http\Middleware\EnsurePriceIndicesUserAccess;
 use App\Http\Middleware\Authenticate;
 use App\Http\Middleware\EnforceSingleSession;
+use App\Http\Middleware\EnsureServiceConsoleAccess;
 use App\Services\Expert\ExpertStorageException;
 use App\Services\Storage\ObjectStorageException;
 
@@ -34,6 +36,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'price_indices.user_access' => EnsurePriceIndicesUserAccess::class,
             'single_session' => EnforceSingleSession::class,
         ]);
+
+        $middleware->prependToPriorityList(SubstituteBindings::class, EnsureServiceConsoleAccess::class);
 
         // Добавляем EnforceSingleSession ко всем API-запросам после auth:sanctum
         $middleware->appendToGroup('api', [

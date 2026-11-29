@@ -37,11 +37,11 @@ class PriceIndicesAdminApiTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_admin_routes_enforce_exact_role_access(): void
+    public function test_admin_routes_require_owner_and_admin_role(): void
     {
         $this->getJson('/api/indices/admin/datasets')->assertUnauthorized();
 
-        foreach ([['user', 200], ['auditor', 201], ['user', 1]] as [$role, $id]) {
+        foreach ([['user', 200], ['auditor', 201], ['user', 1], ['admin', 900], ['superadmin', 901]] as [$role, $id]) {
             $this->actingAsRole($role, $id);
             $this->getJson('/api/indices/admin/datasets')->assertForbidden();
         }
@@ -324,7 +324,7 @@ class PriceIndicesAdminApiTest extends TestCase
             $user = new User();
             $user->forceFill(['id' => $id, 'role' => $role]);
         } else {
-            $user = User::factory()->create(['role' => $role]);
+            $user = $this->serviceOwner($role);
         }
         Sanctum::actingAs($user);
 

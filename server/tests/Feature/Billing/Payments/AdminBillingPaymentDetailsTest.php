@@ -73,7 +73,7 @@ class AdminBillingPaymentDetailsTest extends TestCase
 
     private function makeFixture(bool $withSubscription = false): array
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $user = User::factory()->create(['role' => 'user']);
 
         $invoice = BillingInvoice::query()->create([

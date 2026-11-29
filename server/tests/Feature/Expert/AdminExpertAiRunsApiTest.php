@@ -18,6 +18,7 @@ final class AdminExpertAiRunsApiTest extends TestCase
 
     public function test_non_admin_cannot_access_run_list_or_detail(): void
     {
+        $this->serviceOwner();
         $user = User::factory()->create(['role' => 'user']);
         $run = $this->makeRun($user);
 
@@ -27,7 +28,7 @@ final class AdminExpertAiRunsApiTest extends TestCase
 
     public function test_admin_gets_paginated_runs_with_server_side_filters_and_default_order(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $owner = User::factory()->create(['name' => 'Автор запуска']);
         $older = $this->makeRun($owner, [
             'status' => 'failed', 'stage' => 'context', 'error_code' => 'context_unavailable',
@@ -69,7 +70,7 @@ final class AdminExpertAiRunsApiTest extends TestCase
 
     public function test_run_id_filter_supports_exact_and_prefix_search(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $run = $this->makeRun(User::factory()->create());
 
         $this->actingAs($admin, 'sanctum')->getJson('/api/admin/expert-ai-runs?run_id='.substr($run->run_id, 0, 8))
@@ -80,7 +81,7 @@ final class AdminExpertAiRunsApiTest extends TestCase
 
     public function test_detail_returns_events_in_sequence_and_excludes_unsafe_payload_and_run_metadata(): void
     {
-        $admin = User::factory()->create(['role' => 'admin']);
+        $admin = $this->serviceOwner();
         $run = $this->makeRun(User::factory()->create(), [
             'metadata' => ['secret' => 'private metadata must stay private'],
         ]);
