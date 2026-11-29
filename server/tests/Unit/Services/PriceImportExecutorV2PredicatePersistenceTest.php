@@ -345,4 +345,97 @@ class PriceImportExecutorV2PredicatePersistenceTest extends TestCase
         $this->assertNull($price->max_thickness);
         $this->assertNull($price->exclusion_group);
     }
+
+    public function test_create_persists_conversion_factor(): void
+    {
+        $user = $this->makeUser();
+        $supplier = $this->makeSupplier($user->id);
+        $version = $this->makeVersion($supplier->id);
+        $operation = $this->makeOperation();
+
+        $result = [];
+        $args = [
+            $operation->id,
+            $supplier->id,
+            $version->id,
+            50.0,
+            'м²',
+            'RUB',
+            ['name' => 'Распил пачкой', 'cost_per_unit' => 100, 'unit' => 'м²'],
+            ['row_index' => 1, 'match_confidence' => null],
+            &$result,
+            2.0,
+        ];
+        $this->saveMethod->invokeArgs($this->executor, $args);
+
+        $price = OperationPrice::where('price_list_version_id', $version->id)
+            ->where('operation_id', $operation->id)
+            ->firstOrFail();
+
+        $this->assertSame('2.000000', (string) $price->conversion_factor);
+        $this->assertSame(50.0, (float) $price->price_per_internal_unit);
+    }
+
+    public function test_conversion_factor_defaults_to_one_when_not_passed(): void
+    {
+        $user = $this->makeUser();
+        $supplier = $this->makeSupplier($user->id);
+        $version = $this->makeVersion($supplier->id);
+        $operation = $this->makeOperation();
+
+        $this->invokeSave($operation->id, $supplier->id, $version->id, 70.0, [
+            'name' => 'Распил без коэффициента',
+            'cost_per_unit' => 70,
+            'unit' => 'м²',
+        ]);
+
+        $price = OperationPrice::where('price_list_version_id', $version->id)
+            ->where('operation_id', $operation->id)
+            ->firstOrFail();
+
+        $this->assertEquals(1.0, (float) $price->conversion_factor);
+    }
+
+    public function test_execute_reports_rows_overwritten_within_same_import(): void
+    {
+        $user = $this->makeUser();
+        $supplier = $this->makeSupplier($user->id);
+        $version = $this->makeVersion($supplier->id);
+        $operation = Operation::create([
+            'name' => 'Распил ЛДСП',
+            'category' => 'Работы',
+            'unit' => 'м²',
+        ]);
+
+        $row = fn (int $rowIndex, float $price) => [
+            'row_index' => $rowIndex,
+            'status' => 'auto_matched',
+            'matched_item_id' => $operation->id,
+            'raw_data' => ['name' => 'Распил ЛДСП', 'cost_per_unit' => $price, 'unit' => 'м²'],
+        ];
+
+        $session = \App\Models\PriceImportSession::create([
+            'user_id' => $user->id,
+            'supplier_id' => $supplier->id,
+            'price_list_version_id' => $version->id,
+            'target_type' => 'operations',
+            'status' => \App\Models\PriceImportSession::STATUS_RESOLUTION_REQUIRED,
+            'resolution_queue' => [$row(3, 100.0), $row(7, 140.0)],
+        ]);
+
+        $result = $this->executor->execute($session, []);
+
+        $this->assertSame([[
+            'row_index' => 3,
+            'overwritten_by_row_index' => 7,
+            'operation_id' => $operation->id,
+        ]], $result['overwritten_rows']);
+
+        $this->assertSame(1, OperationPrice::where('price_list_version_id', $version->id)
+            ->where('operation_id', $operation->id)
+            ->count());
+        $this->assertEquals(140.0, (float) OperationPrice::where('price_list_version_id', $version->id)
+            ->where('operation_id', $operation->id)
+            ->value('price_per_internal_unit'));
+    }
 }

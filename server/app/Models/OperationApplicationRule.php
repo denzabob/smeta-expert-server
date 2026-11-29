@@ -124,7 +124,7 @@ class OperationApplicationRule extends Model
                 'tariff_binding_type' => self::TARIFF_BINDING_OPERATION_RESOLVER,
                 'tariff_operation_id' => $operation->id,
                 'tariff_binding_json' => null,
-                'conditions_json' => null,
+                'conditions_json' => self::thicknessConditionsFromOperation($operation),
                 'quantity_config_json' => null,
                 'is_enabled' => true,
             ],
@@ -138,7 +138,7 @@ class OperationApplicationRule extends Model
                 'tariff_binding_type' => self::TARIFF_BINDING_OPERATION_RESOLVER,
                 'tariff_operation_id' => $operation->id,
                 'tariff_binding_json' => null,
-                'conditions_json' => null,
+                'conditions_json' => self::thicknessConditionsFromOperation($operation),
                 'quantity_config_json' => null,
                 'is_enabled' => true,
             ],
@@ -152,12 +152,62 @@ class OperationApplicationRule extends Model
                 'tariff_binding_type' => self::TARIFF_BINDING_OPERATION_RESOLVER,
                 'tariff_operation_id' => $operation->id,
                 'tariff_binding_json' => null,
-                'conditions_json' => null,
+                'conditions_json' => self::thicknessConditionsFromOperation($operation),
                 'quantity_config_json' => null,
                 'is_enabled' => true,
             ],
             default => null,
         };
+    }
+
+    /**
+     * Legacy operation-level thickness range (operations.min/max_thickness) expressed
+     * as a rule condition: the rule is the only place where thickness is applied.
+     */
+    public static function thicknessConditionsFromOperation(Operation $operation): ?array
+    {
+        $thickness = array_filter([
+            'min' => $operation->min_thickness !== null ? (float) $operation->min_thickness : null,
+            'max' => $operation->max_thickness !== null ? (float) $operation->max_thickness : null,
+        ], fn ($value) => $value !== null);
+
+        return $thickness === [] ? null : ['thickness' => $thickness];
+    }
+
+    /**
+     * Materials targeted by an applies_to=material_id rule. material_id holds the first
+     * one (backward compatible); conditions_json.material_ids holds the full list when
+     * the rule targets more than one material.
+     *
+     * @return array<int>
+     */
+    public function materialIds(): array
+    {
+        if ($this->applies_to !== self::APPLIES_TO_MATERIAL_ID) {
+            return [];
+        }
+
+        $ids = $this->conditions_json['material_ids'] ?? null;
+        if (is_array($ids) && $ids !== []) {
+            return array_values(array_unique(array_map('intval', $ids)));
+        }
+
+        return $this->material_id ? [(int) $this->material_id] : [];
+    }
+
+    /**
+     * @param array<int> $materialIds
+     */
+    public static function withMaterialIdsCondition(?array $conditions, array $materialIds): ?array
+    {
+        $conditions = $conditions ?? [];
+        unset($conditions['material_ids']);
+
+        if (count($materialIds) > 1) {
+            $conditions['material_ids'] = array_values(array_map('intval', $materialIds));
+        }
+
+        return $conditions === [] ? null : $conditions;
     }
 
     protected $fillable = [

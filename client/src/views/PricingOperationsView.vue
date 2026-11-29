@@ -380,7 +380,7 @@
                       </div>
                       <div class="detail-card__row">
                         <span>Применяется к</span>
-                        <strong>{{ applicationRule ? applicationRule.applies_to === 'material_id' ? 'Конкретный материал' : 'Тип материала' : '—' }}</strong>
+                        <strong>{{ applicationRule ? applicationRule.applies_to === 'material_id' ? 'Конкретные материалы' : 'Тип материала' : '—' }}</strong>
                       </div>
                       <div class="detail-card__row">
                         <span>Тип материала</span>
@@ -588,7 +588,7 @@ interface PricingSummarySource {
 }
 
 interface PricingSummaryEffectiveSource extends PricingSummarySource {
-  mode: 'selected' | 'fallback'
+  mode: 'selected' | 'fallback' | 'project'
 }
 
 interface OperationPricingSummaryResponse {
@@ -618,6 +618,7 @@ interface OperationApplicationRuleResponse {
   applies_to: 'material_type' | 'material_id'
   material_type: 'plate' | 'edge' | 'facade' | 'hardware' | null
   material_id: number | null
+  material_ids?: number[]
   quantity_source: QuantitySource
   pricing_unit: PricingUnit
   tariff_binding_type: 'operation_resolver'
@@ -895,6 +896,8 @@ const drawerSummaryError = computed<string | null>(() => {
 
 const drawerCurrentPrice = computed<number | null>(() => {
   if (drawerSummaryError.value) return null
+  // Price-list version bound to the preview project wins over the selected source.
+  if (drawerEffectiveSource.value?.mode === 'project') return drawerSummary.value?.effectivePrice ?? null
   const rawValue = drawerSummary.value?.activePriceSource?.value ?? null
   if (rawValue === null || rawValue === undefined) return null
   const numberValue = typeof rawValue === 'string' ? Number(rawValue) : rawValue
@@ -902,7 +905,8 @@ const drawerCurrentPrice = computed<number | null>(() => {
 })
 
 const unifiedEffectiveUnitLabel = computed<string | null>(() => (
-  normalizeUnitLabel(drawerSummary.value?.activePriceSource?.unit)
+  (drawerEffectiveSource.value?.mode === 'project' ? normalizeUnitLabel(drawerEffectiveSource.value.unit) : null)
+  ?? normalizeUnitLabel(drawerSummary.value?.activePriceSource?.unit)
   ?? normalizeUnitLabel(drawerEffectiveSource.value?.unit)
   ?? normalizeUnitLabel(drawer.value.operation?.unit)
   ?? null
@@ -948,12 +952,17 @@ const unifiedAutomationLabel = computed<string>(() => {
 })
 const unifiedSourceInlineLabel = computed<string>(() => {
   if (drawerSummaryLoading.value) return ''
+  if (drawerEffectiveSource.value?.mode === 'project') return 'цена проекта'
   if (drawerActivePriceSource.value) return 'основная цена'
   return ''
 })
 const unitMismatchInDrawer = computed<boolean>(() => {
   const expected = normalizeUnitLabel(applicationRule.value?.pricing_unit)
-  const actual = normalizeUnitLabel(drawerActivePriceSource.value?.unit)
+  const actual = normalizeUnitLabel(
+    drawerEffectiveSource.value?.mode === 'project'
+      ? drawerEffectiveSource.value.unit
+      : drawerActivePriceSource.value?.unit,
+  )
   return !!expected && !!actual && expected !== actual
 })
 const drawerCalculationStatusText = computed<string>(() => {
@@ -1013,10 +1022,14 @@ function tableOperationIssueLabel(operation: OperationRow): string {
   return ''
 }
 const ruleMaterialLabel = computed<string>(() => {
-  if (!applicationRule.value?.material_id) return '—'
-  const material = applicationMaterials.value.find((item) => item.id === applicationRule.value?.material_id)
-  if (!material) return `Материал #${applicationRule.value.material_id}`
-  return material.article ? `${material.name} (${material.article})` : material.name
+  const rule = applicationRule.value
+  const ids = rule?.material_ids?.length ? rule.material_ids : (rule?.material_id ? [rule.material_id] : [])
+  if (!ids.length) return '—'
+  return ids.map((id) => {
+    const material = applicationMaterials.value.find((item) => item.id === id)
+    if (!material) return `Материал #${id}`
+    return material.article ? `${material.name} (${material.article})` : material.name
+  }).join(', ')
 })
 const rawQuantitySourceLabel = computed<string>(() => quantitySourceHumanLabel(applicationRule.value?.quantity_source ?? null))
 const rawPricingUnitLabel = computed<string>(() => normalizeUnitLabel(applicationRule.value?.pricing_unit) ?? '—')
@@ -1653,6 +1666,7 @@ async function saveApplicationRule(payload: {
   applies_to: 'material_type' | 'material_id'
   material_type: MaterialOption['type']
   material_id: number | null
+  material_ids: number[]
   quantity_source: QuantitySource
   pricing_unit: PricingUnit
   quantity_config: { multiplier: number } | null

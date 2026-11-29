@@ -497,17 +497,11 @@
                 />
               </v-col>
               <v-col cols="12">
-                <v-select
-                  v-model="form.operation_ids"
-                  :items="operations"
-                  item-title="name"
-                  item-value="id"
-                  label="Связанные операции"
-                  multiple
-                  chips
-                  clearable
-                  hide-details
-                />
+                <div class="text-caption text-medium-emphasis">
+                  Операции для материала задаются правилами применения:
+                  <router-link :to="{ name: 'pricing-operations' }">Цены → Операции</router-link>
+                  («Изменить логику» → «Конкретные материалы»).
+                </div>
               </v-col>
               <v-col cols="12">
                 <v-switch

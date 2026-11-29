@@ -174,6 +174,7 @@ class OperationPricingSummaryService
                             unit: OperationPrice::normalizeUnit($price['unit'] ?? $operation->unit),
                         ),
                         'resolution' => (string) ($price['source'] ?? $projectContext['resolution']),
+                        'is_project_version' => true,
                     ];
                 }
 
@@ -287,6 +288,7 @@ class OperationPricingSummaryService
                 unit: OperationPrice::normalizeUnit($price['unit'] ?? $operation->unit),
             ),
             'resolution' => (string) ($price['source'] ?? $context['resolution']),
+            'is_project_version' => true,
         ];
     }
 
@@ -336,8 +338,21 @@ class OperationPricingSummaryService
         return $activeSources;
     }
 
+    /**
+     * Price priority:
+     *   1. price-list version bound to the project (explicit operation role or linked version);
+     *   2. the operation's active (selected) price source;
+     *   3. resolver fallback (latest supplier version, then median).
+     */
     private function buildEffectiveSource(?array $activePriceSource, ?array $resolvedSource): array
     {
+        if ($resolvedSource && ($resolvedSource['is_project_version'] ?? false) === true) {
+            return [[
+                ...$this->stripSourceMetadata($resolvedSource),
+                'mode' => 'project',
+            ], (float) $resolvedSource['price']];
+        }
+
         if ($activePriceSource) {
             $effectiveSource = [
                 ...$this->stripSourceMetadata($activePriceSource),

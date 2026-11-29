@@ -446,7 +446,9 @@ class OperationController extends Controller
                 OperationApplicationRule::APPLIES_TO_MATERIAL_ID,
             ])],
             'material_type' => ['nullable', 'required_if:applies_to,' . OperationApplicationRule::APPLIES_TO_MATERIAL_TYPE, 'string', 'in:plate,edge,facade,hardware'],
-            'material_id' => ['nullable', 'required_if:applies_to,' . OperationApplicationRule::APPLIES_TO_MATERIAL_ID, 'integer', 'min:1'],
+            'material_id' => ['nullable', 'integer', 'min:1'],
+            'material_ids' => ['nullable', 'array', 'max:200'],
+            'material_ids.*' => ['integer', 'min:1'],
             'quantity_source' => ['required', 'string', 'in:' . implode(',', [
                 ...OperationApplicationRule::supportedQuantitySources(),
             ])],
@@ -460,8 +462,16 @@ class OperationController extends Controller
             'is_enabled' => ['sometimes', 'boolean'],
         ]);
 
-        if ($validated['applies_to'] === OperationApplicationRule::APPLIES_TO_MATERIAL_ID && empty($validated['material_id'])) {
-            abort(422, 'Material is required.');
+        $requestedMaterialIds = [];
+        if ($validated['applies_to'] === OperationApplicationRule::APPLIES_TO_MATERIAL_ID) {
+            $requestedMaterialIds = array_values(array_unique(array_map(
+                'intval',
+                !empty($validated['material_ids']) ? $validated['material_ids'] : array_filter([$validated['material_id'] ?? null]),
+            )));
+
+            if ($requestedMaterialIds === []) {
+                abort(422, 'Material is required.');
+            }
         }
 
         if ($validated['applies_to'] === OperationApplicationRule::APPLIES_TO_MATERIAL_TYPE && empty($validated['material_type'])) {
@@ -495,18 +505,27 @@ class OperationController extends Controller
         }
 
         $material = null;
-        if (!empty($validated['material_id'])) {
-            $material = Material::query()
-                ->whereKey($validated['material_id'])
+        if ($requestedMaterialIds !== []) {
+            $materials = Material::query()
+                ->whereIn('id', $requestedMaterialIds)
                 ->where(function ($query) use ($userId) {
                     $query->where('origin', 'parser')
                         ->orWhere('user_id', $userId);
                 })
-                ->first();
+                ->get()
+                ->keyBy('id');
 
-            if (!$material) {
+            if ($materials->count() !== count($requestedMaterialIds)) {
                 abort(422, 'Selected material is not available.');
             }
+
+            if ($materials->pluck('type')->unique()->count() > 1) {
+                throw ValidationException::withMessages([
+                    'material_ids' => ['Все материалы правила должны быть одного типа.'],
+                ]);
+            }
+
+            $material = $materials->get($requestedMaterialIds[0]);
         }
 
         $resolvedMaterialType = $validated['applies_to'] === OperationApplicationRule::APPLIES_TO_MATERIAL_ID
@@ -557,13 +576,16 @@ class OperationController extends Controller
             'material_type' => $validated['applies_to'] === OperationApplicationRule::APPLIES_TO_MATERIAL_ID
                 ? $material?->type
                 : $validated['material_type'],
-            'material_id' => $validated['material_id'] ?? null,
+            'material_id' => $material?->id,
             'quantity_source' => $validated['quantity_source'],
             'pricing_unit' => $pricingUnit,
             'tariff_binding_type' => $tariffBindingType,
             'tariff_operation_id' => $tariffOperationId,
             'tariff_binding_json' => null,
-            'conditions_json' => $this->normalizeApplicationRuleConditions($validated['conditions'] ?? null),
+            'conditions_json' => OperationApplicationRule::withMaterialIdsCondition(
+                $this->normalizeApplicationRuleConditions($validated['conditions'] ?? null),
+                $requestedMaterialIds,
+            ),
             'quantity_config_json' => $this->normalizeApplicationRuleQuantityConfig($validated['quantity_config'] ?? null),
             'is_enabled' => $validated['is_enabled'] ?? true,
         ];
@@ -686,6 +708,7 @@ class OperationController extends Controller
             'applies_to' => $rule->applies_to,
             'material_type' => $rule->material_type,
             'material_id' => $rule->material_id,
+            'material_ids' => $rule->materialIds(),
             'quantity_source' => $rule->quantity_source,
             'pricing_unit' => $rule->pricing_unit,
             'tariff_binding_type' => $rule->tariff_binding_type,
@@ -718,12 +741,14 @@ class OperationController extends Controller
             return $rule;
         }
 
-        $rule->forceFill([
+        // Read path: normalize in memory only. Persisting here would let any
+        // reader (including for system rules) mutate shared data on GET.
+        // Writes go through validateApplicationRule(), which always stores
+        // the canonical binding.
+        return (clone $rule)->forceFill([
             'tariff_binding_type' => OperationApplicationRule::TARIFF_BINDING_OPERATION_RESOLVER,
             'tariff_operation_id' => $operation->id,
             'tariff_binding_json' => null,
-        ])->save();
-
-        return $rule->fresh();
+        ]);
     }
 }

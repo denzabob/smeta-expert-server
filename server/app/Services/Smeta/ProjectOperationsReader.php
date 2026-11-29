@@ -22,6 +22,7 @@ final class ProjectOperationsReader
         $operationsMap = [];
         $applicationRules = $this->operationApplicationResolver->loadRulesForProject($project);
         $applicationRuleRows = $this->resolveApplicationRows($project, $positions, $applicationRules);
+        $ruleGroupsByPosition = $this->operationApplicationResolver->exclusionGroupsByPosition($applicationRuleRows);
 
         foreach ($positions as $position) {
             if (!$position->detail_type_id || !$position->detailType) {
@@ -32,6 +33,11 @@ final class ProjectOperationsReader
             foreach ($this->resolveDetailTypeOperationRows($detailType) as $dto) {
                 $operation = $dto->operation;
                 if (!$operation) {
+                    continue;
+                }
+
+                // A rule of the same exclusion group already applied to this position.
+                if ($this->operationApplicationResolver->isCoveredByRuleGroup($operation, (int) $position->id, $ruleGroupsByPosition)) {
                     continue;
                 }
 

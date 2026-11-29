@@ -550,6 +550,7 @@ class SmetaCalculator
             $operationsMap = [];
             $applicationRules = $this->operationApplicationResolver->loadRulesForProject($project);
             $applicationRuleRows = $this->resolveApplicationRows($project, $positions, $applicationRules);
+            $ruleGroupsByPosition = $this->operationApplicationResolver->exclusionGroupsByPosition($applicationRuleRows);
             
             // 1. Собираем операции из detail_type позиций
             foreach ($positions as $position) {
@@ -561,6 +562,11 @@ class SmetaCalculator
                 foreach ($this->resolveDetailTypeOperationRows($detailType) as $dto) {
                     $operation = $dto->operation;
                     if (!$operation) {
+                        continue;
+                    }
+
+                    // Правило той же группы (распил/кромка/присадка) уже применилось к позиции.
+                    if ($this->operationApplicationResolver->isCoveredByRuleGroup($operation, (int) $position->id, $ruleGroupsByPosition)) {
                         continue;
                     }
                     

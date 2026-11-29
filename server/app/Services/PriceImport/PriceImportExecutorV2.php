@@ -65,7 +65,11 @@ class PriceImportExecutorV2
             'created_aliases' => 0,
             'skipped' => 0,
             'errors' => [],
+            // Rows whose price was overwritten by a later row of the same import
+            // (one operation_prices row per operation/version/price_type).
+            'overwritten_rows' => [],
         ];
+        $savedOperationRows = [];
 
         try {
             DB::beginTransaction();
@@ -86,6 +90,18 @@ class PriceImportExecutorV2
                     $result['created_prices'] += $itemResult['created_price'] ? 1 : 0;
                     $result['updated_prices'] += $itemResult['updated_price'] ? 1 : 0;
                     $result['created_aliases'] += $itemResult['alias_created'] ? 1 : 0;
+
+                    $savedOperationId = $itemResult['operation_id'] ?? null;
+                    if ($savedOperationId !== null) {
+                        if (isset($savedOperationRows[$savedOperationId])) {
+                            $result['overwritten_rows'][] = [
+                                'row_index' => $savedOperationRows[$savedOperationId],
+                                'overwritten_by_row_index' => $item['row_index'] ?? null,
+                                'operation_id' => $savedOperationId,
+                            ];
+                        }
+                        $savedOperationRows[$savedOperationId] = $item['row_index'] ?? null;
+                    }
                 } catch (\Exception $e) {
                     $result['errors'][] = [
                         'row_index' => $item['row_index'],
@@ -167,6 +183,7 @@ class PriceImportExecutorV2
             'created_price' => false,
             'updated_price' => false,
             'alias_created' => false,
+            'operation_id' => null,
         ];
 
         $rawData = $item['raw_data'];
@@ -191,6 +208,7 @@ class PriceImportExecutorV2
             
             if ($operationId) {
                 $result['operation_matched'] = true;
+                $result['operation_id'] = (int) $operationId;
             }
             
             // Сохраняем цену в operation_prices (даже без привязки к базовой операции)
@@ -203,7 +221,8 @@ class PriceImportExecutorV2
                 $version->currency,
                 $rawData,
                 $item,
-                $result
+                $result,
+                (float) $conversionFactor
             );
             
             // Сохраняем alias для будущего авто-сопоставления (только если привязана)
@@ -349,7 +368,8 @@ class PriceImportExecutorV2
         string $currency,
         array $rawData,
         array $item,
-        array &$result
+        array &$result,
+        float $conversionFactor = 1.0
     ): void {
         $externalKey = $rawData['sku'] ?? $rawData['article'] ?? md5($rawData['name']);
         $matchConfidence = $item['match_confidence'] ?? ($operationId ? OperationPrice::MATCH_MANUAL : null);
@@ -372,6 +392,7 @@ class PriceImportExecutorV2
             'price_per_internal_unit' => $priceValue,
             'source_price' => $rawData['price'] ?? $rawData['cost_per_unit'] ?? 0,
             'source_unit' => $unit,
+            'conversion_factor' => $conversionFactor > 0 ? $conversionFactor : 1.0,
             'currency' => $currency,
             'source_name' => $rawData['name'],
             'external_key' => $externalKey,

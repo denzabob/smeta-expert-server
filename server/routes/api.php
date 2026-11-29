@@ -783,18 +783,22 @@ Route::middleware('auth:sanctum')->group(function () {
     
     Route::get('operations/exclusion-groups', [\App\Http\Controllers\Api\OperationController::class, 'getExclusionGroups']);
     
-    // ========== Operation Groups API (multi-supplier) ==========
-    Route::apiResource('operation-groups', \App\Http\Controllers\Api\OperationGroupController::class);
-    Route::post('operation-groups/{operationGroup}/add-operations', [\App\Http\Controllers\Api\OperationGroupController::class, 'addOperations']);
-    Route::post('operation-groups/{operationGroup}/remove-operations', [\App\Http\Controllers\Api\OperationGroupController::class, 'removeOperations']);
-    Route::get('operation-groups/{operationGroup}/median', [\App\Http\Controllers\Api\OperationGroupController::class, 'median']);
-    
-    // ========== Supplier Operations API ==========
-    Route::get('supplier-operations', [\App\Http\Controllers\Api\SupplierOperationController::class, 'index']);
-    Route::get('supplier-operations/search', [\App\Http\Controllers\Api\SupplierOperationController::class, 'search']);
-    Route::get('supplier-operations/categories', [\App\Http\Controllers\Api\SupplierOperationController::class, 'categories']);
-    Route::get('supplier-operations/units', [\App\Http\Controllers\Api\SupplierOperationController::class, 'units']);
-    Route::get('supplier-operations/{supplierOperation}', [\App\Http\Controllers\Api\SupplierOperationController::class, 'show']);
+    // ========== DEPRECATED: Operation Groups / Supplier Operations ==========
+    // Parallel legacy price model; the web client does not call these routes and
+    // operation prices are resolved from operation_prices. Calls are logged
+    // (deprecated_api.called) so the routes can be removed once unused.
+    Route::middleware(\App\Http\Middleware\LogDeprecatedApiUsage::class)->group(function () {
+        Route::apiResource('operation-groups', \App\Http\Controllers\Api\OperationGroupController::class);
+        Route::post('operation-groups/{operationGroup}/add-operations', [\App\Http\Controllers\Api\OperationGroupController::class, 'addOperations']);
+        Route::post('operation-groups/{operationGroup}/remove-operations', [\App\Http\Controllers\Api\OperationGroupController::class, 'removeOperations']);
+        Route::get('operation-groups/{operationGroup}/median', [\App\Http\Controllers\Api\OperationGroupController::class, 'median']);
+
+        Route::get('supplier-operations', [\App\Http\Controllers\Api\SupplierOperationController::class, 'index']);
+        Route::get('supplier-operations/search', [\App\Http\Controllers\Api\SupplierOperationController::class, 'search']);
+        Route::get('supplier-operations/categories', [\App\Http\Controllers\Api\SupplierOperationController::class, 'categories']);
+        Route::get('supplier-operations/units', [\App\Http\Controllers\Api\SupplierOperationController::class, 'units']);
+        Route::get('supplier-operations/{supplierOperation}', [\App\Http\Controllers\Api\SupplierOperationController::class, 'show']);
+    });
 
     // ========== Support Chat (User) ==========
     Route::prefix('support-chat')->group(function () {

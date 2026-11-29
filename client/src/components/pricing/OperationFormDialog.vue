@@ -60,27 +60,9 @@
             </div>
           </div>
 
-          <v-text-field
-            v-model.number="form.min_thickness"
-            label="Мин. толщина, мм"
-            type="number"
-            min="0"
-            step="1"
-            variant="outlined"
-            density="compact"
-            clearable
-          />
-
-          <v-text-field
-            v-model.number="form.max_thickness"
-            label="Макс. толщина, мм"
-            type="number"
-            min="0"
-            step="1"
-            variant="outlined"
-            density="compact"
-            clearable
-          />
+          <div class="text-caption text-medium-emphasis">
+            Диапазон толщины задаётся в правиле применения операции («Изменить логику» → «Дополнительно»).
+          </div>
 
         </div>
       </v-card-text>

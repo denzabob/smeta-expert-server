@@ -305,11 +305,14 @@
                 <div class="rule-editor__advanced-grid">
                   <v-select
                     v-if="form.applies_to === 'material_id'"
-                    v-model="form.material_id"
+                    v-model="form.material_ids"
                     :items="materialSelectItems"
                     item-title="label"
                     item-value="value"
-                    label="Конкретный материал"
+                    label="Материалы"
+                    multiple
+                    chips
+                    closable-chips
                     variant="outlined"
                     density="compact"
                     hide-details
@@ -423,6 +426,7 @@ interface OperationApplicationRuleResponse {
   applies_to: AppliesTo
   material_type: MaterialType | null
   material_id: number | null
+  material_ids?: number[]
   quantity_source: QuantitySource
   pricing_unit: PricingUnit
   tariff_binding_type: 'operation_resolver'
@@ -445,6 +449,7 @@ interface RulePayload {
   applies_to: AppliesTo
   material_type: MaterialType
   material_id: number | null
+  material_ids: number[]
   quantity_source: QuantitySource
   pricing_unit: PricingUnit
   quantity_config: { multiplier: number } | null
@@ -455,7 +460,7 @@ interface RulePayload {
 interface EditorForm {
   applies_to: AppliesTo
   material_type: MaterialType
-  material_id: number | null
+  material_ids: number[]
   quantity_source: QuantitySource
   pricing_unit: PricingUnit
   multiplier: number | null
@@ -490,7 +495,7 @@ const advancedPanels = ref<number[]>([])
 
 const appliesToOptions = [
   { label: 'Тип материала', value: 'material_type' },
-  { label: 'Конкретный материал', value: 'material_id' },
+  { label: 'Конкретные материалы', value: 'material_id' },
 ]
 
 const materialTypeOptions = [
@@ -553,10 +558,13 @@ const availableQuantitySourceOptions = computed(() => (
 ))
 
 const selectedMaterialLabel = computed(() => {
-  if (!ruleForDisplay.value?.material_id) return '—'
-  const material = props.materialOptions.find((item) => item.id === ruleForDisplay.value?.material_id)
-  if (!material) return `Материал #${ruleForDisplay.value.material_id}`
-  return material.article ? `${material.name} (${material.article})` : material.name
+  const ids = ruleMaterialIds(ruleForDisplay.value)
+  if (!ids.length) return '—'
+  return ids.map((id) => {
+    const material = props.materialOptions.find((item) => item.id === id)
+    if (!material) return `Материал #${id}`
+    return material.article ? `${material.name} (${material.article})` : material.name
+  }).join(', ')
 })
 
 const invalidCombinationWarning = computed(() => getInvalidCombinationWarning(
@@ -610,7 +618,7 @@ const thicknessMaxErrors = computed(() => {
 const softValidationError = computed(() => {
   if (!form.applies_to) return 'Выберите область применения правила.'
   if (!form.pricing_unit?.trim()) return 'Укажите единицу тарифа.'
-  if (form.applies_to === 'material_id' && !form.material_id) return 'Выберите конкретный материал.'
+  if (form.applies_to === 'material_id' && !form.material_ids.length) return 'Выберите хотя бы один материал.'
   if (isEdgingOperation.value && form.material_type !== 'plate') {
     return 'Для кромления правило применяется только к плитной позиции.'
   }
@@ -687,7 +695,7 @@ function buildDraft(
     const draft = {
       applies_to: rule.applies_to ?? 'material_type',
       material_type: rule.material_type ?? 'plate',
-      material_id: rule.material_id ?? null,
+      material_ids: ruleMaterialIds(rule),
       quantity_source: rule.quantity_source,
       pricing_unit: normalizePricingUnit(rule.pricing_unit),
       multiplier: rule.quantity_config?.multiplier ?? null,
@@ -703,7 +711,7 @@ function buildDraft(
     return {
       applies_to: 'material_type',
       material_type: 'plate',
-      material_id: null,
+      material_ids: [],
       quantity_source: 'position_area_m2',
       pricing_unit: 'м²',
       multiplier: null,
@@ -717,7 +725,7 @@ function buildDraft(
     return {
       applies_to: 'material_type',
       material_type: 'plate',
-      material_id: null,
+      material_ids: [],
       quantity_source: 'edge_length',
       pricing_unit: 'м.п.',
       multiplier: null,
@@ -731,7 +739,7 @@ function buildDraft(
     return {
       applies_to: 'material_type',
       material_type: 'plate',
-      material_id: null,
+      material_ids: [],
       quantity_source: 'holes_count',
       pricing_unit: 'шт.',
       multiplier: null,
@@ -744,7 +752,7 @@ function buildDraft(
   return {
     applies_to: 'material_type',
     material_type: 'plate',
-    material_id: null,
+    material_ids: [],
     quantity_source: 'position_quantity',
     pricing_unit: normalizePricingUnit(operation?.unit),
     multiplier: null,
@@ -767,7 +775,8 @@ function buildFallbackRule(operation: OperationRow | null): OperationApplication
     mode: 'automatic',
     applies_to: draft.applies_to,
     material_type: draft.material_type,
-    material_id: draft.material_id,
+    material_id: draft.material_ids[0] ?? null,
+    material_ids: draft.material_ids,
     quantity_source: draft.quantity_source,
     pricing_unit: draft.pricing_unit,
     tariff_binding_type: 'operation_resolver',
@@ -780,8 +789,14 @@ function buildFallbackRule(operation: OperationRow | null): OperationApplication
   }
 }
 
+function ruleMaterialIds(rule: OperationApplicationRuleResponse | null | undefined): number[] {
+  if (!rule) return []
+  if (Array.isArray(rule.material_ids) && rule.material_ids.length) return [...rule.material_ids]
+  return rule.material_id ? [rule.material_id] : []
+}
+
 function appliesToLabel(value?: AppliesTo | null): string {
-  return value === 'material_id' ? 'Конкретный материал' : 'Тип материала'
+  return value === 'material_id' ? 'Конкретные материалы' : 'Тип материала'
 }
 
 function materialTypeLabel(value?: MaterialType | null): string {
@@ -916,7 +931,7 @@ function openEditor() {
 
 function handleAppliesToChange() {
   if (form.applies_to !== 'material_id') {
-    form.material_id = null
+    form.material_ids = []
     return
   }
 
@@ -924,7 +939,7 @@ function handleAppliesToChange() {
 }
 
 function handleMaterialTypeChange() {
-  form.material_id = null
+  form.material_ids = []
 
   if (form.applies_to === 'material_id') {
     emit('requestMaterials', form.material_type)
@@ -957,7 +972,8 @@ function submit() {
   emit('save', {
     applies_to: normalizedForm.applies_to,
     material_type: normalizedForm.material_type,
-    material_id: normalizedForm.applies_to === 'material_id' ? normalizedForm.material_id : null,
+    material_id: normalizedForm.applies_to === 'material_id' ? (normalizedForm.material_ids[0] ?? null) : null,
+    material_ids: normalizedForm.applies_to === 'material_id' ? [...normalizedForm.material_ids] : [],
     quantity_source: normalizedForm.quantity_source,
     pricing_unit: normalizedForm.pricing_unit,
     quantity_config: normalizedForm.multiplier !== null && normalizedForm.multiplier !== undefined
