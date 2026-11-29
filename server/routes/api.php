@@ -283,6 +283,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('price-sources/{id}/activate', [\App\Http\Controllers\Api\OperationPriceSourceController::class, 'activate']);
     Route::delete('price-sources/{id}', [\App\Http\Controllers\Api\OperationPriceSourceController::class, 'destroy']);
     Route::get('units', [\App\Http\Controllers\Api\UnitController::class, 'index']);
+    // Operation price observations (shared price base)
+    Route::get('operations/{operation}/price-observations', [\App\Http\Controllers\Api\OperationPriceObservationController::class, 'index']);
+    Route::post('operations/{operation}/price-observations', [\App\Http\Controllers\Api\OperationPriceObservationController::class, 'store']);
+    Route::patch('operation-price-observations/{observation}', [\App\Http\Controllers\Api\OperationPriceObservationController::class, 'update']);
+    Route::delete('operation-price-observations/{observation}', [\App\Http\Controllers\Api\OperationPriceObservationController::class, 'destroy']);
+
     // Shared operation catalog
     Route::get('operation-catalog', [\App\Http\Controllers\Api\OperationCatalogController::class, 'index']);
     Route::post('operation-catalog/{operation}/adopt', [OperationController::class, 'adopt']);

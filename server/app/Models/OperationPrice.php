@@ -229,6 +229,18 @@ class OperationPrice extends Model
                 $model->calculateInternalPrice();
             }
         });
+
+        // Keep the operation price base (operation_price_observations) in step with
+        // linking, unlinking, updating and deleting price-list rows.
+        static::saved(function (self $model) {
+            if ($model->operation_id !== null || $model->wasChanged('operation_id')) {
+                app(\App\Services\OperationPriceObservationService::class)->syncFromOperationPrice($model);
+            }
+        });
+
+        static::deleted(function (self $model) {
+            app(\App\Services\OperationPriceObservationService::class)->forgetOperationPrice($model);
+        });
     }
 
     /**

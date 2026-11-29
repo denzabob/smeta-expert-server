@@ -267,6 +267,33 @@ const demoOperations = [
   { id: 15, name: 'Пазование под ХДФ', category: 'Фрезеровка', unit: 'м.п.', operation_kind: 'other', origin: 'user', user_id: 1, visibility: 'public', catalog_operation_id: null, catalog_operation: null, linked_prices_count: 0 },
 ]
 
+const demoOperationObservations = [
+  {
+    id: 501, operation_id: 14, organization_name: 'ООО «Раскрой-Урал»', origin: 'price_list', visibility: 'private', is_own: true,
+    source_price: 140, source_unit: 'м²', currency: 'RUB', conversion_method: 'identity', conversion_factor: 1, price_per_unit: 140,
+    region: { id: 1, name: 'Свердловская область' }, observed_at: '2026-11-02', age_days: 27, source_url: null, is_documented: true, note: null,
+    evidence_assets: [],
+  },
+  {
+    id: 502, operation_id: 14, organization_name: 'ИП Листов', origin: 'manual', visibility: 'shared', is_own: true,
+    source_price: 600, source_unit: 'лист', currency: 'RUB', conversion_method: 'sheet_area', conversion_factor: null, price_per_unit: null,
+    region: { id: 1, name: 'Свердловская область' }, observed_at: '2026-11-20', age_days: 9, source_url: 'https://example.test/price', is_documented: true, note: null,
+    evidence_assets: [{ id: 9001, name: 'прайс-ноябрь.png', mime_type: 'image/png', url: '#' }],
+  },
+  {
+    id: 503, operation_id: 21, organization_name: 'Мебельный цех «Кедр»', origin: 'manual', visibility: 'shared', is_own: false,
+    source_price: 165, source_unit: 'м²', currency: 'RUB', conversion_method: 'identity', conversion_factor: 1, price_per_unit: 165,
+    region: { id: 2, name: 'Тюменская область' }, observed_at: '2026-10-15', age_days: 45, source_url: 'https://example.test/kedr', is_documented: true, note: null,
+    evidence_assets: [],
+  },
+  {
+    id: 504, operation_id: 14, organization_name: 'Ручная цена', origin: 'legacy_source', visibility: 'private', is_own: true,
+    source_price: 180, source_unit: 'м²', currency: 'RUB', conversion_method: 'identity', conversion_factor: 1, price_per_unit: 180,
+    region: null, observed_at: '2026-04-01', age_days: 242, source_url: null, is_documented: false, note: null,
+    evidence_assets: [],
+  },
+]
+
 const demoOperationCatalog = [
   { id: 21, name: 'Раскрой ЛДСП', category: 'Раскрой', unit: 'м²', operation_kind: 'cutting', description: null, visibility: 'curated', linked_count: 14, is_own: false, my_operation_id: 14 },
   { id: 22, name: 'Раскрой листа ЛДСП 2800×2070', category: 'Раскрой', unit: 'лист', operation_kind: 'cutting', description: null, visibility: 'public', linked_count: 3, is_own: false, my_operation_id: null },
@@ -1279,6 +1306,16 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
         },
       }
     }
+    if (methodName === 'post' && /^\/api\/operations\/\d+\/price-observations$/.test(path)) {
+      return { ...demoOperationObservations[1], id: 599, organization_name: 'Новая организация' }
+    }
+    if (methodName === 'patch' && /^\/api\/operation-price-observations\/\d+$/.test(path)) {
+      const id = Number(path.match(/(\d+)$/)?.[1] ?? 0)
+      const current = demoOperationObservations.find((item) => item.id === id)
+      if (!current) return {}
+      return { ...current, visibility: current.visibility === 'shared' ? 'private' : 'shared' }
+    }
+    if (methodName === 'delete' && /^\/api\/operation-price-observations\/\d+$/.test(path)) return {}
     if (methodName === 'post' && /^\/api\/operation-catalog\/\d+\/adopt$/.test(path)) {
       const id = Number(path.match(/^\/api\/operation-catalog\/(\d+)\/adopt$/)?.[1] ?? 0)
       return { id: 900 + id, catalog_operation_id: id }
@@ -1557,6 +1594,17 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
     return { current_page: 1, data: demoLaborProfiles, per_page: 100, total: demoLaborProfiles.length, last_page: 1 }
   }
   if (path === '/api/operations') return demoOperations
+  if (/^\/api\/operations\/\d+\/price-observations$/.test(path)) {
+    const id = Number(path.match(/^\/api\/operations\/(\d+)\/price-observations$/)?.[1] ?? 0)
+    return {
+      operation_id: id,
+      unit: id === 14 ? 'м²' : 'шт.',
+      observations: id === 14 ? demoOperationObservations : [],
+      market_hint: id === 14
+        ? { unit: 'м²', accounts: 5, sources: 7, min: 120, max: 190, mean: 152.4, median: 150 }
+        : null,
+    }
+  }
   if (path === '/api/operation-catalog') {
     const params = new URL(url, window.location.origin).searchParams
     const search = (params.get('search') ?? '').toLowerCase()

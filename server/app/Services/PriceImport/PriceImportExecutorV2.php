@@ -6,6 +6,8 @@ use App\Models\Material;
 use App\Models\MaterialPrice;
 use App\Models\Operation;
 use App\Models\OperationPrice;
+use App\Models\OperationPriceObservation;
+use App\Services\OperationPriceObservationService;
 use App\Models\PriceImportSession;
 use App\Models\PriceListVersion;
 use App\Models\SupplierProductAlias;
@@ -25,6 +27,13 @@ use Illuminate\Support\Facades\Log;
  */
 class PriceImportExecutorV2
 {
+    /**
+     * Owner and visibility for price observations mirrored from this import.
+     *
+     * @var array{user_id:int, visibility:string}|null
+     */
+    private ?array $observationContext = null;
+
     public function __construct()
     {
     }
@@ -44,6 +53,13 @@ class PriceImportExecutorV2
         if (!$session->canExecute()) {
             throw new \InvalidArgumentException("Session status '{$session->status}' does not allow execution");
         }
+
+        $this->observationContext = [
+            'user_id' => (int) $session->user_id,
+            'visibility' => ($session->options['observation_visibility'] ?? null) === OperationPriceObservation::VISIBILITY_PRIVATE
+                ? OperationPriceObservation::VISIBILITY_PRIVATE
+                : OperationPriceObservation::VISIBILITY_SHARED,
+        ];
 
         $resolutionQueue = $session->resolution_queue ?? [];
         $priceListVersion = $session->priceListVersion;
@@ -410,15 +426,25 @@ class PriceImportExecutorV2
 
         if ($existing) {
             $existing->update($priceData);
+            $savedPrice = $existing;
             $result['updated_price'] = true;
         } else {
-            OperationPrice::create(array_merge($priceData, [
+            $savedPrice = OperationPrice::create(array_merge($priceData, [
                 'operation_id' => $operationId,
                 'supplier_id' => $supplierId,
                 'price_list_version_id' => $versionId,
                 'price_type' => OperationPrice::PRICE_TYPE_RETAIL,
             ]));
             $result['created_price'] = true;
+        }
+
+        // Linked rows feed the operation price base (shared by default, see execute()).
+        if ($operationId && $this->observationContext !== null) {
+            app(OperationPriceObservationService::class)->syncFromOperationPrice(
+                $savedPrice,
+                $this->observationContext['user_id'],
+                $this->observationContext['visibility'],
+            );
         }
     }
 

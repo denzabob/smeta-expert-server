@@ -402,6 +402,9 @@
             </div>
           </div>
 
+          <div class="section-kicker">База цен</div>
+          <OperationPriceObservations :operation="drawer.operation" class="mb-4" />
+
           <v-expansion-panels
             v-model="drawerDetailsPanels"
             variant="accordion"
@@ -602,6 +605,7 @@ import OperationFormDialog from '@/components/pricing/OperationFormDialog.vue'
 import OperationPriceSources from '@/components/pricing/OperationPriceSources.vue'
 import OperationRuleEditor from '@/components/pricing/OperationRuleEditor.vue'
 import OperationCatalogDialog from '@/components/pricing/OperationCatalogDialog.vue'
+import OperationPriceObservations from '@/components/pricing/OperationPriceObservations.vue'
 import {
   linkOperationToCatalog,
   publishOperation,
