@@ -2157,7 +2157,7 @@
     </v-dialog>
 
     <!-- Диалог позиции -->
-    <v-dialog v-model="positionDialog" max-width="980" class="position-editor-dialog" v-bind="positionDialogProps">
+    <v-dialog v-model="positionDialog" max-width="720" class="position-editor-dialog" v-bind="positionDialogProps">
       <v-card class="position-sheet position-sheet--editor">
         <div class="position-dialog-header">
           <div class="position-dialog-title">{{ editingPosition ? 'Редактировать позицию' : 'Новая позиция' }}</div>
@@ -2180,339 +2180,141 @@
           height="3"
         />
         <v-card-text class="position-sheet-content position-sheet-content--editor">
-          <v-form ref="positionForm" :validate-on="positionFormSubmitAttempted ? 'input' : 'submit'" class="position-form-stack position-form-stack--editor">
-            <div class="position-dialog-grid">
-              <div class="position-dialog-column">
-                <template v-if="positionFormModel.kind === 'panel'">
-                  <section class="position-form-section position-form-section--compact">
-                    <div class="position-form-section__header">
-                      <div class="position-form-section__title">Материал панели</div>
-                    </div>
-                    <div class="position-field">
-                      <div class="position-field__label">Тип детали</div>
-                      <v-autocomplete
-                        v-model="positionFormModel.detail_type_id"
-                        :items="detailTypes"
-                        item-title="name"
-                        item-value="id"
-                        aria-label="Тип детали"
-                        no-data-text="Типов деталей пока нет"
-clearable
-                        density="compact"
-                        hide-details="auto"
-                        @update:model-value="onDetailTypeChange"
-                      >
-                        <template #append-inner>
-                          <v-btn
-                            icon="mdi-plus"
-                            size="x-small"
-                            variant="text"
-                            color="primary"
-                            @click.stop="openDetailTypesInNewTab"
-                            title="Создать новый тип детали"
-                          />
-                        </template>
-                        <template #append-item>
-                          <v-list-item append-icon="mdi-open-in-new" @click="openDetailTypesInNewTab">
-                            <v-list-item-title>Управление типами</v-list-item-title>
-                            <v-list-item-subtitle>Откроется в новой вкладке</v-list-item-subtitle>
-                          </v-list-item>
-                        </template>
-                      </v-autocomplete>
-                    </div>
-                    <v-btn-toggle
-                      v-model="plateMaterialMode"
-                      mandatory
-                      density="compact"
-                      variant="text"
-                      class="position-segmented-control position-segmented-switch mb-2"
-                    >
-                      <v-btn value="user" size="small">Мои</v-btn>
-                      <v-btn value="system" size="small">Системные</v-btn>
-                    </v-btn-toggle>
-                    <div class="position-field">
-                      <div class="position-field__label">Плитный материал</div>
-                      <v-autocomplete
-                        v-model="positionFormModel.material_id"
-                        :items="positionMaterialsPlate"
-                        item-title="name"
-                        item-value="id"
-                        aria-label="Плитный материал"
-                        :rules="[v => !!v || 'Обязательно']"
-                        density="compact"
-                        hide-details="auto"
-                        :loading="positionDialogOpening || materialSearchLoading.plate"
-                        :custom-filter="autocompleteWordFilter"
-                        :no-data-text="materialNoDataText('plate')"
-                        @update:search="onMaterialSearch('plate', $event)"
-                        @update:model-value="onPositionMaterialChange"
-                      >
-                        <template #item="{ props, item }">
-                          <v-list-item v-bind="props">
-                            <v-list-item-subtitle v-if="item.raw.origin === 'parser'" class="text-blue">
-                              Системный (спарсено)
-                            </v-list-item-subtitle>
-                            <v-list-item-subtitle v-else class="text-grey">
-                              Пользовательский
-                            </v-list-item-subtitle>
-                          </v-list-item>
-                        </template>
-                      </v-autocomplete>
-                    </div>
-                  </section>
+          <!--
+            Тот же порядок и вид, что у «Деталей позиции»: название, тип, материал, размеры одной строкой,
+            кромка нажатием на стороны. Отличия создания: переключатель Панель/Фасад, проверки перед
+            сохранением, припуск и итог фасада, недавние названия, «Быстро».
+          -->
+          <v-form ref="positionForm" :validate-on="positionFormSubmitAttempted ? 'input' : 'submit'">
+          <v-defaults-provider :defaults="{ VAutocomplete: { variant: 'outlined', density: 'compact', hideDetails: 'auto' } }">
+          <div class="pd-form pd-form--dialog">
+            <v-text-field
+              v-model="positionFormModel.custom_name"
+              label="Название"
+              placeholder="Например: Полка левая"
+              :class="positionFormModel.kind === 'panel' ? 'pd-span-2' : 'pd-full'"
+              @focus="detailNameSuggestionsFocused = true"
+              @blur="detailNameSuggestionsFocused = false"
+            />
+
+            <template v-if="positionFormModel.kind === 'panel'">
+              <v-autocomplete
+                v-model="positionFormModel.detail_type_id"
+                :items="detailTypes"
+                item-title="name"
+                item-value="id"
+                label="Тип детали"
+                no-data-text="Типов деталей пока нет"
+                clearable
+                @update:model-value="onDetailTypeChange"
+              >
+                <template #append-inner>
+                  <v-btn
+                    icon="mdi-plus"
+                    size="x-small"
+                    variant="text"
+                    color="primary"
+                    aria-label="Создать тип детали (в новой вкладке)"
+                    title="Создать тип детали (в новой вкладке)"
+                    @click.stop="openDetailTypesInNewTab"
+                  />
                 </template>
-
-                <template v-if="positionFormModel.kind === 'facade'">
-                  <section class="position-form-section position-form-section--compact">
-                    <div class="position-form-section__header">
-                      <div class="position-form-section__title">Фасад</div>
-                    </div>
-                    <div class="position-field">
-                      <div class="position-field__label">Спецификация фасада</div>
-                      <v-autocomplete
-                        v-model="positionFormModel.finished_product_specification_id"
-                        :items="facadeSpecifications"
-                        item-title="name"
-                        item-value="id"
-                        aria-label="Спецификация фасада"
-                        no-data-text="Ничего не найдено. Спецификации фасадов ведутся в разделе «Готовые изделия»"
-:rules="[v => !!v || 'Выберите фасад']"
-                        density="compact"
-                        hide-details="auto"
-                        :loading="loadingFacades"
-                        @update:search="onFacadeSearch"
-                        @update:model-value="onFacadeSpecificationChange"
-                        no-filter
-                      >
-                        <template #item="{ props, item }">
-                          <v-list-item v-bind="props">
-                            <v-list-item-subtitle>
-                              {{ item.raw.thickness_mm }}мм | {{ item.raw.finish_name || '—' }} |
-                              <span v-if="item.raw.price_per_m2" class="text-green">{{ formatNumber(item.raw.price_per_m2, 2) }} ₽/м²</span>
-                              <span v-else class="text-red">Нет цены</span>
-                            </v-list-item-subtitle>
-                          </v-list-item>
-                        </template>
-                      </v-autocomplete>
-                    </div>
-                  </section>
+                <template #append-item>
+                  <v-list-item append-icon="mdi-open-in-new" @click="openDetailTypesInNewTab">
+                    <v-list-item-title>Управление типами</v-list-item-title>
+                    <v-list-item-subtitle>Откроется в новой вкладке</v-list-item-subtitle>
+                  </v-list-item>
                 </template>
+              </v-autocomplete>
+            </template>
 
-                <section class="position-form-section position-form-section--compact">
-                    <div class="position-form-section__header position-form-section__header--inline">
-                      <div class="position-form-section__title">Размеры</div>
-                    <div class="dimension-help text-caption">Поддерживаются выражения: 600-32, 2400/2</div>
-                  </div>
-                  <div
-                    v-if="!editingPosition && positionFormModel.kind === 'facade'"
-                    class="facade-allowance-row facade-allowance-row--compact"
-                  >
-                    <v-switch
-                      v-model="applyFacadeAllowance"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      aria-label="Учитывать припуск"
-                      :disabled="!hasFacadeAllowance"
-                    />
-                    <div class="facade-allowance-row__content">
-                      <div class="facade-allowance-row__title">Учитывать припуск</div>
-                      <div class="text-caption text-medium-emphasis">
-                        {{ hasFacadeAllowance ? facadeAllowanceHint : 'Припуски не заданы.' }}
-                      </div>
-                    </div>
-                  </div>
-                  <div class="position-dimensions-grid">
-                    <div class="position-dimensions-field">
-                      <div class="dimension-field-stack position-field">
-                        <div class="position-field__label">Ширина, мм</div>
-                        <v-text-field
-                          :model-value="Math.round(positionFormModel.width || 0)"
-                          aria-label="Ширина, мм"
-                          type="text"
-                          :class="getEdgeSchemeHintClass('width')"
-                          placeholder="600-32"
-                          :rules="[v => !!v || 'Обязательно', v => (v >= 10 || typeof v === 'string') || 'Должно быть >= 10']"
-                          density="compact"
-                          hide-details="auto"
-                          @input="handleDialogDimensionTyped('width', $event)"
-                          :error-messages="dimensionErrorMessages(dialogDimensionCalc.width)"
-                          @keyup.enter="handleDialogDimensionInput('width', ($event.target as HTMLInputElement).value)"
-                          @blur="handleDialogDimensionInput('width', ($event.target as HTMLInputElement).value)"
-                        />
-                        <div class="dimension-feedback-slot dimension-feedback-slot--compact">
-                          <div v-if="dialogDimensionCalc.width.expr && !dialogDimensionCalc.width.error" class="dimension-calc-line dimension-calc-line--compact text-caption">
-                            <span class="text-medium-emphasis">Введено:</span>
-                            <span class="font-weight-medium">{{ dialogDimensionCalc.width.expr }}</span>
-                            <span class="dimension-result">→ {{ dialogDimensionCalc.width.result }} мм</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    <div class="position-dimensions-field">
-                      <div class="dimension-field-stack position-field">
-                        <div class="position-field__label">{{ positionFormModel.kind === 'facade' ? 'Высота, мм' : 'Длина, мм' }}</div>
-                        <v-text-field
-                          :model-value="Math.round(positionFormModel.length || 0)"
-                          :aria-label="positionFormModel.kind === 'facade' ? 'Высота, мм' : 'Длина, мм'"
-                          type="text"
-                          :class="getEdgeSchemeHintClass('length')"
-                          placeholder="2400/2"
-                          :rules="[v => !!v || 'Обязательно', v => (v >=10 || typeof v === 'string') || 'Должно быть >= 10']"
-                          density="compact"
-                          hide-details="auto"
-                          @input="handleDialogDimensionTyped('length', $event)"
-                          :error-messages="dimensionErrorMessages(dialogDimensionCalc.length)"
-                          @keyup.enter="handleDialogDimensionInput('length', ($event.target as HTMLInputElement).value)"
-                          @blur="handleDialogDimensionInput('length', ($event.target as HTMLInputElement).value)"
-                        />
-                        <div class="dimension-feedback-slot dimension-feedback-slot--compact">
-                          <div v-if="dialogDimensionCalc.length.expr && !dialogDimensionCalc.length.error" class="dimension-calc-line dimension-calc-line--compact text-caption">
-                            <span class="text-medium-emphasis">Введено:</span>
-                            <span class="font-weight-medium">{{ dialogDimensionCalc.length.expr }}</span>
-                            <span class="dimension-result">→ {{ dialogDimensionCalc.length.result }} мм</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    <div class="position-dimensions-field position-dimensions-field--quantity">
-                      <div class="quantity-field-stack position-field">
-                        <div class="position-field__label">Кол-во</div>
-                        <v-text-field
-                          v-model.number="positionFormModel.quantity"
-                          aria-label="Кол-во"
-                          type="number"
-                          :min="1"
-                          :rules="[v => v >= 1 || 'Минимум 1']"
-                          density="compact"
-                          hide-details="auto"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                  <div class="quick-quantity-group-wrap quick-quantity-group-wrap--compact">
-                    <span class="quick-quantity-label">Быстро:</span>
-                    <div class="quick-quantity-picks">
-                      <v-btn
-                        v-for="qty in quickQuantityValues"
-                        :key="qty"
-                        size="x-small"
-                        :variant="Number(positionFormModel.quantity) === qty ? 'flat' : 'tonal'"
-                        :color="Number(positionFormModel.quantity) === qty ? 'primary' : undefined"
-                        @click="setQuickQuantity(qty)"
-                      >
-                        {{ qty }}
-                      </v-btn>
-                    </div>
-                  </div>
-                  <v-alert
-                    v-if="positionFormModel.kind === 'facade' && positionFormModel.width > 0 && positionFormModel.length > 0"
-                    type="info"
-                    variant="tonal"
-                    density="compact"
-                    class="mt-2 mb-0"
-                  >
-                    Площадь: {{ formatNumber(((positionFormModel.width || 0) / 1000) * ((positionFormModel.length || 0) / 1000) * (positionFormModel.quantity || 0), 4) }} м²
-                    <template v-if="positionFormModel.price_per_m2">
-                      · Сумма: {{ formatNumber(((positionFormModel.width || 0) / 1000) * ((positionFormModel.length || 0) / 1000) * (positionFormModel.quantity || 0) * (positionFormModel.price_per_m2 || 0), 2) }} ₽
-                    </template>
-                  </v-alert>
-                </section>
-              </div>
-
-              <div class="position-dialog-column">
-                <template v-if="positionFormModel.kind === 'panel'">
-                  <section class="position-form-section position-form-section--compact">
-                    <div class="position-form-section__header">
-                      <div class="position-form-section__title">Кромка</div>
-                    </div>
-                    <div class="position-field">
-                      <div class="position-field__label">Обработка торцов</div>
-                      <v-autocomplete
-                        v-model="positionFormModel.edge_scheme"
-                        :items="edgeSchemeOptions"
-                        item-title="label"
-                        item-value="value"
-                        aria-label="Обработка торцов"
-                        :disabled="!!positionFormModel.detail_type_id"
-                        :hint="positionFormModel.detail_type_id ? 'Задаётся выбранным типом детали. Чтобы выбрать вручную, очистите тип детали.' : undefined"
-                        persistent-hint
-                        density="compact"
-                        hide-details="auto"
-                        class="mb-2"
-                        @update:model-value="onPositionEdgeSchemeChange"
->
-                        <template #selection="{ item }">
-                          <v-chip size="small">
-                            <v-icon start size="16">{{ item.raw.icon }}</v-icon>
-                            {{ item.raw.label }}
-                          </v-chip>
-                        </template>
-                        <template #item="{ props, item }">
-                          <v-list-item v-bind="props">
-                            <template #prepend>
-                              <v-icon>{{ item.raw.icon }}</v-icon>
-                            </template>
-                          </v-list-item>
-                        </template>
-                      </v-autocomplete>
-                    </div>
-                    <div class="edge-preview-block edge-preview-block--compact">
-                      <div class="edge-preview-row edge-preview-row--compact">
-                        <div class="edge-preview-box" :style="getEdgePreviewStyle(positionFormModel.width, positionFormModel.length)">
-                          <div class="edge-side top" :class="{ active: isEdgeSideActive(positionFormModel.edge_scheme, 'top') }"></div>
-                          <div class="edge-side right" :class="{ active: isEdgeSideActive(positionFormModel.edge_scheme, 'right') }"></div>
-                          <div class="edge-side bottom" :class="{ active: isEdgeSideActive(positionFormModel.edge_scheme, 'bottom') }"></div>
-                          <div class="edge-side left" :class="{ active: isEdgeSideActive(positionFormModel.edge_scheme, 'left') }"></div>
-                          <div class="edge-center-label">Деталь</div>
-                        </div>
-                        <div class="edge-preview-meta">
-                          <div class="edge-preview-size">
-                            {{ formatEdgeDimension(positionFormModel.width, 'Ширина') }} × {{ formatEdgeDimension(positionFormModel.length, 'Длина') }}
-                          </div>
-                          <div class="text-caption text-medium-emphasis">{{ getEdgeSchemeSummary(positionFormModel.edge_scheme) }}</div>
-                        </div>
-                      </div>
-                    </div>
-                    <v-alert
-                      v-if="positionFormModel.edge_scheme && positionFormModel.edge_scheme !== 'none' && !positionFormModel.edge_material_id"
-                      type="warning"
-                      variant="tonal"
-                      density="compact"
-                      class="mt-2 mb-2"
-                    >
-                      Для выбранной схемы назначьте материал кромки.
-                    </v-alert>
                     <div
-                      v-if="positionFormModel.edge_scheme && positionFormModel.edge_scheme !== 'none'"
-                      class="position-field"
+                      v-if="showRecentDetailNameSuggestions"
+                      class="recent-detail-name-suggestions pd-full"
                     >
-                      <div class="position-field__label">Материал кромки</div>
-                      <v-autocomplete
-                        v-model="positionFormModel.edge_material_id"
-                        :items="materialsEdge"
-                        item-title="name"
-                        item-value="id"
-                        aria-label="Материал кромки"
-                        :rules="[v => !!v || 'Обязательно']"
-                        density="compact"
-                        hide-details="auto"
-                        :loading="positionDialogOpening || materialSearchLoading.edge"
-                        :custom-filter="autocompleteWordFilter"
-                        :no-data-text="materialNoDataText('edge')"
-                        @update:search="onMaterialSearch('edge', $event)"
-                        @update:model-value="onPositionEdgeMaterialChange"
-                      />
+                      <span class="recent-detail-name-suggestions__label">Недавние:</span>
+                      <div class="recent-detail-name-suggestions__chips">
+                        <v-chip
+                          v-for="name in filteredRecentDetailNames"
+                          :key="name"
+                          size="small"
+                          variant="tonal"
+                          color="primary"
+                          @mousedown.prevent="applyRecentDetailName(name)"
+                        >
+                          {{ name }}
+                        </v-chip>
+                      </div>
                     </div>
-                  </section>
-                </template>
 
-                <template v-if="positionFormModel.kind === 'facade'">
-                  <section class="position-form-section position-form-section--compact">
-                    <div class="position-form-section__header">
-                      <div class="position-form-section__title">Параметры цены</div>
-                    </div>
-                    <div v-if="positionFormModel.finished_product_specification_id" class="facade-preview-compact">
+            <template v-if="positionFormModel.kind === 'panel'">
+              <div class="pd-full pd-material">
+                <v-autocomplete
+                  v-model="positionFormModel.material_id"
+                  :items="positionMaterialsPlate"
+                  item-title="name"
+                  item-value="id"
+                  label="Плитный материал"
+                  class="pd-material__field"
+                  :rules="[v => !!v || 'Обязательно']"
+                  :loading="positionDialogOpening || materialSearchLoading.plate"
+                  :custom-filter="autocompleteWordFilter"
+                  :no-data-text="materialNoDataText('plate')"
+                  @update:search="onMaterialSearch('plate', $event)"
+                  @update:model-value="onPositionMaterialChange"
+                >
+                  <template #item="{ props, item }">
+                    <v-list-item v-bind="props">
+                      <v-list-item-subtitle v-if="item.raw.origin === 'parser'" class="text-blue">
+                        Системный (спарсено)
+                      </v-list-item-subtitle>
+                      <v-list-item-subtitle v-else class="text-grey">
+                        Пользовательский
+                      </v-list-item-subtitle>
+                    </v-list-item>
+                  </template>
+                </v-autocomplete>
+                <v-btn-toggle
+                  v-model="plateMaterialMode"
+                  mandatory
+                  density="compact"
+                  variant="outlined"
+                  divided
+                  class="pd-material__mode"
+                  aria-label="Какие материалы показывать"
+                >
+                  <v-btn value="user" size="small">Мои</v-btn>
+                  <v-btn value="system" size="small">Системные</v-btn>
+                </v-btn-toggle>
+              </div>
+            </template>
+
+            <template v-if="positionFormModel.kind === 'facade'">
+              <v-autocomplete
+                v-model="positionFormModel.finished_product_specification_id"
+                :items="facadeSpecifications"
+                item-title="name"
+                item-value="id"
+                label="Спецификация фасада"
+                class="pd-full"
+                no-data-text="Ничего не найдено. Спецификации фасадов ведутся в разделе «Готовые изделия»"
+                :rules="[v => !!v || 'Выберите фасад']"
+                :loading="loadingFacades"
+                no-filter
+                @update:search="onFacadeSearch"
+                @update:model-value="onFacadeSpecificationChange"
+              >
+                <template #item="{ props, item }">
+                  <v-list-item v-bind="props">
+                    <v-list-item-subtitle>
+                      {{ item.raw.thickness_mm }}мм | {{ item.raw.finish_name || '—' }} |
+                      <span v-if="item.raw.price_per_m2" class="text-green">{{ formatNumber(item.raw.price_per_m2, 2) }} ₽/м²</span>
+                      <span v-else class="text-red">Нет цены</span>
+                    </v-list-item-subtitle>
+                  </v-list-item>
+                </template>
+              </v-autocomplete>
+                    <div v-if="positionFormModel.finished_product_specification_id" class="facade-preview-compact pd-full">
                       <div class="facade-preview-compact__row">
                         <span>Основа</span>
                         <strong>{{ getFacadePreviewBaseLabel() }}</strong>
@@ -2533,49 +2335,153 @@ clearable
                         {{ getFacadePreviewCalculationLabel() }}
                       </div>
                     </div>
-                    <div v-else class="text-caption text-medium-emphasis">
+                    <div v-else class="text-caption text-medium-emphasis pd-full">
                       Выберите спецификацию фасада, чтобы увидеть цену и параметры.
                     </div>
-                  </section>
-                </template>
-
-                <section class="position-form-section position-form-section--compact position-form-section--muted">
-                  <div class="position-form-section__header">
-                    <div class="position-form-section__title">Дополнительно</div>
-                  </div>
-                  <div class="position-field">
-                    <div class="position-field__label">Название детали</div>
-                    <v-text-field
-                      v-model="positionFormModel.custom_name"
-                      aria-label="Название детали"
-                      placeholder="Например: Полка левая"
+                  <div
+                    v-if="!editingPosition && positionFormModel.kind === 'facade'"
+                    class="facade-allowance-row facade-allowance-row--compact pd-full"
+                  >
+                    <v-switch
+                      v-model="applyFacadeAllowance"
+                      color="primary"
                       density="compact"
-                      hide-details="auto"
-                      @focus="detailNameSuggestionsFocused = true"
-                      @blur="detailNameSuggestionsFocused = false"
+                      hide-details
+                      aria-label="Учитывать припуск"
+                      :disabled="!hasFacadeAllowance"
                     />
-                    <div
-                      v-if="showRecentDetailNameSuggestions"
-                      class="recent-detail-name-suggestions"
-                    >
-                      <span class="recent-detail-name-suggestions__label">Недавние:</span>
-                      <div class="recent-detail-name-suggestions__chips">
-                        <v-chip
-                          v-for="name in filteredRecentDetailNames"
-                          :key="name"
-                          size="small"
-                          variant="tonal"
-                          color="primary"
-                          @mousedown.prevent="applyRecentDetailName(name)"
-                        >
-                          {{ name }}
-                        </v-chip>
+                    <div class="facade-allowance-row__content">
+                      <div class="facade-allowance-row__title">Учитывать припуск</div>
+                      <div class="text-caption text-medium-emphasis">
+                        {{ hasFacadeAllowance ? facadeAllowanceHint : 'Припуски не заданы.' }}
                       </div>
                     </div>
                   </div>
-                </section>
+            </template>
+
+            <!-- Размеры и количество — одной строкой -->
+            <div class="pd-full pd-dims">
+              <v-text-field
+                :model-value="Math.round(positionFormModel.width || 0)"
+                label="Ширина, мм"
+                type="text"
+                placeholder="600-32"
+                class="pd-dims__size"
+                :class="getEdgeSchemeHintClass('width')"
+                :rules="[v => !!v || 'Обязательно', v => (v >= 10 || typeof v === 'string') || 'Должно быть >= 10']"
+                :error-messages="dimensionErrorMessages(dialogDimensionCalc.width)"
+                @input="handleDialogDimensionTyped('width', $event)"
+                @keyup.enter="handleDialogDimensionInput('width', ($event.target as HTMLInputElement).value)"
+                @blur="handleDialogDimensionInput('width', ($event.target as HTMLInputElement).value)"
+              />
+              <v-btn
+                icon="mdi-swap-horizontal"
+                size="small"
+                variant="text"
+                class="pd-dims__swap"
+                aria-label="Поменять ширину и длину местами"
+                title="Поменять ширину и длину местами"
+                @click="swapNewPositionDimensions"
+              />
+              <v-text-field
+                :model-value="Math.round(positionFormModel.length || 0)"
+                :label="positionFormModel.kind === 'facade' ? 'Высота, мм' : 'Длина, мм'"
+                type="text"
+                placeholder="2400/2"
+                class="pd-dims__size"
+                :class="getEdgeSchemeHintClass('length')"
+                :rules="[v => !!v || 'Обязательно', v => (v >= 10 || typeof v === 'string') || 'Должно быть >= 10']"
+                :error-messages="dimensionErrorMessages(dialogDimensionCalc.length)"
+                @input="handleDialogDimensionTyped('length', $event)"
+                @keyup.enter="handleDialogDimensionInput('length', ($event.target as HTMLInputElement).value)"
+                @blur="handleDialogDimensionInput('length', ($event.target as HTMLInputElement).value)"
+              />
+              <AppNumberField
+                v-model="positionFormModel.quantity"
+                label="Кол-во, шт"
+                integer
+                required
+                :min="1"
+                class="pd-dims__qty"
+              />
+            </div>
+            <div class="pd-full pd-dims-help">
+              <span v-if="dialogDimensionCalc.width.expr && !dialogDimensionCalc.width.error">
+                Ширина: {{ dialogDimensionCalc.width.expr }} → <strong>{{ dialogDimensionCalc.width.result }} мм</strong>
+              </span>
+              <span v-if="dialogDimensionCalc.length.expr && !dialogDimensionCalc.length.error">
+                {{ positionFormModel.kind === 'facade' ? 'Высота' : 'Длина' }}: {{ dialogDimensionCalc.length.expr }} → <strong>{{ dialogDimensionCalc.length.result }} мм</strong>
+              </span>
+              <span class="pd-dims-help__quick">
+                Быстро:
+                <v-btn
+                  v-for="qty in quickQuantityValues"
+                  :key="qty"
+                  size="x-small"
+                  tabindex="-1"
+                  :variant="Number(positionFormModel.quantity) === qty ? 'flat' : 'tonal'"
+                  :color="Number(positionFormModel.quantity) === qty ? 'primary' : undefined"
+                  :aria-label="`Количество ${qty}`"
+                  @click="setQuickQuantity(qty)"
+                >
+                  {{ qty }}
+                </v-btn>
+              </span>
+              <span class="pd-dims-help__hint">Размер можно посчитать: 600-32, 2400/2</span>
+            </div>
+                  <v-alert
+                    v-if="positionFormModel.kind === 'facade' && positionFormModel.width > 0 && positionFormModel.length > 0"
+                    type="info"
+                    variant="tonal"
+                    density="compact"
+                    class="pd-full"
+                  >
+                    Площадь: {{ formatNumber(((positionFormModel.width || 0) / 1000) * ((positionFormModel.length || 0) / 1000) * (positionFormModel.quantity || 0), 4) }} м²
+                    <template v-if="positionFormModel.price_per_m2">
+                      · Сумма: {{ formatNumber(((positionFormModel.width || 0) / 1000) * ((positionFormModel.length || 0) / 1000) * (positionFormModel.quantity || 0) * (positionFormModel.price_per_m2 || 0), 2) }} ₽
+                    </template>
+                  </v-alert>
+
+            <!-- Кромка — только для панелей: схема нажатием на стороны + материал (как в «Деталях позиции») -->
+            <div v-if="positionFormModel.kind === 'panel'" class="pd-full pd-edge">
+              <EdgeSidePicker
+                :scheme="positionFormModel.edge_scheme"
+                :width="positionFormModel.width"
+                :length="positionFormModel.length"
+                class="pd-edge__picker"
+                @update:scheme="onPositionEdgeSchemeChange"
+              />
+              <div class="pd-edge__fields">
+                <v-select
+                  :model-value="positionFormModel.edge_scheme"
+                  :items="edgeSchemeOptions"
+                  item-title="label"
+                  item-value="value"
+                  label="Схема кромки"
+                  :hint="positionFormModel.detail_type_id ? 'Подставлена из типа детали — можно изменить' : undefined"
+                  persistent-hint
+                  @update:model-value="onPositionEdgeSchemeChange"
+                />
+                <v-autocomplete
+                  v-if="positionFormModel.edge_scheme && positionFormModel.edge_scheme !== 'none'"
+                  v-model="positionFormModel.edge_material_id"
+                  :items="materialsEdge"
+                  item-title="name"
+                  item-value="id"
+                  label="Материал кромки"
+                  :rules="[v => !!v || 'Обязательно']"
+                  :loading="positionDialogOpening || materialSearchLoading.edge"
+                  :custom-filter="autocompleteWordFilter"
+                  :no-data-text="materialNoDataText('edge')"
+                  :error-messages="!positionFormModel.edge_material_id ? 'Назначьте материал кромки для выбранных сторон' : undefined"
+                  @update:search="onMaterialSearch('edge', $event)"
+                  @update:model-value="onPositionEdgeMaterialChange"
+                />
+                <div class="pd-edge__summary">{{ getEdgeSchemeSummary(positionFormModel.edge_scheme) }}</div>
               </div>
             </div>
+          </div>
+          </v-defaults-provider>
           </v-form>
         </v-card-text>
         <v-card-actions class="position-sheet-actions">
@@ -5265,6 +5171,15 @@ const expenseForm = ref<any>({
 const quickQuantityValues = [2, 4, 6, 8, 10]
 const setQuickQuantity = (qty: number) => {
   positionFormModel.value.quantity = qty
+}
+
+// Обмен ширины и длины в черновике новой позиции; строки «Введено: …» меняются вместе с полями
+const swapNewPositionDimensions = () => {
+  const model = positionFormModel.value
+  ;[model.width, model.length] = [model.length, model.width]
+  const calc = dialogDimensionCalc.value
+  ;[calc.width, calc.length] = [calc.length, calc.width]
+  scheduleRecalc()
 }
 
 const RECENT_DETAIL_NAMES_LIMIT = 15
@@ -10992,6 +10907,8 @@ onBeforeUnmount(() => {
   padding: 16px 20px 20px;
 }
 
+.pd-form--dialog { padding: 0; }
+
 .pd-full { grid-column: 1 / -1; }
 .pd-span-2 { grid-column: span 2; }
 
@@ -11024,6 +10941,12 @@ onBeforeUnmount(() => {
 
 .pd-dims-help strong { color: rgb(var(--v-theme-primary)); font-weight: 600; }
 .pd-dims-help__hint { margin-left: auto; }
+
+.pd-dims-help__quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 
 .pd-edge {
   display: grid;
