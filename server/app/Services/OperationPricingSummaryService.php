@@ -225,11 +225,12 @@ class OperationPricingSummaryService
             $remainingOperationIds = array_values(array_diff($remainingOperationIds, array_keys($resolvedSources)));
         }
 
-        if ($remainingOperationIds !== []) {
-            $medianPrices = $this->priceResolver->getPricesBatch(
+        // Median only over the user's own suppliers: other accounts' prices never
+        // enter a calculation (they are shown as a market hint in the price base).
+        if ($remainingOperationIds !== [] && $userId !== null) {
+            $medianPrices = $this->priceResolver->getMedianPricesForUserBatch(
                 $remainingOperationIds,
-                OperationPriceResolver::MODE_MEDIAN,
-                null,
+                $userId,
             );
 
             foreach ($remainingOperationIds as $operationId) {
@@ -248,11 +249,11 @@ class OperationPricingSummaryService
                     ...$this->normalizeSource(
                         type: 'resolver',
                         id: 'median',
-                        name: 'Медианная цена',
+                        name: 'Медианная цена ваших поставщиков',
                         price: (float) $price['price'],
                         unit: OperationPrice::normalizeUnit($price['unit'] ?? $operation->unit),
                     ),
-                    'resolution' => 'global_median_fallback',
+                    'resolution' => 'own_suppliers_median_fallback',
                 ];
             }
         }

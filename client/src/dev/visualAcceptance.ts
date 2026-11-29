@@ -1397,6 +1397,32 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
   if (/^\/api\/admin\/chat\/conversations\/\d+\/messages$/.test(path)) return { messages: [] }
   if (/^\/api\/admin\/chat\/conversations\/\d+\/typing-status$/.test(path)) return { user_typing: false }
   if (path === '/api/projects') return demoProjects
+  if (/^\/api\/projects\/(101|visual-101)$/.test(path)) {
+    return {
+      ...demoProjects[0],
+      public_id: 'visual-101',
+      user_id: 1,
+      waste_coefficient: 1,
+      repair_coefficient: 1,
+      apply_waste_to_plate: true,
+      apply_waste_to_edge: true,
+      apply_waste_to_operations: false,
+      use_area_calc_mode: false,
+      text_blocks: [],
+      price_policy: { sources: ['pinned', 'catalog_reference'], max_observation_age_days: 90, region_strict: false, aggregation: 'single', min_sources: 1 },
+      operation_price_policy: {
+        enabled: true,
+        sources: ['project_price_lists', 'own_observations', 'shared_observations'],
+        max_observation_age_days: 90,
+        region_strict: false,
+        aggregation: 'mean',
+        min_sources: 2,
+        allow_unverified: false,
+        max_variation: 0.33,
+      },
+    }
+  }
+  if (/^\/api\/projects\/(101|visual-101)\/(positions|fittings|expenses|revisions|normohour-sources)$/.test(path)) return []
   if (/^\/api\/projects\/\d+$/.test(path)) return demoProjectDetails
   if (/^\/api\/projects\/\d+\/positions$/.test(path)) return demoProjectPositions.map(position => ({ ...position }))
   if (/^\/api\/projects\/\d+\/fittings$/.test(path)) return demoProjectFittings
@@ -1580,8 +1606,25 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
   }
   if (/^\/api\/projects\/\d+\/operations$/.test(path)) {
     return [
-      { operation_id: 11, quantity: 14.5, unit: 'п.м.', amount: 2610, total_cost: 2610, is_valid: true },
-      { operation_id: 12, quantity: 22, unit: 'п.м.', amount: 2090, total_cost: 2090, is_valid: true },
+      {
+        operation_id: 11, quantity: 14.5, unit: 'п.м.', amount: 2610, total_cost: 2610, is_valid: true,
+        pricing: {
+          mode: 'policy', method: 'mean', issues: ['high_variation'],
+          parts: [{
+            material_id: 1, material_name: 'ЛДСП Egger W980 ST2 16 мм', quantity: 14.5, price: 180, unit: 'п.м.', method: 'mean', legacy: false,
+            min: 140, max: 220, variation: 0.36,
+            used: [
+              { organization_name: 'ООО «Раскрой-Урал»', source_price: 140, source_unit: 'п.м.', price: 140, observed_at: '2026-11-02' },
+              { organization_name: 'ИП Листов', source_price: 220, source_unit: 'п.м.', price: 220, observed_at: '2026-11-20' },
+            ],
+            rejected: [{}],
+          }],
+        },
+      },
+      {
+        operation_id: 12, quantity: 22, unit: 'п.м.', amount: 2090, total_cost: 2090, is_valid: true,
+        pricing: { mode: 'legacy_fallback', method: 'mean', issues: ['not_backed_by_price_base'], parts: [{ material_id: null, quantity: 22, price: 95, unit: 'п.м.', legacy: true }] },
+      },
     ]
   }
   if (path === '/api/pricing/labor/sources') {

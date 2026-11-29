@@ -562,6 +562,126 @@
                     </p>
                   </v-card-text>
                 </v-card>
+
+                <div class="psm-section-title mt-6">Цены операций</div>
+                <div class="psm-section-hint">
+                  Цена операции считается по базе цен: ценам организаций с подтверждением (прайс, ссылка или скриншот).
+                  Если подходящей цены нет, используется прежний способ и строка помечается «не обоснована базой цен».
+                </div>
+
+                <v-card variant="outlined" class="psm-content-card">
+                  <v-card-text>
+                    <v-switch
+                      v-model="projectData.operation_price_policy.enabled"
+                      label="Считать цены операций по базе цен"
+                      density="compact"
+                      color="primary"
+                      hide-details
+                    />
+                    <p v-if="!projectData.operation_price_policy.enabled" class="text-caption text-medium-emphasis mt-2 mb-0">
+                      Сейчас цены операций считаются прежним способом: прайс проекта, выбранная цена операции, последний прайс вашего поставщика.
+                    </p>
+
+                    <template v-if="projectData.operation_price_policy.enabled">
+                      <div class="psm-section-title mt-4 mb-1">Источники цен</div>
+                      <v-list density="compact" class="mb-3">
+                        <v-list-item v-for="(source, index) in projectData.operation_price_policy.sources" :key="source">
+                          <template #prepend>
+                            <span class="text-caption text-medium-emphasis mr-3">{{ index + 1 }}</span>
+                          </template>
+                          <v-list-item-title>{{ operationPriceSourceLabels[source] }}</v-list-item-title>
+                          <template #append>
+                            <v-btn icon="mdi-chevron-up" size="small" variant="text" :disabled="index === 0" :aria-label="`Поднять ${operationPriceSourceLabels[source]}`" @click="moveOperationPriceSource(index, -1)" />
+                            <v-btn icon="mdi-chevron-down" size="small" variant="text" :disabled="index === projectData.operation_price_policy.sources.length - 1" :aria-label="`Опустить ${operationPriceSourceLabels[source]}`" @click="moveOperationPriceSource(index, 1)" />
+                            <v-btn icon="mdi-close" size="small" variant="text" :aria-label="`Убрать ${operationPriceSourceLabels[source]}`" @click="removeOperationPriceSource(index)" />
+                          </template>
+                        </v-list-item>
+                      </v-list>
+                      <v-select
+                        v-model="newOperationPriceSource"
+                        :items="availableOperationPriceSources"
+                        item-title="title"
+                        item-value="value"
+                        label="Добавить источник"
+                        density="compact"
+                        clearable
+                        hide-details
+                        class="mb-4"
+                        @update:model-value="addOperationPriceSource"
+                      />
+
+                      <v-row dense>
+                        <v-col cols="12" md="6">
+                          <v-select
+                            v-model="projectData.operation_price_policy.aggregation"
+                            :items="priceAggregationOptions"
+                            item-title="title"
+                            item-value="value"
+                            label="Метод расчёта цены"
+                            density="compact"
+                          />
+                        </v-col>
+                        <v-col cols="12" md="6">
+                          <v-text-field
+                            v-model.number="projectData.operation_price_policy.min_sources"
+                            label="Минимум источников"
+                            type="number"
+                            min="1"
+                            step="1"
+                            density="compact"
+                            hint="При меньшем числе цена помечается предупреждением"
+                            persistent-hint
+                          />
+                        </v-col>
+                        <v-col cols="12" md="6">
+                          <v-text-field
+                            v-model.number="projectData.operation_price_policy.max_observation_age_days"
+                            label="Срок актуальности цены, дней"
+                            type="number"
+                            min="1"
+                            max="3650"
+                            step="1"
+                            density="compact"
+                          />
+                        </v-col>
+                        <v-col cols="12" md="6">
+                          <v-text-field
+                            v-model.number="operationMaxVariationPercent"
+                            label="Допустимый разброс цен, %"
+                            type="number"
+                            min="1"
+                            max="500"
+                            step="1"
+                            density="compact"
+                            hint="Коэффициент вариации; обычно 33%"
+                            persistent-hint
+                          />
+                        </v-col>
+                        <v-col cols="12" md="6">
+                          <v-switch
+                            v-model="projectData.operation_price_policy.region_strict"
+                            label="Только цены региона проекта"
+                            density="compact"
+                            color="primary"
+                            hide-details
+                          />
+                        </v-col>
+                        <v-col cols="12" md="6">
+                          <v-switch
+                            v-model="projectData.operation_price_policy.allow_unverified"
+                            label="Разрешить цены без подтверждения и старше срока"
+                            density="compact"
+                            color="warning"
+                            hide-details
+                          />
+                        </v-col>
+                      </v-row>
+                      <p class="text-caption text-medium-emphasis mt-3 mb-0">
+                        Цена «за лист» пересчитывается в ₽/м² по размеру листа материала детали. Цены без подтверждения при включённом разрешении помечаются в смете.
+                      </p>
+                    </template>
+                  </v-card-text>
+                </v-card>
               </div>
             </v-form>
 
@@ -624,7 +744,19 @@ interface Project {
     aggregation: 'single' | 'median' | 'min' | 'mean'
     min_sources: number
   }
+  operation_price_policy: OperationPricePolicy
   [key: string]: any
+}
+
+interface OperationPricePolicy {
+  enabled: boolean
+  sources: string[]
+  max_observation_age_days: number
+  region_strict: boolean
+  aggregation: 'single' | 'median' | 'min' | 'mean'
+  min_sources: number
+  allow_unverified: boolean
+  max_variation: number
 }
 
 interface CoefficientDescription {
@@ -668,7 +800,24 @@ const { smAndDown } = useDisplay()
 const isMobile = computed(() => smAndDown.value)
 
 // Local state
-const projectData = ref<Project>(JSON.parse(JSON.stringify(props.project)))
+// Server defaults are applied by the API; this fallback keeps old payloads (no policy) on the previous pricing.
+const defaultOperationPricePolicy: OperationPricePolicy = {
+  enabled: false,
+  sources: ['project_price_lists', 'own_observations', 'shared_observations'],
+  max_observation_age_days: 90,
+  region_strict: false,
+  aggregation: 'mean',
+  min_sources: 2,
+  allow_unverified: false,
+  max_variation: 0.33,
+}
+const projectData = ref<Project>({
+  ...JSON.parse(JSON.stringify(props.project)),
+  operation_price_policy: {
+    ...defaultOperationPricePolicy,
+    ...(props.project.operation_price_policy ?? {}),
+  },
+})
 const activeSettingsSection = ref(0)
 const isSaving = ref(false)
 const isLoadingDefaults = ref(false)
@@ -711,6 +860,44 @@ const pricePolicySourceLabels: Record<string, string> = {
   catalog_reference: 'Цена каталога',
 }
 const pricePolicySourceOptions = Object.entries(pricePolicySourceLabels).map(([value, title]) => ({ value, title }))
+
+const operationPriceSourceLabels: Record<string, string> = {
+  project_price_lists: 'Прайсы, привязанные к проекту',
+  own_observations: 'Мои цены',
+  shared_observations: 'Общие цены других пользователей',
+}
+const operationPriceSourceOptions = Object.entries(operationPriceSourceLabels).map(([value, title]) => ({ value, title }))
+const newOperationPriceSource = ref<string | null>(null)
+const availableOperationPriceSources = computed(() => operationPriceSourceOptions.filter(
+  source => !projectData.value.operation_price_policy.sources.includes(source.value),
+))
+const operationMaxVariationPercent = computed<number>({
+  get: () => Math.round((Number(projectData.value.operation_price_policy?.max_variation) || 0.33) * 100),
+  set: (value) => {
+    const percent = Number(value)
+    projectData.value.operation_price_policy.max_variation = Number.isFinite(percent) && percent > 0 ? percent / 100 : 0.33
+  },
+})
+
+const addOperationPriceSource = (source: string | null) => {
+  if (source && !projectData.value.operation_price_policy.sources.includes(source)) {
+    projectData.value.operation_price_policy.sources.push(source)
+  }
+  newOperationPriceSource.value = null
+}
+
+const removeOperationPriceSource = (index: number) => {
+  if (projectData.value.operation_price_policy.sources.length > 1) {
+    projectData.value.operation_price_policy.sources.splice(index, 1)
+  }
+}
+
+const moveOperationPriceSource = (index: number, direction: -1 | 1) => {
+  const nextIndex = index + direction
+  const sources = projectData.value.operation_price_policy.sources
+  if (nextIndex < 0 || nextIndex >= sources.length) return
+  ;[sources[index], sources[nextIndex]] = [sources[nextIndex]!, sources[index]!]
+}
 const newPricePolicySource = ref<string | null>(null)
 const availablePricePolicySources = computed(() => pricePolicySourceOptions.filter(
   source => !projectData.value.price_policy.sources.includes(source.value),
@@ -724,6 +911,14 @@ const syncProjectData = (source: Project) => {
     ...defaultPricePolicy,
     ...(projectData.value.price_policy ?? {}),
     sources: Array.isArray(sources) && sources.length ? sources : [...defaultPricePolicy.sources],
+  }
+  const operationSources = projectData.value.operation_price_policy?.sources
+  projectData.value.operation_price_policy = {
+    ...defaultOperationPricePolicy,
+    ...(projectData.value.operation_price_policy ?? {}),
+    sources: Array.isArray(operationSources) && operationSources.length
+      ? operationSources
+      : [...defaultOperationPricePolicy.sources],
   }
   projectData.value.valuation_date = projectData.value.valuation_date?.slice(0, 10) ?? null
   isDirty.value = false

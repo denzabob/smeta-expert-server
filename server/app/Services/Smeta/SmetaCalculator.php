@@ -17,6 +17,7 @@ use App\Services\FinishedProductFacadeRevisionRowAssembler;
 use App\Services\FinishedProductFacadeSnapshotPresenter;
 use App\Services\FinishedProductPositionSnapshotReader;
 use App\Services\OperationPricingSummaryService;
+use App\Services\OperationPolicyPriceResolver;
 use App\Services\ProjectMaterialPriceService;
 use Illuminate\Support\Collection;
 
@@ -39,13 +40,15 @@ class SmetaCalculator
     protected FinishedProductPositionSnapshotReader $finishedProductSnapshotReader;
     protected FinishedProductFacadeRevisionRowAssembler $finishedProductFacadeRevisionRowAssembler;
     protected FinishedProductFacadeSnapshotPresenter $finishedProductFacadeSnapshotPresenter;
+    protected OperationPolicyPriceResolver $operationPolicyPriceResolver;
 
     public function __construct(
         ?OperationPricingSummaryService $operationPricingSummaryService = null,
         ?OperationApplicationResolver $operationApplicationResolver = null,
         ?FinishedProductPositionSnapshotReader $finishedProductSnapshotReader = null,
         ?FinishedProductFacadeRevisionRowAssembler $finishedProductFacadeRevisionRowAssembler = null,
-        ?FinishedProductFacadeSnapshotPresenter $finishedProductFacadeSnapshotPresenter = null
+        ?FinishedProductFacadeSnapshotPresenter $finishedProductFacadeSnapshotPresenter = null,
+        ?OperationPolicyPriceResolver $operationPolicyPriceResolver = null
     )
     {
         $this->operationPricingSummaryService = $operationPricingSummaryService ?? app(OperationPricingSummaryService::class);
@@ -53,6 +56,7 @@ class SmetaCalculator
         $this->finishedProductSnapshotReader = $finishedProductSnapshotReader ?? app(FinishedProductPositionSnapshotReader::class);
         $this->finishedProductFacadeRevisionRowAssembler = $finishedProductFacadeRevisionRowAssembler ?? app(FinishedProductFacadeRevisionRowAssembler::class);
         $this->finishedProductFacadeSnapshotPresenter = $finishedProductFacadeSnapshotPresenter ?? app(FinishedProductFacadeSnapshotPresenter::class);
+        $this->operationPolicyPriceResolver = $operationPolicyPriceResolver ?? app(OperationPolicyPriceResolver::class);
     }
     /**
      * Получить коэффициент отходов для плитных материалов
@@ -697,8 +701,15 @@ class SmetaCalculator
                 }
 
                 $operationsMap[$key]['quantity'] += $row['quantity'];
+
+                // Количество по материалам: цена «за лист» зависит от размера листа материала.
+                $rowMaterialId = (int) ($row['context']['material_id'] ?? 0);
+                if ($rowMaterialId > 0) {
+                    $operationsMap[$key]['material_quantities'][$rowMaterialId] =
+                        ($operationsMap[$key]['material_quantities'][$rowMaterialId] ?? 0) + $row['quantity'];
+                }
             }
-            
+
             // 4. Загружаем manual operations с операциями
             $manualOperations = $project->manualOperations()
                 ->with('operation')
@@ -752,7 +763,24 @@ class SmetaCalculator
                 $unitMismatch = $this->hasUnitMismatch($pricingUnit, $resolvedPriceUnit);
                 $isValid = $effectivePrice !== null && !$unitMismatch;
                 $totalCost = $isValid ? round($entry['quantity'] * $costPerUnit, 2) : null;
-                
+                $pricing = null;
+
+                // Политика цен операций проекта: цена из базы цен, прежний способ — запасной.
+                $policyPrice = $this->operationPolicyPriceResolver->priceEntry(
+                    $project,
+                    $entry,
+                    $effectivePrice !== null ? (float) $effectivePrice : null,
+                    $resolvedPriceUnit,
+                );
+                if ($policyPrice !== null) {
+                    $pricing = $policyPrice['pricing'];
+                    $resolvedPriceUnit = $policyPrice['unit'];
+                    $unitMismatch = $pricing['mode'] !== 'policy' && $unitMismatch;
+                    $costPerUnit = (float) ($policyPrice['cost_per_unit'] ?? 0.0);
+                    $isValid = $policyPrice['is_valid'] && !$unitMismatch;
+                    $totalCost = $isValid ? $policyPrice['total'] : null;
+                }
+
                 $operationDto = new OperationAggregateDto(
                     id: $entry['operation_id'],
                     name: $entry['name'],
@@ -768,8 +796,9 @@ class SmetaCalculator
                     unit_mismatch: $unitMismatch,
                     pricing_unit: $pricingUnit,
                     resolved_price_unit: $resolvedPriceUnit,
+                    pricing: $pricing,
                 );
-                
+
                 $operationDtos[] = $operationDto;
             }
 

@@ -266,6 +266,7 @@ class ReportService
                     unit_mismatch: $operation->unit_mismatch,
                     pricing_unit: $operation->pricing_unit,
                     resolved_price_unit: $operation->resolved_price_unit,
+                    pricing: $operation->pricing,
                 );
             }
 

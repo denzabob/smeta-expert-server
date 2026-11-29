@@ -24,6 +24,7 @@ class OperationAggregateDto
         public bool $unit_mismatch = false,        // true = единица правила не совпала с единицей тарифа
         public ?string $pricing_unit = null,       // Ожидаемая единица тарифа для расчёта
         public ?string $resolved_price_unit = null,// Единица, пришедшая из resolver
+        public ?array $pricing = null,             // Обоснование цены по политике проекта (null = прежний способ)
     ) {}
 
     public function toArray(): array
@@ -44,6 +45,7 @@ class OperationAggregateDto
             'unit_mismatch' => $this->unit_mismatch,
             'pricing_unit' => $this->pricing_unit,
             'resolved_price_unit' => $this->resolved_price_unit,
+            'pricing' => $this->pricing,
         ];
     }
 }

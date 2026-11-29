@@ -48,6 +48,7 @@ class Project extends Model
         'price_confirmation_freshness_days',
         'valuation_date',
         'price_policy',
+        'operation_price_policy',
     ];
 
     // Автоматически загружать связанные данные при сериализации
@@ -64,6 +65,7 @@ class Project extends Model
         'price_confirmation_freshness_days' => 'integer',
         'valuation_date' => 'date',
         'price_policy' => 'array',
+        'operation_price_policy' => 'array',
         'use_area_calc_mode' => 'boolean',
         'apply_waste_to_plate' => 'boolean',
         'apply_waste_to_edge' => 'boolean',
@@ -81,6 +83,41 @@ class Project extends Model
             'aggregation' => 'single',
             'min_sources' => 1,
         ];
+    }
+
+    /**
+     * Operation price policy: same structure as the material policy plus
+     * - enabled: false keeps the previous operation pricing (existing projects);
+     * - allow_unverified: also use prices without evidence or older than the age limit;
+     * - max_variation: coefficient of variation above which a spread warning is shown.
+     */
+    public static function defaultOperationPricePolicy(): array
+    {
+        return [
+            'enabled' => true,
+            'sources' => ['project_price_lists', 'own_observations', 'shared_observations'],
+            'max_observation_age_days' => 90,
+            'region_strict' => false,
+            'aggregation' => 'mean',
+            'min_sources' => 2,
+            'allow_unverified' => false,
+            'max_variation' => 0.33,
+        ];
+    }
+
+    public function getOperationPricePolicyAttribute(mixed $value): array
+    {
+        if (is_string($value)) {
+            $value = json_decode($value, true);
+        }
+
+        $stored = is_array($value) ? $value : [];
+        $policy = array_replace(self::defaultOperationPricePolicy(), $stored);
+        if (!is_array($policy['sources'] ?? null) || $policy['sources'] === []) {
+            $policy['sources'] = self::defaultOperationPricePolicy()['sources'];
+        }
+
+        return $policy;
     }
 
     public function getPricePolicyAttribute(mixed $value): array

@@ -1065,6 +1065,22 @@
             >
               Ручная
             </v-chip>
+            <v-tooltip v-if="item.pricing" location="top" max-width="380">
+              <template #activator="{ props: pricingTip }">
+                <v-chip
+                  v-bind="pricingTip"
+                  size="x-small"
+                  class="ms-1"
+                  :color="operationPricingColor(item.pricing)"
+                  variant="tonal"
+                >
+                  {{ operationPricingLabel(item.pricing) }}
+                </v-chip>
+              </template>
+              <div class="operation-pricing-tip">
+                <div v-for="(line, index) in operationPricingLines(item.pricing)" :key="index">{{ line }}</div>
+              </div>
+            </v-tooltip>
           </template>
           <template v-slot:item.actions="{ item }">
             <v-icon
@@ -3539,6 +3555,16 @@ interface Project {
     aggregation: 'single' | 'median' | 'min' | 'mean'
     min_sources: number
   }
+  operation_price_policy: {
+    enabled: boolean
+    sources: string[]
+    max_observation_age_days: number
+    region_strict: boolean
+    aggregation: 'single' | 'median' | 'min' | 'mean'
+    min_sources: number
+    allow_unverified: boolean
+    max_variation: number
+  }
   billing_workspace?: {
     read_only: boolean
     reason?: string | null
@@ -3787,6 +3813,17 @@ const project = ref<Project>({
     region_strict: false,
     aggregation: 'single',
     min_sources: 1,
+  },
+  // Replaced by the project loaded from the API (server applies the real defaults).
+  operation_price_policy: {
+    enabled: false,
+    sources: ['project_price_lists', 'own_observations', 'shared_observations'],
+    max_observation_age_days: 90,
+    region_strict: false,
+    aggregation: 'mean',
+    min_sources: 2,
+    allow_unverified: false,
+    max_variation: 0.33,
   },
   billing_workspace: {
     read_only: false,
@@ -8590,6 +8627,97 @@ const operations = computed(() => {
   return ops
 })
 
+// ── Обоснование цены операции по политике проекта ─────────────────────────────
+interface OperationPricingUsedSource {
+  organization_name: string
+  source_price: number
+  source_unit: string
+  price: number
+  observed_at?: string | null
+  conversion_formula?: string | null
+}
+
+interface OperationPricingPart {
+  material_name?: string | null
+  price: number | null
+  unit?: string | null
+  method?: string
+  legacy: boolean
+  used?: OperationPricingUsedSource[]
+  rejected?: unknown[]
+  min?: number
+  max?: number
+  variation?: number | null
+}
+
+interface OperationPricing {
+  mode: 'policy' | 'mixed' | 'legacy_fallback'
+  method: string
+  issues: string[]
+  parts: OperationPricingPart[]
+}
+
+const operationPricingIssueLabels: Record<string, string> = {
+  insufficient_sources: 'источников меньше минимума',
+  high_variation: 'большой разброс цен',
+  unverified_sources: 'есть цены без подтверждения',
+  not_backed_by_price_base: 'не вся цена из базы цен',
+}
+
+const operationPricingMethodLabels: Record<string, string> = {
+  mean: 'среднее',
+  median: 'медиана',
+  min: 'минимум',
+  single: 'один источник',
+}
+
+function operationPricingLabel(pricing: OperationPricing): string {
+  if (pricing.mode === 'legacy_fallback') return 'Не обоснована'
+  if (pricing.mode === 'mixed') return 'Частично'
+  return pricing.issues.length ? 'База цен · !' : 'База цен'
+}
+
+function operationPricingColor(pricing: OperationPricing): string {
+  if (pricing.mode === 'legacy_fallback') return 'warning'
+  if (pricing.mode === 'mixed' || pricing.issues.length) return 'orange'
+  return 'success'
+}
+
+function formatPricingNumber(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '—'
+  return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(value)
+}
+
+function operationPricingLines(pricing: OperationPricing): string[] {
+  const lines: string[] = []
+  if (pricing.mode === 'legacy_fallback') {
+    lines.push('В базе цен нет подходящей цены — использован прежний способ расчёта.')
+  }
+  for (const part of pricing.parts) {
+    const prefix = part.material_name ? `${part.material_name}: ` : ''
+    if (part.legacy) {
+      if (pricing.mode !== 'legacy_fallback') lines.push(`${prefix}прежний способ, ${formatPricingNumber(part.price)} ₽`)
+      continue
+    }
+    const method = operationPricingMethodLabels[part.method ?? pricing.method] ?? part.method
+    lines.push(`${prefix}${formatPricingNumber(part.price)} ₽/${part.unit ?? ''} — ${method} по ${part.used?.length ?? 0} ист.`)
+    for (const source of part.used ?? []) {
+      const date = source.observed_at ? `, ${source.observed_at.split('-').reverse().join('.')}` : ''
+      const formula = source.conversion_formula ? ` (${source.conversion_formula})` : ''
+      lines.push(`  • ${source.organization_name}: ${formatPricingNumber(source.price)} ₽${formula}${date}`)
+    }
+    if (part.rejected?.length) lines.push(`  Не вошли: ${part.rejected.length} (срок, регион, подтверждение или единица)`)
+  }
+  // In full fallback the first line already says the price is not from the price base.
+  const issues = pricing.mode === 'legacy_fallback'
+    ? pricing.issues.filter((issue) => issue !== 'not_backed_by_price_base')
+    : pricing.issues
+  if (issues.length) {
+    lines.push(`Замечания: ${issues.map((issue) => operationPricingIssueLabels[issue] ?? issue).join(', ')}`)
+  }
+  return lines
+}
+
 const allOperations = ref<any[]>([]) // справочник
 const operationDialog = ref(false)
 const editingOperation = ref(false)
@@ -10450,6 +10578,12 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.operation-pricing-tip {
+  white-space: pre-wrap;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
 .project-read-only-alert {
   display: flex;
   align-items: center;

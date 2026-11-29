@@ -100,6 +100,7 @@ class ProjectController extends Controller
             'price_confirmation_freshness_days' => 'nullable|integer|min:1|max:365',
             'valuation_date' => 'nullable|date_format:Y-m-d',
             ...$this->materialPricePolicyValidationRules(),
+            ...$this->operationPricePolicyValidationRules(),
         ], $this->projectValidationMessages());
 
         // Получить пользовательские настройки (или создать если нет)
@@ -310,6 +311,7 @@ class ProjectController extends Controller
             'price_confirmation_freshness_days' => 'nullable|integer|min:1|max:365',
             'valuation_date' => 'nullable|date_format:Y-m-d',
             ...$this->materialPricePolicyValidationRules(),
+            ...$this->operationPricePolicyValidationRules(),
         ], $this->projectValidationMessages());
 
         if (array_key_exists('report_settings', $validated)) {
@@ -343,6 +345,22 @@ class ProjectController extends Controller
         }
 
         return null;
+    }
+
+    private function operationPricePolicyValidationRules(): array
+    {
+        return [
+            'operation_price_policy' => 'nullable|array:enabled,sources,max_observation_age_days,region_strict,aggregation,min_sources,allow_unverified,max_variation',
+            'operation_price_policy.enabled' => 'sometimes|required|boolean',
+            'operation_price_policy.sources' => 'sometimes|required|array|min:1|max:3',
+            'operation_price_policy.sources.*' => ['required', 'string', 'distinct', Rule::in(\App\Services\OperationPolicyPriceResolver::SOURCES)],
+            'operation_price_policy.max_observation_age_days' => 'sometimes|required|integer|min:1|max:3650',
+            'operation_price_policy.region_strict' => 'sometimes|required|boolean',
+            'operation_price_policy.aggregation' => ['sometimes', 'required', Rule::in(['single', 'median', 'min', 'mean'])],
+            'operation_price_policy.min_sources' => ['sometimes', 'required', 'integer', 'min:1', 'max:20'],
+            'operation_price_policy.allow_unverified' => 'sometimes|required|boolean',
+            'operation_price_policy.max_variation' => 'sometimes|required|numeric|min:0.01|max:5',
+        ];
     }
 
     private function materialPricePolicyValidationRules(): array
