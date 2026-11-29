@@ -48,7 +48,7 @@ final class AdminUserProjectsController extends Controller
     {
         $project = $this->projectsForUser($id)->where('public_id', $publicId)->firstOrFail();
         $project->load([
-            'region:id,name',
+            'region:id,region_name',
             'positions' => fn ($query) => $query->orderBy('id'),
             'positions.material:id,name',
             'positions.edgeMaterial:id,name',
@@ -64,7 +64,7 @@ final class AdminUserProjectsController extends Controller
         $data = [
             'project' => [
                 ...$project->only(['public_id', 'number', 'address', 'expert_name', 'created_at', 'updated_at', 'archived_at']),
-                'region' => $project->region?->name,
+                'region' => $project->region?->region_name,
             ],
             'positions' => $project->positions->map(fn ($position) => [
                 ...$position->only(['id', 'kind', 'width', 'length', 'quantity', 'edge_scheme']),

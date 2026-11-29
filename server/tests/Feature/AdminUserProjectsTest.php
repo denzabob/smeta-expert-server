@@ -6,6 +6,7 @@ use App\Models\Operation;
 use App\Models\Project;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class AdminUserProjectsTest extends TestCase
@@ -18,6 +19,11 @@ class AdminUserProjectsTest extends TestCase
         $user = User::factory()->create();
         $otherUser = User::factory()->create();
         $project = $this->makeProject($user, 'Тестовая смета');
+        $regionId = DB::table('regions')->insertGetId([
+            'region_name' => 'Регион для проверки просмотра',
+            'capital_city' => 'Тестовый город',
+        ]);
+        $project->update(['region_id' => $regionId]);
         $archived = $this->makeProject($user, 'Архивная смета');
         $archived->forceFill(['archived_at' => now()])->save();
         $otherProject = $this->makeProject($otherUser, 'Чужая смета');
@@ -47,6 +53,7 @@ class AdminUserProjectsTest extends TestCase
         $response = $this->getJson("$prefix/{$project->public_id}")
             ->assertOk()
             ->assertJsonPath('project.number', 'Тестовая смета')
+            ->assertJsonPath('project.region', 'Регион для проверки просмотра')
             ->assertJsonPath('positions.0.name', 'Полка')
             ->assertJsonPath('operations.0.name', 'Сверление')
             ->assertJsonPath('fittings.0.name', 'Петля')
@@ -56,7 +63,9 @@ class AdminUserProjectsTest extends TestCase
             ->assertJsonMissingPath('revisions.0.snapshot_json');
         $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
 
-        $this->getJson("$prefix/{$archived->public_id}")->assertOk();
+        $this->getJson("$prefix/{$archived->public_id}")
+            ->assertOk()
+            ->assertJsonPath('project.region', null);
         $this->getJson("$prefix/{$otherProject->public_id}")->assertNotFound();
         $this->patchJson("$prefix/{$project->public_id}", ['number' => 'Изменено'])->assertMethodNotAllowed();
         $this->assertSame('Тестовая смета', $project->fresh()->number);
