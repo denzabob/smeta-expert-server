@@ -76,6 +76,7 @@ server/tests/Feature/*
 !server/tests/Feature/PriceIndices/
 !server/tests/Feature/PriceIndices/**
 !server/tests/Feature/ProjectPublicIdTest.php
+!server/tests/Feature/ProjectPositionEdgeSchemeTest.php
 !server/tests/Feature/MaterialExactReuseTest.php
 !server/tests/Feature/MaterialCatalogVisibilityTest.php
 !server/tests/Feature/ProjectRegionUpdateTest.php

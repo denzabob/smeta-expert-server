@@ -80,48 +80,49 @@ export const getPositionPricePerM2Display = (item: PositionAmounts): { value: nu
   return null
 }
 
-export const isEdgeSideActive = (scheme?: string | null, side?: EdgeSide) => {
-  if (!scheme || scheme === 'none' || !side) return false
-
-  if (scheme === 'O') return true
-  if (scheme === '=') return side === 'top' || side === 'bottom'
-  if (scheme === '||') return side === 'left' || side === 'right'
-  if (scheme === 'long_one') return side === 'bottom'
-  if (scheme === 'short_one') return side === 'right'
-  if (scheme === 'L') return side === 'top' || side === 'left'
-  if (scheme === 'П') return side === 'top' || side === 'left' || side === 'right'
-
-  return false
-}
-
 export const EDGE_SIDES: EdgeSide[] = ['top', 'right', 'bottom', 'left']
 
-/** Стороны, оклеенные по схеме (для отрисовки и выбора нажатием) */
-export const getEdgeSidesForScheme = (scheme?: string | null): EdgeSide[] =>
-  EDGE_SIDES.filter((side) => isEdgeSideActive(scheme, side))
+// Верх и низ идут по длине, левая и правая стороны — по ширине.
+const edgeSchemes = {
+  none: { label: 'Без кромки', sides: [], icon: 'mdi-minus' },
+  O: { label: 'Вкруг', sides: EDGE_SIDES, icon: 'mdi-crop-square' },
+  top: { label: 'Только верх', sides: ['top'], icon: 'mdi-arrow-up' },
+  long_one: { label: 'Только низ', sides: ['bottom'], icon: 'mdi-arrow-down' },
+  left: { label: 'Только слева', sides: ['left'], icon: 'mdi-arrow-left' },
+  short_one: { label: 'Только справа', sides: ['right'], icon: 'mdi-arrow-right' },
+  '=': { label: 'Две длинные стороны', sides: ['top', 'bottom'], icon: 'mdi-arrow-left-right' },
+  '||': { label: 'Две короткие стороны', sides: ['right', 'left'], icon: 'mdi-arrow-up-down' },
+  L: { label: 'Верх и слева', sides: ['top', 'left'], icon: 'mdi-vector-square' },
+  top_right: { label: 'Верх и справа', sides: ['top', 'right'], icon: 'mdi-vector-square' },
+  bottom_left: { label: 'Низ и слева', sides: ['bottom', 'left'], icon: 'mdi-vector-square' },
+  bottom_right: { label: 'Низ и справа', sides: ['right', 'bottom'], icon: 'mdi-vector-square' },
+  П: { label: 'Три стороны, кроме нижней', sides: ['top', 'right', 'left'], icon: 'mdi-alpha-p-box-outline' },
+  right_bottom_left: { label: 'Три стороны, кроме верхней', sides: ['right', 'bottom', 'left'], icon: 'mdi-alpha-p-box-outline' },
+  top_right_bottom: { label: 'Три стороны, кроме левой', sides: ['top', 'right', 'bottom'], icon: 'mdi-alpha-p-box-outline' },
+  top_bottom_left: { label: 'Три стороны, кроме правой', sides: ['top', 'bottom', 'left'], icon: 'mdi-alpha-p-box-outline' },
+} satisfies Record<string, { label: string; sides: EdgeSide[]; icon: string }>
 
-/**
- * Схема по выбранным сторонам. Верх и низ — стороны по длине, левая и правая — по ширине.
- * Метраж кромки на сервере зависит только от числа сторон по длине и по ширине
- * (SmetaCalculator::calculateEdgePerimeter), поэтому любая раскладка сводится к схеме.
- * null — комбинации нет в модели (обе длины + одна ширина): сохранять её нельзя.
- */
-export const getEdgeSchemeForSides = (sides: readonly EdgeSide[]): string | null => {
-  const set = new Set(sides)
-  const lengthSides = Number(set.has('top')) + Number(set.has('bottom'))
-  const widthSides = Number(set.has('left')) + Number(set.has('right'))
-  const key = `${lengthSides}:${widthSides}`
-  const schemes: Record<string, string> = {
-    '0:0': 'none',
-    '2:2': 'O',
-    '2:0': '=',
-    '0:2': '||',
-    '1:0': 'long_one',
-    '0:1': 'short_one',
-    '1:1': 'L',
-    '1:2': 'П',
-  }
-  return schemes[key] ?? null
+export type EdgeScheme = keyof typeof edgeSchemes
+
+export const edgeSchemeOptions = (Object.keys(edgeSchemes) as EdgeScheme[]).map(value => ({
+  value,
+  ...edgeSchemes[value],
+}))
+
+const isEdgeScheme = (scheme?: string | null): scheme is EdgeScheme =>
+  !!scheme && Object.prototype.hasOwnProperty.call(edgeSchemes, scheme)
+
+export const getEdgeSidesForScheme = (scheme?: string | null): EdgeSide[] =>
+  isEdgeScheme(scheme) ? [...edgeSchemes[scheme].sides] : []
+
+export const isEdgeSideActive = (scheme?: string | null, side?: EdgeSide) =>
+  side !== undefined && getEdgeSidesForScheme(scheme).includes(side)
+
+export const getEdgeSchemeForSides = (sides: readonly EdgeSide[]): EdgeScheme => {
+  const selected = new Set(sides)
+  return edgeSchemeOptions.find(option =>
+    option.sides.length === selected.size && option.sides.every(side => selected.has(side)),
+  )?.value ?? 'none'
 }
 
 export const getEdgeSchemeSummary = (scheme?: string | null) => {
@@ -129,12 +130,18 @@ export const getEdgeSchemeSummary = (scheme?: string | null) => {
   if (scheme === 'O') return 'Кромка по периметру: верх, низ, левая и правая стороны'
   if (scheme === '=') return 'Кромка по двум длинным сторонам детали'
   if (scheme === '||') return 'Кромка по двум коротким сторонам детали'
-  if (scheme === 'long_one') return 'Кромка по одной длинной стороне детали'
-  if (scheme === 'short_one') return 'Кромка по одной короткой стороне детали'
+  if (scheme === 'long_one') return 'Кромка по нижней стороне детали'
+  if (scheme === 'short_one') return 'Кромка по правой стороне детали'
   if (scheme === 'L') return 'Кромка по схеме L: верх и левая сторона'
   if (scheme === 'П') return 'Кромка по схеме П: верх, левая и правая стороны'
-  return 'Схема не распознана'
+  if (!isEdgeScheme(scheme)) return 'Схема не распознана'
+  const names: Record<EdgeSide, string> = { top: 'верх', right: 'правая сторона', bottom: 'низ', left: 'левая сторона' }
+  return `Кромка: ${getEdgeSidesForScheme(scheme).map(side => names[side]).join(', ')}`
 }
+
+export const getEdgeLengthMeters = (scheme: string, width: number, length: number): number =>
+  getEdgeSidesForScheme(scheme).reduce((total, side) =>
+    total + (side === 'top' || side === 'bottom' ? length : width) / 1000, 0)
 
 /**
  * Превышает ли деталь размер листа. Разворот детали допускается:

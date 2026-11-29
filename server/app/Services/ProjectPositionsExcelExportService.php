@@ -105,6 +105,9 @@ class ProjectPositionsExcelExportService
                 ['long_one', 'Одна длинная сторона'],
                 ['short_one', 'Одна короткая сторона'],
             ];
+            foreach (EdgeProcessingService::ADDITIONAL_SCHEMES as $code => [, , $label]) {
+                $schemeRows[] = [$code, $label];
+            }
             foreach ($schemeRows as $rowIndex => $schemeRow) {
                 foreach ($schemeRow as $columnIndex => $value) {
                     $coordinate = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($columnIndex + 1) . ($rowIndex + 1);
@@ -112,7 +115,7 @@ class ProjectPositionsExcelExportService
                 }
             }
             $schemeSheet->getStyle('A1:B1')->getFont()->setBold(true);
-            $schemeSheet->getColumnDimension('A')->setWidth(18);
+            $schemeSheet->getColumnDimension('A')->setWidth(22);
             $schemeSheet->getColumnDimension('B')->setWidth(32);
 
             (new Xls($spreadsheet))->save('php://output');

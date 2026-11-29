@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   buildPositionPayload,
   detailExceedsSheet,
+  EDGE_SIDES,
   evaluateExpression,
+  getEdgeLengthMeters,
   getEdgeSchemeForSides,
   getEdgeSchemeSummary,
   getEdgeSidesForScheme,
@@ -112,24 +114,28 @@ describe('схема кромки', () => {
 })
 
 describe('выбор кромки по сторонам', () => {
-  it('каждая схема переводится в стороны и обратно в ту же схему', () => {
-    for (const scheme of ['none', 'O', '=', '||', 'long_one', 'short_one', 'L', 'П']) {
-      expect(getEdgeSchemeForSides(getEdgeSidesForScheme(scheme)), scheme).toBe(scheme)
+  it('все 16 наборов сторон имеют собственный сохраняемый код', () => {
+    const seen = new Set<string>()
+    for (let mask = 0; mask < 16; mask++) {
+      const sides = EDGE_SIDES.filter((_, index) => (mask & (1 << index)) !== 0)
+      const scheme = getEdgeSchemeForSides(sides)
+      seen.add(scheme)
+      expect(getEdgeSidesForScheme(scheme)).toEqual(sides)
     }
+    expect(seen.size).toBe(16)
   })
 
-  it('важно число сторон по длине и ширине, а не какие именно', () => {
-    expect(getEdgeSchemeForSides(['top'])).toBe('long_one')
+  it('сохранённые коды продолжают обозначать прежние стороны', () => {
     expect(getEdgeSchemeForSides(['bottom'])).toBe('long_one')
-    expect(getEdgeSchemeForSides(['left'])).toBe('short_one')
-    expect(getEdgeSchemeForSides(['bottom', 'right'])).toBe('L')
-    expect(getEdgeSchemeForSides(['bottom', 'left', 'right'])).toBe('П')
-    expect(getEdgeSchemeForSides([])).toBe('none')
+    expect(getEdgeSchemeForSides(['right'])).toBe('short_one')
+    expect(getEdgeSchemeForSides(['top', 'left'])).toBe('L')
+    expect(getEdgeSchemeForSides(['left', 'top', 'right'])).toBe('П')
   })
 
-  it('обе длины и одна ширина — схемы нет', () => {
-    expect(getEdgeSchemeForSides(['top', 'bottom', 'left'])).toBeNull()
-    expect(getEdgeSchemeForSides(['top', 'bottom', 'right'])).toBeNull()
+  it('метраж трёх сторон учитывает число торцов по ширине и длине', () => {
+    expect(getEdgeLengthMeters('right_bottom_left', 500, 800)).toBeCloseTo(1.8)
+    expect(getEdgeLengthMeters('top_right_bottom', 500, 800)).toBeCloseTo(2.1)
+    expect(getEdgeLengthMeters('top_bottom_left', 500, 800)).toBeCloseTo(2.1)
   })
 
   it('неизвестная схема — без сторон', () => {

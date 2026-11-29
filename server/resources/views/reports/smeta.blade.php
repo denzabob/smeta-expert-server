@@ -835,7 +835,9 @@
           'short_one' => 'Одна короткая сторона',
           'none' => '',
         ];
-        return $schemes[$code] ?? ($code && $code !== '—' ? $code : '');
+        return $schemes[$code]
+          ?? \App\Services\EdgeProcessingService::ADDITIONAL_SCHEMES[$code][2]
+          ?? ($code && $code !== '—' ? $code : '');
       }
     @endphp
 

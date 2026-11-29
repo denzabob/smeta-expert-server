@@ -6,6 +6,7 @@ use App\Models\Material;
 use App\Models\OperationApplicationRule;
 use App\Models\Project;
 use App\Models\ProjectPosition;
+use App\Services\EdgeProcessingService;
 use Illuminate\Support\Collection;
 
 class OperationApplicationResolver
@@ -322,19 +323,7 @@ class OperationApplicationResolver
         int $quantity,
         string $scheme
     ): float {
-        $widthM = $widthMm / 1000;
-        $lengthM = $lengthMm / 1000;
-
-        return match ($scheme) {
-            'O' => 2 * ($widthM + $lengthM) * $quantity,
-            '=' => 2 * $lengthM * $quantity,
-            '||' => 2 * $widthM * $quantity,
-            'L' => ($widthM + $lengthM) * $quantity,
-            'П' => (2 * $widthM + $lengthM) * $quantity,
-            'long_one' => $lengthM * $quantity,
-            'short_one' => $widthM * $quantity,
-            default => 0.0,
-        };
+        return (EdgeProcessingService::calculatePositionLength($scheme, $widthMm / 1000, $lengthMm / 1000) ?? 0) * $quantity;
     }
 
     private function materialThicknessMm(Material $material): ?float

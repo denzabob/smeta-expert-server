@@ -11,6 +11,7 @@ use App\Models\Operation;
 use App\Models\OperationPrice;
 use App\Models\Project;
 use App\Models\ProjectPosition;
+use App\Services\EdgeProcessingService;
 use App\Services\FinishedProductFacadeRevisionRowAssembler;
 use App\Services\FinishedProductFacadeSnapshotPresenter;
 use App\Services\FinishedProductPositionSnapshotReader;
@@ -484,24 +485,12 @@ class SmetaCalculator
      * @param float $widthMm Ширина детали (мм)
      * @param float $lengthMm Длина детали (мм)
      * @param int $quantity Количество
-     * @param string $scheme Схема кромки (O, =, ||, L, П, long_one, short_one)
+     * @param string $scheme Схема кромки
      * @return float Периметр в метрах
      */
     private function calculateEdgePerimeter(float $widthMm, float $lengthMm, int $quantity, string $scheme): float
     {
-        $widthM = $widthMm / 1000;
-        $lengthM = $lengthMm / 1000;
-
-        return match ($scheme) {
-            'O' => 2 * ($widthM + $lengthM) * $quantity,              // Вкруг
-            '=' => 2 * $lengthM * $quantity,                           // Параллельно длине
-            '||' => 2 * $widthM * $quantity,                           // Параллельно ширине
-            'L' => ($widthM + $lengthM) * $quantity,                   // Г-образно
-            'П' => (2 * $widthM + $lengthM) * $quantity,               // П-образно
-            'long_one' => $lengthM * $quantity,                        // Одна длинная сторона
-            'short_one' => $widthM * $quantity,                        // Одна короткая сторона
-            default => 0,
-        };
+        return (EdgeProcessingService::calculatePositionLength($scheme, $widthMm / 1000, $lengthMm / 1000) ?? 0) * $quantity;
     }
 
     /**

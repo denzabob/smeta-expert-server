@@ -1,6 +1,6 @@
 import axios from 'axios';
 import type { Router } from 'vue-router'
-import { getDevVisualApiMock, isDevVisualAuthEnabled } from '@/dev/visualAcceptance'
+import { getDevVisualApiMock, isDevVisualAuthEnabled, updateDevVisualPosition } from '@/dev/visualAcceptance'
 import { isTechnicalMessage, messageForStatus } from './userMessage'
 
 // Диагностические логи запросов — только в режиме разработки.
@@ -83,6 +83,16 @@ export function setupAxiosInterceptors(options: AxiosAuthInterceptorOptions) {
         hasCsrfToken: !!csrfToken,
       });
       
+      const demoPosition = updateDevVisualPosition(config.method, config.url, config.data)
+      if (demoPosition) {
+        config.adapter = async request => ({
+          data: demoPosition,
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config: request,
+        })
+      }
       return config;
     },
     error => {

@@ -38,6 +38,14 @@ class ProjectPosition extends Model
         'П',
         'long_one',
         'short_one',
+        'top',
+        'left',
+        'top_right',
+        'bottom_left',
+        'bottom_right',
+        'right_bottom_left',
+        'top_right_bottom',
+        'top_bottom_left',
     ];
 
     protected $fillable = [

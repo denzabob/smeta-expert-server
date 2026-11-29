@@ -103,6 +103,17 @@ const demoProjectPositions = [
   },
 ]
 
+export function updateDevVisualPosition(method?: string, url?: string, data?: unknown) {
+  if (!isDevVisualAuthEnabled || method?.toLowerCase() !== 'put' || !url || !data || typeof data !== 'object') return
+
+  const match = normalizeApiPath(url).match(/^\/api\/project-positions\/(\d+)$/)
+  const position = demoProjectPositions.find(item => item.id === Number(match?.[1]))
+  if (!position) return
+
+  Object.assign(position, data)
+  return { ...position }
+}
+
 const demoProjectFittings = [
   { id: 1101, project_id: 101, name: 'Петля с доводчиком', quantity: 8, unit: 'шт.', unit_price: 180, total_price: 1440 },
   { id: 1102, project_id: 101, name: 'Направляющая скрытого монтажа', quantity: 3, unit: 'компл.', unit_price: 1450, total_price: 4350 },
@@ -1326,7 +1337,7 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
   if (/^\/api\/admin\/chat\/conversations\/\d+\/typing-status$/.test(path)) return { user_typing: false }
   if (path === '/api/projects') return demoProjects
   if (/^\/api\/projects\/\d+$/.test(path)) return demoProjectDetails
-  if (/^\/api\/projects\/\d+\/positions$/.test(path)) return demoProjectPositions
+  if (/^\/api\/projects\/\d+\/positions$/.test(path)) return demoProjectPositions.map(position => ({ ...position }))
   if (/^\/api\/projects\/\d+\/fittings$/.test(path)) return demoProjectFittings
   if (/^\/api\/projects\/\d+\/expenses$/.test(path)) return demoProjectExpenses
   if (/^\/api\/projects\/\d+\/labor-works$/.test(path)) return { data: demoProjectLaborWorks }

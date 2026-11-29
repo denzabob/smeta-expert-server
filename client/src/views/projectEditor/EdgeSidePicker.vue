@@ -1,8 +1,4 @@
 <template>
-  <!--
-    Выбор кромки нажатием на стороны детали. Верх и низ — стороны по длине, левая и правая — по ширине.
-    Сохраняется существующая схема (edge_scheme): расчёт и сервер не меняются.
-  -->
   <div class="edge-picker" :class="{ 'edge-picker--disabled': disabled }">
     <div class="edge-picker__canvas">
       <span class="edge-picker__dim edge-picker__dim--top">{{ dimLabel('Длина', length) }}</span>
@@ -25,12 +21,11 @@
         </div>
       </div>
     </div>
-    <p v-if="unsupportedMessage" class="edge-picker__message" role="alert">{{ unsupportedMessage }}</p>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { EDGE_SIDES, getEdgeSchemeForSides, getEdgeSidesForScheme, type EdgeSide } from './positionMath'
 
 const props = withDefaults(
@@ -45,35 +40,13 @@ const props = withDefaults(
 
 const emit = defineEmits<{ (e: 'update:scheme', scheme: string): void }>()
 
-// Какие именно стороны выбрал человек. Схема хранит только их число по длине и ширине,
-// поэтому пока окно открыто, показываем выбор человека, а не «каноническую» раскладку схемы.
-const localSides = ref<EdgeSide[]>(getEdgeSidesForScheme(props.scheme))
-const unsupportedMessage = ref('')
-
-watch(
-  () => props.scheme,
-  (scheme) => {
-    if (getEdgeSchemeForSides(localSides.value) !== (scheme || 'none')) {
-      localSides.value = getEdgeSidesForScheme(scheme)
-    }
-    unsupportedMessage.value = ''
-  },
-)
-
-const activeSides = computed(() => new Set(localSides.value))
+const activeSides = computed(() => new Set(getEdgeSidesForScheme(props.scheme)))
 
 function toggle(side: EdgeSide) {
-  const next = activeSides.value.has(side)
-    ? localSides.value.filter((item) => item !== side)
-    : [...localSides.value, side]
-  const scheme = getEdgeSchemeForSides(next)
-  if (!scheme) {
-    unsupportedMessage.value = 'Две длинные и одна короткая сторона в расчёте не поддерживаются. Выберите все четыре стороны или «П».'
-    return
-  }
-  unsupportedMessage.value = ''
-  localSides.value = next
-  emit('update:scheme', scheme)
+  const next = new Set(activeSides.value)
+  if (next.has(side)) next.delete(side)
+  else next.add(side)
+  emit('update:scheme', getEdgeSchemeForSides([...next]))
 }
 
 const toMm = (value: number | string | null | undefined) => {
@@ -249,10 +222,4 @@ const boxStyle = computed(() => {
   background: rgba(var(--v-theme-primary), 0.55);
 }
 
-.edge-picker__message {
-  margin: 0;
-  color: rgb(var(--v-theme-warning));
-  font-size: var(--font-size-small);
-  line-height: 1.4;
-}
 </style>

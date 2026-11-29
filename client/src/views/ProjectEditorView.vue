@@ -612,7 +612,7 @@
               />
               <div class="pd-edge__fields">
                 <v-select
-                  v-model="selectedPosition.edge_scheme"
+                  :model-value="selectedPosition.edge_scheme"
                   :items="edgeSchemeOptions"
                   item-title="label"
                   item-value="value"
@@ -3479,7 +3479,9 @@ import { confirmAction } from '@/composables/useConfirm'
 import {
   buildPositionPayload,
   detailExceedsSheet,
+  edgeSchemeOptions,
   evaluateExpression,
+  getEdgeLengthMeters,
   getEdgeSchemeSummary,
   getPositionAreaTotal,
   getPositionPricePerM2Display,
@@ -4913,18 +4915,6 @@ const revisionHeaders = [
   { title: 'Действия', key: 'actions', sortable: false }
 ]
 
-// === Схемы кромки ===
-const edgeSchemeOptions = [
-  { value: 'none', label: 'Без кромки', icon: 'mdi-minus' },
-  { value: 'O', label: 'Вкруг', icon: 'mdi-crop-square' },
-  { value: '=', label: 'Две длинные стороны', icon: 'mdi-arrow-left-right' },
-  { value: '||', label: 'Две короткие стороны', icon: 'mdi-arrow-up-down' },
-  { value: 'long_one', label: 'Одна длинная сторона', icon: 'mdi-arrow-right' },
-  { value: 'short_one', label: 'Одна короткая сторона', icon: 'mdi-arrow-down' },
-  { value: 'L', label: 'Г-образно', icon: 'mdi-vector-square' },
-  { value: 'П', label: 'П-образно', icon: 'mdi-alpha-p-box-outline' },
-]
-
 // === Диалоги ===
 const positionDialog = ref(false)
 const fittingDialog = ref(false)
@@ -5419,20 +5409,7 @@ const getEdgeDetailsForMaterial = (edgeMaterialId: number) => {
     if (!pos.edge_material_id || pos.edge_material_id !== edgeMaterialId) return
     if (!pos.edge_scheme || pos.edge_scheme === 'none') return
     
-    const widthM = (pos.width || 0) / 1000
-    const lengthM = (pos.length || 0) / 1000
-    
-    // Рассчитываем периметр одной детали
-    let perimeterOne = 0
-    switch (pos.edge_scheme) {
-      case 'O': perimeterOne = 2 * (widthM + lengthM); break
-      case '=': perimeterOne = 2 * lengthM; break
-      case '||': perimeterOne = 2 * widthM; break
-      case 'L': perimeterOne = widthM + lengthM; break
-      case 'П': perimeterOne = 2 * widthM + lengthM; break
-      case 'long_one': perimeterOne = lengthM; break
-      case 'short_one': perimeterOne = widthM; break
-    }
+    const perimeterOne = getEdgeLengthMeters(pos.edge_scheme, pos.width || 0, pos.length || 0)
     
     const totalLength = perimeterOne * (pos.quantity || 0)
     
@@ -6345,54 +6322,64 @@ const clonePosition = async (item: Position) => {
 }
 
 const updatePositionField = async (item: Position, field: string, value: any) => {
+  if (field === 'width' || field === 'length') {
+    value = parseFloat(value) || 0
+  } else if (field === 'quantity') {
+    value = parseInt(value) || 1
+  }
+  if (field === 'edge_scheme' && (!value || value === 'none')) {
+    return updatePositionFields(item, { edge_scheme: 'none', edge_material_id: null })
+  }
+  return updatePositionFields(item, { [field]: value })
+}
+
+const positionFieldSaves = new Map<number, Promise<void>>()
+
+const updatePositionFields = (item: Position, payload: Partial<Position>) => {
   if (guardReadOnlyAction()) return
 
-  if (!item.id) {
+  const id = item.id
+  if (!id) {
     showNotification('Сначала сохраните позицию через диалог', 'warning')
     return
   }
 
-  const payload: any = {}
-  if (field === 'width' || field === 'length') {
-    payload[field] = parseFloat(value) || 0
-    ;(item as any)[field] = payload[field]
-  } else if (field === 'quantity') {
-    payload[field] = parseInt(value as any) || 1
-    ;(item as any)[field] = payload[field]
-  } else {
-    payload[field] = value
-    ;(item as any)[field] = value
-  }
-  if (field === 'edge_scheme' && (!value || value === 'none')) {
-    payload.edge_scheme = 'none'
-    payload.edge_material_id = null
-    item.edge_scheme = 'none'
-    item.edge_material_id = null
-  }
-
+  Object.assign(item, payload)
   const trackForDrawer = positionDrawer.value
   if (trackForDrawer) drawerSaveState.pending += 1
-  try {
-    const response = await api.put(`/api/project-positions/${item.id}`, payload)
-    if (response?.data && typeof response.data === 'object') {
-      Object.assign(item, response.data)
-    }
-    if (trackForDrawer) drawerSaveState.saved += 1
-    // trigger operations recalculation after position change
-    scheduleRecalc()
-  } catch (e: any) {
-    if (trackForDrawer) drawerSaveState.failed += 1
-    if (showBillingLockedError(e)) return
 
-    console.error(e)
-    showNotification('Ошибка сохранения позиции', 'error')
-    await fetchData()
-  } finally {
-    if (trackForDrawer) {
-      drawerSaveState.pending -= 1
-      reportDrawerSaveState()
+  // Ответ содержит всю позицию. Промежуточный ответ не должен перезаписать более свежий ввод.
+  const previousSave = positionFieldSaves.get(id) ?? Promise.resolve()
+  const save: Promise<void> = previousSave.then(async () => {
+    try {
+      const response = await api.put(`/api/project-positions/${id}`, payload)
+      if (positionFieldSaves.get(id) === save && response?.data && typeof response.data === 'object') {
+        mergeUpdatedPosition(response.data)
+      }
+      if (trackForDrawer) drawerSaveState.saved += 1
+      scheduleRecalc()
+    } catch (e: any) {
+      if (trackForDrawer) drawerSaveState.failed += 1
+      if (showBillingLockedError(e)) return
+
+      console.error(e)
+      showNotification('Ошибка сохранения позиции', 'error')
+      if (positionFieldSaves.get(id) === save) {
+        await fetchData()
+        if (selectedPosition.value?.id === id) {
+          selectedPosition.value = positions.value.find(position => position.id === id) ?? null
+        }
+      }
+    } finally {
+      if (positionFieldSaves.get(id) === save) positionFieldSaves.delete(id)
+      if (trackForDrawer) {
+        drawerSaveState.pending -= 1
+        reportDrawerSaveState()
+      }
     }
-  }
+  })
+  positionFieldSaves.set(id, save)
+  return save
 }
 
 const applyingDetailTypePositionIds = ref<Set<number>>(new Set())
@@ -6493,34 +6480,18 @@ const getEdgeSchemeHintClass = (dimension: 'width' | 'length') => {
   if (positionFormModel.value.kind !== 'panel') return ''
 
   const scheme = positionFormModel.value.edge_scheme
-  if (!scheme || scheme === 'none') return ''
-
-  if (scheme === 'O') {
-    return dimension === 'width' ? 'edge-hint edge-hint-width-tb' : 'edge-hint edge-hint-length-lr'
-  }
-
-  if (scheme === '=') {
-    return dimension === 'width' ? 'edge-hint edge-hint-width-tb' : ''
-  }
-
-  if (scheme === '||') {
-    return dimension === 'length' ? 'edge-hint edge-hint-length-lr' : ''
-  }
-
-  if (scheme === 'long_one') {
-    return dimension === 'width' ? 'edge-hint edge-hint-width-bottom' : ''
-  }
-
-  if (scheme === 'short_one') {
-    return dimension === 'length' ? 'edge-hint edge-hint-length-right' : ''
-  }
-
-  if (scheme === 'L') {
-    return dimension === 'width' ? 'edge-hint edge-hint-width-top' : 'edge-hint edge-hint-length-left'
-  }
-
-  if (scheme === 'П') {
-    return dimension === 'width' ? 'edge-hint edge-hint-width-top' : 'edge-hint edge-hint-length-lr'
+  if (dimension === 'width') {
+    const top = isEdgeSideActive(scheme, 'top')
+    const bottom = isEdgeSideActive(scheme, 'bottom')
+    if (top && bottom) return 'edge-hint edge-hint-width-tb'
+    if (top) return 'edge-hint edge-hint-width-top'
+    if (bottom) return 'edge-hint edge-hint-width-bottom'
+  } else {
+    const left = isEdgeSideActive(scheme, 'left')
+    const right = isEdgeSideActive(scheme, 'right')
+    if (left && right) return 'edge-hint edge-hint-length-lr'
+    if (left) return 'edge-hint edge-hint-length-left'
+    if (right) return 'edge-hint edge-hint-length-right'
   }
 
   return ''
@@ -6569,24 +6540,14 @@ const openPositionDrawer = (item: Position) => {
 
 const handleDrawerEdgeSchemeChange = (item: Position, value: string | null) => {
   updatePositionField(item, 'edge_scheme', value)
-  if (!value || value === 'none') {
-    updatePositionField(item, 'edge_material_id', null)
-  }
 }
 
-const toggleSelectedPositionDimensions = async () => {
-  if (!selectedPosition.value) return
+const toggleSelectedPositionDimensions = () => {
+  const item = selectedPosition.value
+  if (!item) return
 
-  const width = selectedPosition.value.width || 0
-  const length = selectedPosition.value.length || 0
-
-  selectedPosition.value.width = length
-  selectedPosition.value.length = width
-
-  await Promise.all([
-    updatePositionField(selectedPosition.value, 'width', selectedPosition.value.width),
-    updatePositionField(selectedPosition.value, 'length', selectedPosition.value.length),
-  ])
+  const save = updatePositionFields(item, { width: Number(item.length) || 0, length: Number(item.width) || 0 })
+  if (save) drawerDimensionCalc.value = { width: emptyDimensionCalcState(), length: emptyDimensionCalcState() }
 }
 
 const handlePositionRowClick = (event: MouseEvent, row: { item: Position }) => {
@@ -9015,37 +8976,7 @@ const edgeData = computed(() => {
       const material = materials.value.find(m => m.id === pos.edge_material_id)
       if (!material || material.type !== 'edge') return
       
-      // Рассчитываем периметр для обработки (в зависимости от схемы)
-      let perimeterMeters = 0
-      const widthM = (pos.width || 0) / 1000
-      const lengthM = (pos.length || 0) / 1000
-      const qty = pos.quantity || 0
-      
-      switch (pos.edge_scheme) {
-        case 'O': // Вкруг
-          perimeterMeters = 2 * (widthM + lengthM) * qty
-          break
-        case '=': // Параллельно длине (две длинные стороны)
-          perimeterMeters = 2 * lengthM * qty
-          break
-        case '||': // Параллельно ширине (две короткие стороны)
-          perimeterMeters = 2 * widthM * qty
-          break
-        case 'L': // Г-образно (две смежные стороны)
-          perimeterMeters = (widthM + lengthM) * qty
-          break
-        case 'П': // П-образно (три стороны)
-          perimeterMeters = (2 * widthM + lengthM) * qty
-          break
-        case 'long_one': // Одна длинная сторона
-          perimeterMeters = lengthM * qty
-          break
-        case 'short_one': // Одна короткая сторона
-          perimeterMeters = widthM * qty
-          break
-        default:
-          perimeterMeters = 0
-      }
+      const perimeterMeters = getEdgeLengthMeters(pos.edge_scheme, pos.width || 0, pos.length || 0) * (pos.quantity || 0)
       
       if (!edgeMap.has(pos.edge_material_id)) {
         edgeMap.set(pos.edge_material_id, {

@@ -41,30 +41,23 @@ describe('EdgeSidePicker', () => {
     expect(p.active()).toEqual(['top', 'right', 'left'])
   })
 
-  it('нажатие на сторону добавляет и убирает кромку, отдавая существующую схему', async () => {
+  it('нажатие на сторону добавляет и убирает кромку в том числе в трёхсторонней схеме', async () => {
     const p = mountPicker('none')
     await p.click('top')
     await p.click('bottom')
     await p.click('left')
-    expect(p.emitted).toEqual(['long_one', '=', null].filter(Boolean))
-    expect(p.root.querySelector('[role="alert"]')?.textContent).toContain('не поддерживаются')
-    expect(p.active()).toEqual(['top', 'bottom'])
+    expect(p.emitted).toEqual(['top', '=', 'top_bottom_left'])
+    expect(p.active()).toEqual(['top', 'bottom', 'left'])
 
-    // Убираем верх, затем добавляем обе короткие: низ + левая + правая = «П»
     await p.click('top')
-    await p.click('left')
     await p.click('right')
-    expect(p.emitted.slice(-3)).toEqual(['long_one', 'L', 'П'])
+    expect(p.emitted.slice(-2)).toEqual(['bottom_left', 'right_bottom_left'])
     expect(p.active()).toEqual(['right', 'bottom', 'left'])
-    expect(p.root.querySelector('[role="alert"]')).toBeNull()
   })
 
-  it('держит выбранные стороны, а не «каноническую» раскладку схемы', async () => {
-    const p = mountPicker('none')
-    await p.click('top')
-    // long_one по умолчанию рисуется снизу, но человек выбрал верх
-    expect(p.scheme.value).toBe('long_one')
-    expect(p.active()).toEqual(['top'])
+  it('восстанавливает точный набор сторон по сохранённому коду', () => {
+    const p = mountPicker('bottom_right')
+    expect(p.active()).toEqual(['right', 'bottom'])
   })
 
   it('схема, изменённая извне (через список), перерисовывает стороны', async () => {
