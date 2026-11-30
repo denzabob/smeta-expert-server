@@ -26,6 +26,16 @@ class PriceImport extends Model
         'status',
         'file_path',
         'storage_disk',
+        'organization_name',
+        'price_date',
+        'source_url',
+        'region_id',
+        'visibility',
+        'evidence_record_id',
+    ];
+
+    protected $casts = [
+        'price_date' => 'date',
     ];
 
     protected $hidden = ['file_path', 'storage_disk'];

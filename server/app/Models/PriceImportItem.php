@@ -22,6 +22,7 @@ class PriceImportItem extends Model
         'unit',
         'parsed_operation_hint',
         'status',
+        'observation_id',
     ];
 
     protected $casts = [

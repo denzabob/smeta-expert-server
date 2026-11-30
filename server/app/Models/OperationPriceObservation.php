@@ -18,6 +18,8 @@ class OperationPriceObservation extends Model
     public const ORIGIN_MANUAL = 'manual';
     public const ORIGIN_PRICE_LIST = 'price_list';
     public const ORIGIN_LEGACY_SOURCE = 'legacy_source';
+    /** Row of a price import (PriceImportsView) linked to an operation. */
+    public const ORIGIN_IMPORT = 'import';
 
     /** Source unit equals the operation unit. */
     public const CONVERSION_IDENTITY = 'identity';

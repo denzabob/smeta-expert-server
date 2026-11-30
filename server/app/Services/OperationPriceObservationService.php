@@ -10,6 +10,8 @@ use App\Models\GenericEvidenceAsset;
 use App\Models\Operation;
 use App\Models\OperationPrice;
 use App\Models\OperationPriceObservation;
+use App\Models\PriceImport;
+use App\Models\PriceImportItem;
 use App\Models\PriceImportSession;
 use App\Models\PriceListVersion;
 use App\Models\UserSettings;
@@ -254,6 +256,127 @@ class OperationPriceObservationService
                 ->where('price_list_version_id', $version->id)
                 ->whereNotNull('file_path')
                 ->exists();
+    }
+
+    /**
+     * Price-base observation for a price-import row linked to an operation.
+     * The whole import shares one evidence record (its file and/or link).
+     */
+    public function syncFromImportItem(PriceImportItem $item, Operation $operation, int $userId): OperationPriceObservation
+    {
+        $import = $item->import()->firstOrFail();
+        $evidenceRecordId = $this->importEvidenceRecordId($import, $userId);
+        $documented = !empty($import->file_path) || !empty($import->source_url);
+
+        $attributes = [
+            'operation_id' => $operation->id,
+            'observed_by_user_id' => $userId,
+            'visibility' => $import->visibility === OperationPriceObservation::VISIBILITY_PRIVATE
+                ? OperationPriceObservation::VISIBILITY_PRIVATE
+                : OperationPriceObservation::VISIBILITY_SHARED,
+            'origin' => OperationPriceObservation::ORIGIN_IMPORT,
+            'organization_name' => mb_substr((string) ($import->organization_name ?: 'Импорт прайса'), 0, 255),
+            'source_price' => (float) $item->value,
+            'source_unit' => trim((string) $item->unit),
+            'currency' => 'RUB',
+            'conversion_method' => OperationPriceObservation::CONVERSION_IDENTITY,
+            'conversion_factor' => 1.0,
+            'price_per_unit' => (float) $item->value,
+            'region_id' => $import->region_id,
+            'observed_at' => $import->price_date ?? $import->created_at ?? now(),
+            'source_url' => $import->source_url,
+            'evidence_record_id' => $evidenceRecordId,
+            'is_documented' => $documented,
+        ];
+
+        $observation = $item->observation_id
+            ? OperationPriceObservation::query()->find($item->observation_id)
+            : null;
+
+        if ($observation) {
+            $observation->update($attributes);
+        } else {
+            $observation = OperationPriceObservation::create($attributes);
+            if ($evidenceRecordId !== null) {
+                EvidenceLink::create([
+                    'evidence_record_id' => $evidenceRecordId,
+                    'linkable_type' => self::LINK_TYPE,
+                    'linkable_id' => $observation->id,
+                    'relation_type' => 'primary',
+                ]);
+            }
+        }
+
+        return $observation;
+    }
+
+    public function forgetImportItem(PriceImportItem $item): void
+    {
+        if ($item->observation_id === null) {
+            return;
+        }
+
+        $observation = OperationPriceObservation::query()->find($item->observation_id);
+        if ($observation) {
+            $this->deleteWithLinks($observation);
+        }
+    }
+
+    /**
+     * One evidence record per import: the uploaded price list file (referenced, not
+     * copied) and/or the link to the price list. Null when the import has neither.
+     */
+    private function importEvidenceRecordId(PriceImport $import, int $userId): ?int
+    {
+        if ($import->evidence_record_id !== null) {
+            return (int) $import->evidence_record_id;
+        }
+
+        if (empty($import->file_path) && empty($import->source_url)) {
+            return null;
+        }
+
+        $record = EvidenceRecord::create([
+            'uuid' => (string) Str::uuid(),
+            'cost_component' => 'operation',
+            'source_type' => $import->file_path ? SourceType::DOCUMENT : SourceType::SUPPLIER_WEBSITE,
+            'capture_method' => $import->file_path ? CaptureMethod::FILE_UPLOAD : CaptureMethod::MANUAL_ENTRY,
+            'verification_status' => 'pending',
+            'source_url' => $import->source_url,
+            'currency' => 'RUB',
+            'observed_at' => $import->price_date ?? $import->created_at ?? now(),
+            'metadata_json' => array_filter([
+                'organization_name' => $import->organization_name,
+                'operation_observation_visibility' => $import->visibility,
+                'price_import_id' => $import->id,
+            ], fn ($value) => $value !== null),
+            'created_by' => $userId,
+        ]);
+
+        if ($import->file_path) {
+            $extension = strtolower((string) pathinfo($import->file_path, PATHINFO_EXTENSION));
+            GenericEvidenceAsset::create([
+                'uuid' => (string) Str::uuid(),
+                'evidence_record_id' => $record->id,
+                'asset_type' => 'document',
+                'file_path' => $import->file_path,
+                'storage_disk' => $import->storage_disk ?: ObjectStorage::DISK,
+                'original_filename' => 'Прайс ' . ($import->organization_name ?: '#' . $import->id) . ($extension ? '.' . $extension : ''),
+                'mime_type' => match ($extension) {
+                    'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    'xls' => 'application/vnd.ms-excel',
+                    'csv' => 'text/csv',
+                    default => 'text/plain',
+                },
+                'uploaded_by' => $userId,
+                // The whole price list: only its owner can open it, even for shared prices.
+                'metadata_json' => ['price_import_file' => true, 'price_import_id' => $import->id],
+            ]);
+        }
+
+        $import->forceFill(['evidence_record_id' => $record->id])->save();
+
+        return (int) $record->id;
     }
 
     public function forgetOperationPrice(OperationPrice $price): void

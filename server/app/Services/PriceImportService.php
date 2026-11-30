@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Operation;
 use App\Models\OperationPrice;
 use App\Models\OperationPriceSource;
+use App\Services\OperationPriceObservationService;
 use App\Models\PriceImport;
 use App\Models\PriceImportItem;
 use App\Models\User;
@@ -36,6 +37,12 @@ class PriceImportService
                 'status' => PriceImport::STATUS_PENDING,
                 'file_path' => $storedPath,
                 'storage_disk' => $storedPath ? ObjectStorage::DISK : null,
+                // Price-base fields: who, when, where the prices come from, and their visibility.
+                'organization_name' => isset($validated['organization_name']) ? trim((string) $validated['organization_name']) ?: null : null,
+                'price_date' => $validated['price_date'] ?? null,
+                'source_url' => $validated['source_url'] ?? null,
+                'region_id' => $validated['region_id'] ?? null,
+                'visibility' => ($validated['visibility'] ?? null) === 'private' ? 'private' : 'shared',
             ]);
 
             $items = $file
@@ -91,6 +98,11 @@ class PriceImportService
                 'status' => PriceImportItem::STATUS_LINKED,
             ])->save();
 
+            // The linked row also enters the operation price base (evidence: the import file / link).
+            $observation = app(OperationPriceObservationService::class)
+                ->syncFromImportItem($item, $operation, (int) $user->id);
+            $item->forceFill(['observation_id' => $observation->id])->save();
+
             return $item->fresh(['import', 'operation']);
         });
     }
@@ -99,9 +111,12 @@ class PriceImportService
     {
         $item = $this->findOwnedItem($user, $itemId);
 
+        app(OperationPriceObservationService::class)->forgetImportItem($item);
+
         $item->forceFill([
             'operation_id' => null,
             'status' => PriceImportItem::STATUS_IGNORED,
+            'observation_id' => null,
         ])->save();
 
         return $item->fresh(['import', 'operation']);

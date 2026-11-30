@@ -60,6 +60,11 @@ class PriceImportController extends Controller
             'items.*.value' => ['required_with:items', 'numeric', 'gt:0'],
             'items.*.unit' => ['required_with:items', 'string', 'max:40'],
             'items.*.parsed_operation_hint' => ['nullable', 'string', 'max:255'],
+            'organization_name' => ['nullable', 'string', 'max:255'],
+            'price_date' => ['nullable', 'date', 'before_or_equal:today'],
+            'source_url' => ['nullable', 'url', 'max:2000'],
+            'region_id' => ['nullable', 'integer', 'exists:regions,id'],
+            'visibility' => ['nullable', 'in:shared,private'],
         ]);
 
         if (!$request->hasFile('file') && empty($validated['items'])) {
@@ -198,6 +203,11 @@ class PriceImportController extends Controller
             'type' => $priceImport->type,
             'status' => $priceImport->status,
             'download_url' => $priceImport->file_path ? url("/api/price-imports/{$priceImport->id}/file") : null,
+            'organization_name' => $priceImport->organization_name,
+            'price_date' => $priceImport->price_date?->toDateString(),
+            'source_url' => $priceImport->source_url,
+            'region_id' => $priceImport->region_id,
+            'visibility' => $priceImport->visibility,
             'created_at' => $priceImport->created_at?->toDateTimeString(),
             'items' => $priceImport->items
                 ->map(fn ($item) => $this->formatFoundationItem($item))

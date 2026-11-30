@@ -72,7 +72,9 @@ class GenericEvidenceAssetController extends Controller
             })
             ->where('el.evidence_record_id', $asset->evidence_record_id)
             ->where('opo.visibility', \App\Models\OperationPriceObservation::VISIBILITY_SHARED)
-            ->exists();
+            ->exists()
+            // A whole imported price list stays with its owner even when its prices are shared.
+            && !($asset->metadata_json['price_import_file'] ?? false);
 
         abort_unless(
             $sharedOperationObservation

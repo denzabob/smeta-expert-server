@@ -114,6 +114,45 @@
             {{ createDialog.error }}
           </v-alert>
 
+          <AppFormSection title="Источник цен" compact>
+            <div class="price-imports-view__source">
+              <v-text-field
+                v-model="createDialog.source.organization_name"
+                label="Организация"
+                placeholder="Например: ООО «Раскрой-Урал»"
+                variant="outlined"
+                density="comfortable"
+                :error-messages="createDialog.attempted && !createDialog.source.organization_name.trim() ? ['Укажите организацию — источник цен'] : []"
+              />
+              <v-text-field
+                v-model="createDialog.source.price_date"
+                type="date"
+                label="Дата прайса"
+                variant="outlined"
+                density="comfortable"
+              />
+              <v-text-field
+                v-model="createDialog.source.source_url"
+                label="Ссылка на прайс или страницу"
+                placeholder="https://"
+                variant="outlined"
+                density="comfortable"
+                class="price-imports-view__source-wide"
+                :error-messages="createDialog.attempted && sourceUrlError ? [sourceUrlError] : []"
+                :hint="createDialog.source.source_url.trim() ? '' : 'Без ссылки цены попадут в базу как «без подтверждения» и не войдут в расчёт новых смет'"
+                persistent-hint
+              />
+              <v-switch
+                v-model="createDialog.source.shared"
+                color="primary"
+                density="compact"
+                hide-details
+                class="price-imports-view__source-wide"
+                label="Общие цены — видны другим пользователям в базе цен (файл прайса остаётся только у вас)"
+              />
+            </div>
+          </AppFormSection>
+
           <div class="price-imports-view__rows md3-section-stack">
             <AppFormSection
               v-for="(row, index) in createDialog.rows"
@@ -245,12 +284,28 @@ const drawer = ref({
   error: null as string | null,
 })
 
+function createEmptySource() {
+  return {
+    organization_name: '',
+    price_date: new Date().toISOString().slice(0, 10),
+    source_url: '',
+    shared: true,
+  }
+}
+
 const createDialog = ref({
   open: false,
   submitting: false,
   error: null as string | null,
   attempted: false,
   rows: [createEmptyDraftRow()] as DraftImportRow[],
+  source: createEmptySource(),
+})
+
+const sourceUrlError = computed<string | null>(() => {
+  const url = createDialog.value.source.source_url.trim()
+  if (!url) return null
+  return /^https?:\/\/\S+\.\S+/i.test(url) ? null : 'Введите корректную ссылку (https://…)'
 })
 
 const rowErrors = computed<DraftRowErrors[]>(() =>
@@ -378,6 +433,7 @@ function resetCreateDialog(): void {
     error: null,
     attempted: false,
     rows: [createEmptyDraftRow()],
+    source: createEmptySource(),
   }
 }
 
@@ -418,14 +474,19 @@ async function submitCreateImport(): Promise<void> {
     (errors) => errors.name.length > 0 || errors.value.length > 0 || errors.unit.length > 0
   )
 
-  if (hasErrors) {
+  if (hasErrors || !createDialog.value.source.organization_name.trim() || sourceUrlError.value) {
     return
   }
 
   createDialog.value.submitting = true
 
   try {
+    const source = createDialog.value.source
     const payload = {
+      organization_name: source.organization_name.trim(),
+      price_date: source.price_date || null,
+      source_url: source.source_url.trim() || null,
+      visibility: source.shared ? 'shared' : 'private',
       items: createDialog.value.rows.map((row) => ({
         name: row.name.trim(),
         value: Number.parseFloat(row.value.replace(',', '.')),
@@ -479,6 +540,22 @@ function statusColor(status: ImportStatus): string {
 </script>
 
 <style scoped>
+.price-imports-view__source {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 8px 12px;
+}
+
+.price-imports-view__source-wide {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 600px) {
+  .price-imports-view__source {
+    grid-template-columns: 1fr;
+  }
+}
+
 .price-imports-view {
   display: grid;
   gap: var(--ds-space-20);
