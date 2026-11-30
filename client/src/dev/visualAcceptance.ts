@@ -1306,6 +1306,26 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
         },
       }
     }
+    if (methodName === 'post' && path === '/api/price-imports/preview') {
+      return {
+        sheets: ['Прайс', 'Справочник'],
+        sheet_index: 0,
+        total_rows: 6,
+        rows: [
+          ['Прайс-лист на услуги раскроя', '', '', ''],
+          ['Код', 'Наименование услуги', 'Ед. изм.', 'Цена, руб.'],
+          ['R-1', 'Раскрой ЛДСП 16 мм', 'м²', '140,00'],
+          ['R-2', 'Раскрой листа 2800×2070', 'лист', '1 159,20'],
+          ['E-1', 'Кромление ПВХ 0,4', 'м.п.', '35,50'],
+          ['', 'Итого', '', ''],
+        ],
+        mapping: { name: 1, price: 3, unit: 2, note: 0 },
+        header_row_index: 1,
+        default_unit: null,
+        source: 'headers',
+        profile: null,
+      }
+    }
     if (methodName === 'post' && /^\/api\/operations\/\d+\/price-observations$/.test(path)) {
       return { ...demoOperationObservations[1], id: 599, organization_name: 'Новая организация' }
     }

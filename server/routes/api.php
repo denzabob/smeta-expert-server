@@ -809,6 +809,7 @@ Route::middleware('auth:sanctum')->group(function () {
     
     // ========== Price Import API ==========
     Route::get('price-imports', [\App\Http\Controllers\Api\PriceImportController::class, 'index']);
+    Route::post('price-imports/preview', [\App\Http\Controllers\Api\PriceImportController::class, 'preview']);
     Route::post('price-imports', [\App\Http\Controllers\Api\PriceImportController::class, 'store']);
     Route::get('price-imports/{id}/file', [\App\Http\Controllers\Api\PriceImportController::class, 'downloadFoundationFile'])->whereNumber('id');
     Route::get('price-imports/{id}/items', [\App\Http\Controllers\Api\PriceImportController::class, 'items'])->whereNumber('id');

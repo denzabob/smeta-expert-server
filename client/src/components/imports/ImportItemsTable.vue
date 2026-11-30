@@ -90,6 +90,29 @@
                   </v-btn>
                 </div>
 
+                <div v-if="unitPrompts[item.id]" class="import-items-table__factor">
+                  <v-text-field
+                    v-model.number="unitPrompts[item.id]!.factor"
+                    type="number"
+                    min="0"
+                    step="0.0001"
+                    :label="`Сколько «${unitPrompts[item.id]!.operation_unit}» в одной «${unitPrompts[item.id]!.item_unit}»`"
+                    density="compact"
+                    variant="outlined"
+                    hide-details
+                  />
+                  <v-btn
+                    size="small"
+                    color="primary"
+                    variant="tonal"
+                    :disabled="!(Number(unitPrompts[item.id]!.factor) > 0) || isRowBusy(item.id)"
+                    :loading="isBinding(item.id)"
+                    @click="bindItem(item)"
+                  >
+                    Привязать с пересчётом
+                  </v-btn>
+                </div>
+
                 <div v-if="rowErrors[item.id]" class="import-items-table__row-error">
                   {{ rowErrors[item.id] }}
                 </div>
@@ -272,17 +295,24 @@ async function fetchOperations(): Promise<void> {
   }
 }
 
+// Units of the row and the operation differ: ask for the conversion factor.
+const unitPrompts = ref<Record<number, { item_unit: string; operation_unit: string; factor: number | null } | null>>({})
+
 async function bindItem(item: ImportItemRow): Promise<void> {
   const operationId = selectedOperationIds.value[item.id]
   if (!operationId) return
 
   rowErrors.value[item.id] = null
   rowActionState.value[item.id] = 'bind'
+  const prompt = unitPrompts.value[item.id]
+  const factor = prompt && Number(prompt.factor) > 0 ? Number(prompt.factor) : null
 
   try {
     await api.post(`/api/price-import-items/${item.id}/bind`, {
       operation_id: operationId,
+      ...(factor ? { conversion_factor: factor } : {}),
     })
+    unitPrompts.value[item.id] = null
     emit('updated', item.import_id)
   } catch (error: unknown) {
     const status =
@@ -291,8 +321,19 @@ async function bindItem(item: ImportItemRow): Promise<void> {
       typeof error === 'object' && error !== null
         ? (error as { response?: { data?: { message?: string } } }).response?.data?.message
         : undefined
+    const data =
+      typeof error === 'object' && error !== null
+        ? (error as { response?: { data?: { code?: string; item_unit?: string; operation_unit?: string } } }).response?.data
+        : undefined
 
-    if (status === 422) {
+    if (status === 422 && data?.code === 'unit_mismatch') {
+      unitPrompts.value[item.id] = {
+        item_unit: data.item_unit ?? '',
+        operation_unit: data.operation_unit ?? '',
+        factor: null,
+      }
+      rowErrors.value[item.id] = 'Единицы различаются: укажите коэффициент пересчёта'
+    } else if (status === 422) {
       rowErrors.value[item.id] = 'Единицы не совпадают с операцией'
       if (typeof message === 'string' && !message.toLowerCase().includes('единиц')) {
         rowErrors.value[item.id] = message
@@ -321,6 +362,13 @@ async function ignoreItem(item: ImportItemRow): Promise<void> {
 </script>
 
 <style scoped>
+.import-items-table__factor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 .import-items-table {
   width: 100%;
   min-width: 0;

@@ -262,8 +262,9 @@ class OperationPriceObservationService
      * Price-base observation for a price-import row linked to an operation.
      * The whole import shares one evidence record (its file and/or link).
      */
-    public function syncFromImportItem(PriceImportItem $item, Operation $operation, int $userId): OperationPriceObservation
+    public function syncFromImportItem(PriceImportItem $item, Operation $operation, int $userId, ?array $conversion = null): OperationPriceObservation
     {
+        $conversion ??= ['method' => OperationPriceObservation::CONVERSION_IDENTITY, 'factor' => 1.0, 'price_per_unit' => (float) $item->value];
         $import = $item->import()->firstOrFail();
         $evidenceRecordId = $this->importEvidenceRecordId($import, $userId);
         $documented = !empty($import->file_path) || !empty($import->source_url);
@@ -279,9 +280,9 @@ class OperationPriceObservationService
             'source_price' => (float) $item->value,
             'source_unit' => trim((string) $item->unit),
             'currency' => 'RUB',
-            'conversion_method' => OperationPriceObservation::CONVERSION_IDENTITY,
-            'conversion_factor' => 1.0,
-            'price_per_unit' => (float) $item->value,
+            'conversion_method' => $conversion['method'],
+            'conversion_factor' => $conversion['factor'],
+            'price_per_unit' => $conversion['price_per_unit'],
             'region_id' => $import->region_id,
             'observed_at' => $import->price_date ?? $import->created_at ?? now(),
             'source_url' => $import->source_url,
