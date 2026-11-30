@@ -1501,6 +1501,9 @@
                     Несовпадение единицы тарифа и расчёта
                   </div>
                 @endif
+                @if(is_array($op['pricing'] ?? null))
+                  @include('reports.partials.operation_price_basis', ['pricing' => $op['pricing']])
+                @endif
               </td>
               <td class="text-right bold mono">{{ $op['quantity'] ?? 0 }}</td>
               <td class="text-center">{{ $opUnit }}</td>
@@ -1531,6 +1534,28 @@
             </td>
           </tr>
         </tfoot>
+      </table>
+    @endif
+
+    @if(!empty($report['operation_exclusions']))
+      <div class="section-title keep-with-next">Операции, не учтённые в проекте</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 40%;">Операция</th>
+            <th>Причина</th>
+            <th class="text-center" style="width: 14%;">Дата</th>
+          </tr>
+        </thead>
+        <tbody>
+          @foreach($report['operation_exclusions'] as $exclusion)
+            <tr>
+              <td>{{ $exclusion['operation_name'] ?? ('Операция #' . ($exclusion['operation_id'] ?? '')) }}</td>
+              <td>{{ $exclusion['note'] ?? '' }}</td>
+              <td class="text-center nowrap">{{ !empty($exclusion['excluded_at']) ? implode('.', array_reverse(explode('-', $exclusion['excluded_at']))) : '' }}</td>
+            </tr>
+          @endforeach
+        </tbody>
       </table>
     @endif
 

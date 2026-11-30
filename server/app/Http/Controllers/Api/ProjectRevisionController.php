@@ -596,13 +596,18 @@ class ProjectRevisionController extends Controller
         }
 
         $action = __FUNCTION__;
-        return $this->pdfImageMaterializer->withPriceJustificationImages($rows, function (array $rows) use ($project, $revision, $evidenceSummary, $reportSettings, $action) {
+        // Operation price justification (price base / pins / exclusions) from the same snapshot.
+        $operationJustification = app(\App\Services\OperationPriceJustificationPresenter::class)->present($snapshot);
+
+        return $this->pdfImageMaterializer->withPriceJustificationImages($rows, fn (array $rows) => $this->pdfImageMaterializer->withOperationEvidenceImages($operationJustification['operations'], function (array $operationRows) use ($rows, $project, $revision, $evidenceSummary, $reportSettings, $action, $operationJustification) {
             $pdf = Pdf::loadView('reports.price_justification', [
                 'project' => $project,
                 'revision' => $revision,
                 'rows' => $rows,
                 'evidenceSummary' => $evidenceSummary,
                 'reportSettings' => $reportSettings,
+                'operationRows' => $operationRows,
+                'operationExclusions' => $operationJustification['exclusions'],
             ])
                 ->setPaper('a4')
                 ->setOption('isHtml5ParserEnabled', true)
@@ -629,7 +634,7 @@ class ProjectRevisionController extends Controller
             ]);
 
             return $pdf->download($filename);
-        });
+        }));
     }
 
     /**

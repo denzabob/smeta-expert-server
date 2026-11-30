@@ -113,7 +113,25 @@ class ReportService
             profile_rate_justifications: $profileRateJustifications,
             price_sources: $priceSources,
             report_settings: $reportSettings,
+            operation_exclusions: $this->buildOperationExclusions($project),
         );
+    }
+
+    /**
+     * Operations excluded by the user from this project, with the reason.
+     */
+    private function buildOperationExclusions(Project $project): array
+    {
+        return app(\App\Services\ProjectOperationPriceService::class)
+            ->listForProject($project)['exclusions']
+            ->map(fn (\App\Models\ProjectOperationPrice $exclusion) => [
+                'operation_id' => $exclusion->operation_id,
+                'operation_name' => $exclusion->operation?->name,
+                'note' => $exclusion->note,
+                'excluded_at' => $exclusion->pinned_at?->toDateString(),
+            ])
+            ->values()
+            ->all();
     }
 
     private function buildProjectMeta(Project $project): ProjectMetaDto

@@ -29,7 +29,7 @@ class OperationAggregateDto
 
     public function toArray(): array
     {
-        return [
+        $data = [
             'id' => $this->id,
             'name' => $this->name,
             'category' => $this->category,
@@ -47,5 +47,13 @@ class OperationAggregateDto
             'resolved_price_unit' => $this->resolved_price_unit,
             'pricing' => $this->pricing,
         ];
+
+        // Without a price policy / pin the row keeps its previous shape, so the
+        // canonical snapshot hash of unchanged estimates stays the same.
+        if ($this->pricing === null) {
+            unset($data['pricing']);
+        }
+
+        return $data;
     }
 }

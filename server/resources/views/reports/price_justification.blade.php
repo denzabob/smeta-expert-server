@@ -640,6 +640,11 @@
       </div>
     @endforelse
     </div>
+
+    @include('reports.partials.operation_price_justification', [
+      'operationRows' => $operationRows ?? [],
+      'operationExclusions' => $operationExclusions ?? [],
+    ])
   </div>
 </body>
 </html>
