@@ -25,6 +25,8 @@ final class ProjectOperationsReader
         $applicationRules = $this->operationApplicationResolver->loadRulesForProject($project);
         $applicationRuleRows = $this->resolveApplicationRows($project, $positions, $applicationRules);
         $ruleGroupsByPosition = $this->operationApplicationResolver->exclusionGroupsByPosition($applicationRuleRows);
+        // Operations excluded by the user from this project (automatic rows only).
+        $excludedOperations = $this->operationPolicyPriceResolver->exclusionsFor($project);
 
         foreach ($positions as $position) {
             if (!$position->detail_type_id || !$position->detailType) {
@@ -35,6 +37,10 @@ final class ProjectOperationsReader
             foreach ($this->resolveDetailTypeOperationRows($detailType) as $dto) {
                 $operation = $dto->operation;
                 if (!$operation) {
+                    continue;
+                }
+
+                if (isset($excludedOperations[$operation->id])) {
                     continue;
                 }
 
@@ -66,6 +72,9 @@ final class ProjectOperationsReader
 
         foreach ($applicationRuleRows as $row) {
             $operation = $row['operation'];
+            if (isset($excludedOperations[$operation->id])) {
+                continue;
+            }
             $key = 'application_rule_' . $row['rule_id'] . '_' . $operation->id;
 
             if (!isset($operationsMap[$key])) {

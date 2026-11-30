@@ -638,6 +638,8 @@ class SmetaCalculator
             $applicationRules = $this->operationApplicationResolver->loadRulesForProject($project);
             $applicationRuleRows = $this->resolveApplicationRows($project, $positions, $applicationRules);
             $ruleGroupsByPosition = $this->operationApplicationResolver->exclusionGroupsByPosition($applicationRuleRows);
+            // Операции, исключённые пользователем из этого проекта (только автоматические строки).
+            $excludedOperations = $this->operationPolicyPriceResolver->exclusionsFor($project);
             
             // 1. Собираем операции из detail_type позиций
             foreach ($positions as $position) {
@@ -649,6 +651,10 @@ class SmetaCalculator
                 foreach ($this->resolveDetailTypeOperationRows($detailType) as $dto) {
                     $operation = $dto->operation;
                     if (!$operation) {
+                        continue;
+                    }
+
+                    if (isset($excludedOperations[$operation->id])) {
                         continue;
                     }
 
@@ -679,6 +685,9 @@ class SmetaCalculator
 
             foreach ($applicationRuleRows as $row) {
                 $operation = $row['operation'];
+                if (isset($excludedOperations[$operation->id])) {
+                    continue;
+                }
                 $key = 'application_rule_' . $row['rule_id'] . '_' . $operation->id;
 
                 if (!isset($operationsMap[$key])) {

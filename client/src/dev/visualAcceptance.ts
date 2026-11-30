@@ -1423,6 +1423,12 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
     }
   }
   if (/^\/api\/projects\/(101|visual-101)\/(positions|fittings|expenses|revisions|normohour-sources)$/.test(path)) return []
+  if (/^\/api\/projects\/(101|visual-101)\/operation-prices$/.test(path)) {
+    return {
+      pins: [{ id: 1, operation_id: 11, operation_name: 'Распил прямолинейный', material_id: 1, status: 'pinned', price: 175, unit: 'п.м.', source_mode: 'policy', note: null, pinned_at: '2026-11-25 10:00:00' }],
+      exclusions: [{ id: 2, operation_id: 13, operation_name: 'Сверление отверстий', material_id: null, status: 'excluded', price: null, unit: null, source_mode: null, note: 'Присадку выполнял заказчик', pinned_at: '2026-11-26 09:00:00' }],
+    }
+  }
   if (/^\/api\/projects\/\d+$/.test(path)) return demoProjectDetails
   if (/^\/api\/projects\/\d+\/positions$/.test(path)) return demoProjectPositions.map(position => ({ ...position }))
   if (/^\/api\/projects\/\d+\/fittings$/.test(path)) return demoProjectFittings
@@ -1608,10 +1614,12 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
     return [
       {
         operation_id: 11, quantity: 14.5, unit: 'п.м.', amount: 2610, total_cost: 2610, is_valid: true,
+        tariff_operation_id: 11,
         pricing: {
-          mode: 'policy', method: 'mean', issues: ['high_variation'],
+          mode: 'pinned', method: 'mean', issues: ['pinned_differs'],
           parts: [{
-            material_id: 1, material_name: 'ЛДСП Egger W980 ST2 16 мм', quantity: 14.5, price: 180, unit: 'п.м.', method: 'mean', legacy: false,
+            material_id: 1, material_name: 'ЛДСП Egger W980 ST2 16 мм', quantity: 14.5, price: 175, unit: 'п.м.', method: 'mean', legacy: false,
+            pinned: true, pin_source: 'policy', pinned_at: '2026-11-25 10:00:00', note: null, current_price: 210, drift: 0.2,
             min: 140, max: 220, variation: 0.36,
             used: [
               { organization_name: 'ООО «Раскрой-Урал»', source_price: 140, source_unit: 'п.м.', price: 140, observed_at: '2026-11-02' },

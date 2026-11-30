@@ -339,6 +339,14 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('projects.positions', ProjectPositionController::class);
     Route::apiResource('project-positions', ProjectPositionController::class)->only(['show','update','destroy']);
 
+    // Operation prices fixed for a project / operations excluded from it
+    Route::get('projects/{project}/operation-prices', [\App\Http\Controllers\Api\ProjectOperationPriceController::class, 'index']);
+    Route::post('projects/{project}/operation-prices/pin-current', [\App\Http\Controllers\Api\ProjectOperationPriceController::class, 'pinCurrent']);
+    Route::put('projects/{project}/operation-prices/{operation}', [\App\Http\Controllers\Api\ProjectOperationPriceController::class, 'update'])->whereNumber('operation');
+    Route::delete('projects/{project}/operation-prices/{operation}', [\App\Http\Controllers\Api\ProjectOperationPriceController::class, 'destroy'])->whereNumber('operation');
+    Route::put('projects/{project}/operation-exclusions/{operation}', [\App\Http\Controllers\Api\ProjectOperationPriceController::class, 'exclude'])->whereNumber('operation');
+    Route::delete('projects/{project}/operation-exclusions/{operation}', [\App\Http\Controllers\Api\ProjectOperationPriceController::class, 'include'])->whereNumber('operation');
+
     Route::prefix('projects/{project}/material-prices')->controller(\App\Http\Controllers\Api\ProjectMaterialPriceController::class)->group(function () {
         Route::get('/', 'index');
         Route::post('pin-current', 'pinCurrent');

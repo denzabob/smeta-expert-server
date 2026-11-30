@@ -988,8 +988,84 @@
           <div class="dense-module-actions-bar">
             <div class="dense-module-actions-bar__actions">
               <v-btn prepend-icon="mdi-plus" :disabled="isProjectReadOnly" :title="readOnlyActionTitle || 'Добавить операцию'" @click="openOperationDialog">Добавить операцию</v-btn>
+              <v-btn
+                prepend-icon="mdi-pin-outline"
+                variant="tonal"
+                :disabled="isProjectReadOnly"
+                :loading="operationPriceActionPending"
+                :title="readOnlyActionTitle || 'Зафиксировать текущие цены операций в этом проекте'"
+                @click="pinCurrentOperationPrices"
+              >
+                Закрепить текущие цены
+              </v-btn>
             </div>
           </div>
+          <v-alert
+            v-if="operationExclusions.length"
+            type="info"
+            variant="tonal"
+            density="compact"
+            class="mb-3"
+          >
+            <div class="font-weight-medium mb-1">Не считаются в этом проекте:</div>
+            <div v-for="exclusion in operationExclusions" :key="exclusion.id" class="operation-exclusion-row">
+              <span>{{ exclusion.operation_name || `Операция #${exclusion.operation_id}` }} — {{ exclusion.note }}</span>
+              <v-btn
+                size="x-small"
+                variant="text"
+                color="primary"
+                :disabled="isProjectReadOnly"
+                @click="includeOperationInProject(exclusion.operation_id)"
+              >
+                Вернуть
+              </v-btn>
+            </div>
+          </v-alert>
+          <v-dialog v-model="operationPriceDialog.open" max-width="480">
+            <v-card>
+              <v-card-title>{{ operationPriceDialog.mode === 'manual' ? 'Своя цена для проекта' : 'Не считать в этом проекте' }}</v-card-title>
+              <v-card-subtitle class="text-wrap">{{ operationPriceDialog.operationName }}</v-card-subtitle>
+              <v-card-text class="d-flex flex-column ga-2">
+                <v-text-field
+                  v-if="operationPriceDialog.mode === 'manual'"
+                  v-model.number="operationPriceDialog.price"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  :label="`Цена, ₽ / ${operationPriceDialog.unit || 'ед.'}`"
+                  variant="outlined"
+                  density="compact"
+                />
+                <v-textarea
+                  v-model="operationPriceDialog.note"
+                  :label="operationPriceDialog.mode === 'manual' ? 'Обоснование цены' : 'Причина'"
+                  :placeholder="operationPriceDialog.mode === 'manual' ? 'Например: договорная цена цеха, письмо от 12.11' : 'Например: раскрой выполнял заказчик'"
+                  variant="outlined"
+                  density="compact"
+                  rows="2"
+                  auto-grow
+                />
+                <div class="text-caption text-medium-emphasis">
+                  {{ operationPriceDialog.mode === 'manual'
+                    ? 'Цена закрепляется только в этом проекте и попадёт в отчёт с указанным обоснованием.'
+                    : 'Автоматические строки операции не попадут в смету этого проекта. Вернуть можно в любой момент.' }}
+                </div>
+              </v-card-text>
+              <v-card-actions>
+                <v-spacer />
+                <v-btn variant="text" @click="operationPriceDialog.open = false">Отмена</v-btn>
+                <v-btn
+                  color="primary"
+                  variant="flat"
+                  :loading="operationPriceActionPending"
+                  :disabled="!operationPriceDialog.note.trim() || (operationPriceDialog.mode === 'manual' && !(operationPriceDialog.price > 0))"
+                  @click="submitOperationPriceDialog"
+                >
+                  Сохранить
+                </v-btn>
+              </v-card-actions>
+            </v-card>
+          </v-dialog>
           <v-skeleton-loader v-if="loadingStates.operations" type="table" />
           <div v-else class="dense-module-table-wrap">
             <v-data-table 
@@ -1083,6 +1159,40 @@
             </v-tooltip>
           </template>
           <template v-slot:item.actions="{ item }">
+            <v-menu v-if="item.operation_id || item.tariff_operation_id" location="bottom end">
+              <template #activator="{ props: priceMenu }">
+                <v-icon
+                  v-bind="priceMenu"
+                  class="me-2"
+                  :color="isProjectReadOnly ? 'disabled' : 'primary'"
+                  :title="readOnlyActionTitle || 'Цена операции в проекте'"
+                  :icon="isOperationPinned(item) ? 'mdi-pin' : 'mdi-pin-outline'"
+                />
+              </template>
+              <v-list density="compact" :disabled="isProjectReadOnly">
+                <v-list-item
+                  v-if="!isOperationPinned(item)"
+                  title="Закрепить цену"
+                  subtitle="Зафиксировать текущую цену в проекте"
+                  @click="pinOperationPrice(item)"
+                />
+                <v-list-item
+                  title="Своя цена для проекта…"
+                  @click="openManualOperationPrice(item)"
+                />
+                <v-list-item
+                  v-if="isOperationPinned(item)"
+                  title="Открепить"
+                  subtitle="Вернуться к текущей цене"
+                  @click="unpinOperationPrice(item)"
+                />
+                <v-list-item
+                  v-if="!item.is_manual"
+                  title="Не считать в этом проекте…"
+                  @click="openOperationExclusion(item)"
+                />
+              </v-list>
+            </v-menu>
             <v-icon
               v-if="item.is_manual"
               @click="editOperation(item)"
@@ -5757,7 +5867,10 @@ const scheduleRecalc = () => {
 const recalcOperations = async () => {
   try {
     loadingStates.value.operations = true
-    const res = await api.get(`/api/projects/${projectId}/operations`)
+    const [res] = await Promise.all([
+      api.get(`/api/projects/${projectId}/operations`),
+      loadOperationPrices(),
+    ])
     const data = res.data || []
     if (Array.isArray(data)) {
       _operations.value = data
@@ -8627,6 +8740,158 @@ const operations = computed(() => {
   return ops
 })
 
+// ── Закрепление цен операций и исключение из проекта ──────────────────────────
+interface ProjectOperationPriceRow {
+  id: number
+  operation_id: number
+  operation_name: string | null
+  material_id: number | null
+  status: 'pinned' | 'excluded'
+  price: number | null
+  unit: string | null
+  source_mode: 'policy' | 'legacy' | 'manual' | null
+  note: string | null
+  pinned_at: string | null
+}
+
+const operationPins = ref<ProjectOperationPriceRow[]>([])
+const operationExclusions = ref<ProjectOperationPriceRow[]>([])
+const operationPriceActionPending = ref(false)
+const operationPriceDialog = ref({
+  open: false,
+  mode: 'manual' as 'manual' | 'exclude',
+  operationId: 0,
+  operationName: '',
+  unit: '' as string | null,
+  price: 0,
+  note: '',
+})
+
+function operationTariffId(item: any): number {
+  return Number(item?.tariff_operation_id ?? item?.operation_id ?? 0)
+}
+
+function isOperationPinned(item: any): boolean {
+  const id = operationTariffId(item)
+  return operationPins.value.some((pin) => pin.operation_id === id)
+}
+
+async function loadOperationPrices() {
+  try {
+    const { data } = await api.get(`/api/projects/${projectId}/operation-prices`)
+    operationPins.value = Array.isArray(data?.pins) ? data.pins : []
+    operationExclusions.value = Array.isArray(data?.exclusions) ? data.exclusions : []
+  } catch (e) {
+    console.warn('Load operation prices failed', e)
+    operationPins.value = []
+    operationExclusions.value = []
+  }
+}
+
+function operationPriceError(err: any, fallback: string): string {
+  const errors = err?.response?.data?.errors
+  const first = errors ? (Object.values(errors).flat() as string[])[0] : null
+  return first || err?.response?.data?.message || fallback
+}
+
+async function runOperationPriceAction(action: () => Promise<unknown>, success: string, fallbackError: string) {
+  if (guardReadOnlyAction()) return
+  operationPriceActionPending.value = true
+  try {
+    await action()
+    showNotification(success, 'success')
+    await recalcOperations()
+  } catch (err: any) {
+    showNotification(operationPriceError(err, fallbackError), 'error')
+  } finally {
+    operationPriceActionPending.value = false
+  }
+}
+
+async function pinCurrentOperationPrices() {
+  if (guardReadOnlyAction()) return
+  operationPriceActionPending.value = true
+  try {
+    const { data } = await api.post(`/api/projects/${projectId}/operation-prices/pin-current`)
+    const created = Number(data?.created) || 0
+    showNotification(
+      created > 0 ? `Закреплено цен: ${created}` : 'Все текущие цены уже закреплены',
+      created > 0 ? 'success' : 'info',
+    )
+    if (created > 0) await recalcOperations()
+  } catch (err: any) {
+    showNotification(operationPriceError(err, 'Не удалось закрепить цены'), 'error')
+  } finally {
+    operationPriceActionPending.value = false
+  }
+}
+
+async function pinOperationPrice(item: any) {
+  await runOperationPriceAction(
+    () => api.put(`/api/projects/${projectId}/operation-prices/${operationTariffId(item)}`, {}),
+    'Цена закреплена',
+    'Не удалось закрепить цену',
+  )
+}
+
+async function unpinOperationPrice(item: any) {
+  await runOperationPriceAction(
+    () => api.delete(`/api/projects/${projectId}/operation-prices/${operationTariffId(item)}`),
+    'Цена откреплена',
+    'Не удалось открепить цену',
+  )
+}
+
+async function includeOperationInProject(operationId: number) {
+  await runOperationPriceAction(
+    () => api.delete(`/api/projects/${projectId}/operation-exclusions/${operationId}`),
+    'Операция снова считается в проекте',
+    'Не удалось вернуть операцию',
+  )
+}
+
+function openManualOperationPrice(item: any) {
+  if (guardReadOnlyAction()) return
+  operationPriceDialog.value = {
+    open: true,
+    mode: 'manual',
+    operationId: operationTariffId(item),
+    operationName: item.name,
+    unit: item.pricing_unit || item.unit || null,
+    price: Number(item.cost_per_unit) || 0,
+    note: '',
+  }
+}
+
+function openOperationExclusion(item: any) {
+  if (guardReadOnlyAction()) return
+  operationPriceDialog.value = {
+    open: true,
+    mode: 'exclude',
+    operationId: Number(item.operation_id),
+    operationName: item.name,
+    unit: null,
+    price: 0,
+    note: '',
+  }
+}
+
+async function submitOperationPriceDialog() {
+  const dialog = operationPriceDialog.value
+  await runOperationPriceAction(async () => {
+    if (dialog.mode === 'manual') {
+      await api.put(`/api/projects/${projectId}/operation-prices/${dialog.operationId}`, {
+        price: dialog.price,
+        unit: dialog.unit,
+        note: dialog.note.trim(),
+      })
+    } else {
+      await api.put(`/api/projects/${projectId}/operation-exclusions/${dialog.operationId}`, { note: dialog.note.trim() })
+    }
+    dialog.open = false
+  }, dialog.mode === 'manual' ? 'Цена для проекта сохранена' : 'Операция не считается в проекте', 'Не удалось сохранить')
+}
+
 // ── Обоснование цены операции по политике проекта ─────────────────────────────
 interface OperationPricingUsedSource {
   organization_name: string
@@ -8639,6 +8904,12 @@ interface OperationPricingUsedSource {
 
 interface OperationPricingPart {
   material_name?: string | null
+  pinned?: boolean
+  pin_source?: 'policy' | 'legacy' | 'manual' | null
+  pinned_at?: string | null
+  note?: string | null
+  current_price?: number | null
+  drift?: number | null
   price: number | null
   unit?: string | null
   method?: string
@@ -8651,7 +8922,7 @@ interface OperationPricingPart {
 }
 
 interface OperationPricing {
-  mode: 'policy' | 'mixed' | 'legacy_fallback'
+  mode: 'policy' | 'mixed' | 'legacy_fallback' | 'legacy' | 'pinned'
   method: string
   issues: string[]
   parts: OperationPricingPart[]
@@ -8662,6 +8933,7 @@ const operationPricingIssueLabels: Record<string, string> = {
   high_variation: 'большой разброс цен',
   unverified_sources: 'есть цены без подтверждения',
   not_backed_by_price_base: 'не вся цена из базы цен',
+  pinned_differs: 'текущая цена отличается от закреплённой больше чем на 10%',
 }
 
 const operationPricingMethodLabels: Record<string, string> = {
@@ -8672,12 +8944,16 @@ const operationPricingMethodLabels: Record<string, string> = {
 }
 
 function operationPricingLabel(pricing: OperationPricing): string {
+  if (pricing.mode === 'pinned') return pricing.issues.length ? 'Закреплена · !' : 'Закреплена'
+  if (pricing.mode === 'legacy') return 'Прежний расчёт'
   if (pricing.mode === 'legacy_fallback') return 'Не обоснована'
   if (pricing.mode === 'mixed') return 'Частично'
   return pricing.issues.length ? 'База цен · !' : 'База цен'
 }
 
 function operationPricingColor(pricing: OperationPricing): string {
+  if (pricing.mode === 'pinned') return pricing.issues.length ? 'orange' : 'primary'
+  if (pricing.mode === 'legacy') return 'grey'
   if (pricing.mode === 'legacy_fallback') return 'warning'
   if (pricing.mode === 'mixed' || pricing.issues.length) return 'orange'
   return 'success'
@@ -8693,8 +8969,19 @@ function operationPricingLines(pricing: OperationPricing): string[] {
   if (pricing.mode === 'legacy_fallback') {
     lines.push('В базе цен нет подходящей цены — использован прежний способ расчёта.')
   }
+  const pinSourceLabels: Record<string, string> = { policy: 'по базе цен', legacy: 'прежним способом', manual: 'своя цена' }
   for (const part of pricing.parts) {
     const prefix = part.material_name ? `${part.material_name}: ` : ''
+    if (part.pinned) {
+      const date = part.pinned_at ? part.pinned_at.slice(0, 10).split('-').reverse().join('.') : ''
+      lines.push(`${prefix}закреплено ${date}: ${formatPricingNumber(part.price)} ₽/${part.unit ?? ''} (${pinSourceLabels[part.pin_source ?? ''] ?? 'закреплено'})`)
+      if (part.note) lines.push(`  Обоснование: ${part.note}`)
+      if (part.current_price !== null && part.current_price !== undefined) {
+        const drift = part.drift !== null && part.drift !== undefined ? ` (${part.drift > 0 ? '+' : ''}${Math.round(part.drift * 100)}%)` : ''
+        lines.push(`  Сейчас было бы: ${formatPricingNumber(part.current_price)} ₽${drift}`)
+      }
+      continue
+    }
     if (part.legacy) {
       if (pricing.mode !== 'legacy_fallback') lines.push(`${prefix}прежний способ, ${formatPricingNumber(part.price)} ₽`)
       continue
@@ -10578,6 +10865,13 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.operation-exclusion-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .operation-pricing-tip {
   white-space: pre-wrap;
   font-size: 0.78rem;

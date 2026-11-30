@@ -8,6 +8,7 @@ use App\Models\OperationPrice;
 use App\Models\OperationPriceObservation;
 use App\Models\PriceListVersion;
 use App\Models\Project;
+use App\Models\ProjectOperationPrice;
 use App\Models\ProjectPriceListVersion;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -38,6 +39,15 @@ class OperationPolicyPriceResolver
 
     /** @var array<int, Material|null> */
     private array $materialCache = [];
+
+    /** @var array<int, array<string, ProjectOperationPrice>> */
+    private array $pinCache = [];
+
+    /** @var array<int, array<int, ProjectOperationPrice>> */
+    private array $exclusionCache = [];
+
+    /** Pinned price differs from the current price by more than this share. */
+    public const PIN_DRIFT_THRESHOLD = 0.10;
 
     /** @var array<int, array<int>> */
     private array $projectVersionCache = [];
@@ -136,11 +146,14 @@ class OperationPolicyPriceResolver
      */
     public function priceEntry(Project $project, array $entry, ?float $legacyPrice, ?string $legacyUnit): ?array
     {
-        if (!$this->isEnabled($project)) {
+        $operationId = (int) ($entry['tariff_operation_id'] ?? $entry['operation_id']);
+        $pins = $this->pinsFor($project);
+        $enabled = $this->isEnabled($project);
+
+        if (!$enabled && !$this->hasPins($pins, $operationId)) {
             return null;
         }
 
-        $operationId = (int) ($entry['tariff_operation_id'] ?? $entry['operation_id']);
         $pricingUnit = $entry['pricing_unit'] ?? $entry['unit'] ?? null;
         $quantity = (float) ($entry['quantity'] ?? 0);
         $portions = [];
@@ -157,6 +170,7 @@ class OperationPolicyPriceResolver
         $issues = [];
         $policyParts = 0;
         $legacyParts = 0;
+        $pinnedParts = 0;
         $details = [];
 
         foreach ($portions as $portion) {
@@ -165,8 +179,42 @@ class OperationPolicyPriceResolver
             }
 
             $material = $portion['material_id'] ? $this->material($portion['material_id']) : null;
-            $resolved = $this->resolve($project, $operationId, $pricingUnit, $material);
+            $resolved = $enabled ? $this->resolve($project, $operationId, $pricingUnit, $material) : null;
+            $pin = $pins[$operationId . ':' . (int) ($portion['material_id'] ?? 0)]
+                ?? $pins[$operationId . ':0']
+                ?? null;
 
+            // 1. Price fixed for the project.
+            if ($pin !== null) {
+                $pinnedParts++;
+                $pinPrice = (float) $pin->price;
+                $currentPrice = $resolved['price'] ?? $legacyPrice;
+                $drift = $currentPrice !== null && $pinPrice > 0 ? ($currentPrice - $pinPrice) / $pinPrice : null;
+                $partIssues = $drift !== null && abs($drift) > self::PIN_DRIFT_THRESHOLD ? ['pinned_differs'] : [];
+                $issues = array_merge($issues, $partIssues);
+                $total += $portion['quantity'] * $pinPrice;
+                $details[] = [
+                    'material_id' => $portion['material_id'],
+                    'material_name' => $material?->name,
+                    'quantity' => round($portion['quantity'], 4),
+                    'price' => $pinPrice,
+                    'unit' => $pin->unit,
+                    'method' => $pin->method,
+                    'issues' => $partIssues,
+                    'legacy' => false,
+                    'pinned' => true,
+                    'pin_id' => $pin->id,
+                    'pin_source' => $pin->source_mode,
+                    'pinned_at' => $pin->pinned_at?->toDateTimeString(),
+                    'note' => $pin->note,
+                    'sample' => $pin->sample_json,
+                    'current_price' => $currentPrice,
+                    'drift' => $drift !== null ? round($drift, 4) : null,
+                ];
+                continue;
+            }
+
+            // 2. Price base by the project policy.
             if ($resolved !== null) {
                 $policyParts++;
                 $total += $portion['quantity'] * $resolved['price'];
@@ -189,6 +237,7 @@ class OperationPolicyPriceResolver
                 continue;
             }
 
+            // 3. Previous pricing.
             $legacyParts++;
             if ($legacyPrice === null) {
                 $valid = false;
@@ -205,17 +254,30 @@ class OperationPolicyPriceResolver
             ];
         }
 
-        if ($legacyParts > 0) {
+        if ($legacyParts > 0 && $enabled) {
             $issues[] = 'not_backed_by_price_base';
         }
 
-        $mode = $legacyParts === 0 ? 'policy' : ($policyParts === 0 ? 'legacy_fallback' : 'mixed');
+        $kinds = array_filter([
+            'pinned' => $pinnedParts,
+            'policy' => $policyParts,
+            'legacy_fallback' => $legacyParts,
+        ]);
+        $mode = count($kinds) === 1 ? (string) array_key_first($kinds) : 'mixed';
+        if ($mode === 'legacy_fallback' && !$enabled) {
+            $mode = 'legacy';
+        }
         $costPerUnit = $valid && $quantity > 0 ? round($total / $quantity, 4) : ($valid ? ($details[0]['price'] ?? null) : null);
+        $unit = match ($mode) {
+            'legacy_fallback', 'legacy' => $legacyUnit,
+            'pinned' => $details[0]['unit'] ?? OperationPrice::normalizeUnit($pricingUnit),
+            default => OperationPrice::normalizeUnit($pricingUnit),
+        };
 
         return [
             'cost_per_unit' => $costPerUnit,
             'total' => $valid ? round($total, 2) : null,
-            'unit' => $mode === 'legacy_fallback' ? $legacyUnit : OperationPrice::normalizeUnit($pricingUnit),
+            'unit' => $unit,
             'is_valid' => $valid,
             'pricing' => [
                 'mode' => $mode,
@@ -224,6 +286,52 @@ class OperationPolicyPriceResolver
                 'parts' => $details,
             ],
         ];
+    }
+
+    /**
+     * Pinned prices of the project keyed "operation_id:material_key".
+     *
+     * @return array<string, ProjectOperationPrice>
+     */
+    public function pinsFor(Project $project): array
+    {
+        return $this->pinCache[$project->id] ??= ProjectOperationPrice::query()
+            ->where('project_id', $project->id)
+            ->where('status', ProjectOperationPrice::STATUS_PINNED)
+            ->get()
+            ->keyBy(fn (ProjectOperationPrice $pin) => $pin->operation_id . ':' . $pin->material_key)
+            ->all();
+    }
+
+    /**
+     * Operations excluded from the project's automatic rows.
+     *
+     * @return array<int, ProjectOperationPrice> keyed by operation_id
+     */
+    public function exclusionsFor(Project $project): array
+    {
+        return $this->exclusionCache[$project->id] ??= ProjectOperationPrice::query()
+            ->where('project_id', $project->id)
+            ->where('status', ProjectOperationPrice::STATUS_EXCLUDED)
+            ->get()
+            ->keyBy('operation_id')
+            ->all();
+    }
+
+    public function forgetProject(Project $project): void
+    {
+        unset($this->pinCache[$project->id], $this->exclusionCache[$project->id]);
+    }
+
+    private function hasPins(array $pins, int $operationId): bool
+    {
+        foreach (array_keys($pins) as $key) {
+            if (str_starts_with($key, $operationId . ':')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function material(int $materialId): ?Material
