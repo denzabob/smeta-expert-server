@@ -236,11 +236,29 @@ const demoImportItems = [
     unit: 'п.м.',
     parsed_operation_hint: 'Распил',
     status: 'pending',
+    suggestions: [
+      { operation_id: 11, catalog_operation_id: null, name: 'Раскрой ЛДСП', unit: 'п.м.', reason: 'previous_same_organization', score: 100, unit_status: 'same' },
+      { operation_id: 14, catalog_operation_id: null, name: 'Распил МДФ', unit: 'м²', reason: 'name', score: 67, unit_status: 'factor' },
+    ],
+  },
+  {
+    id: 504,
+    import_id: 31,
+    operation_id: null,
+    name: 'Присадка под петлю',
+    value: 45,
+    unit: 'шт.',
+    parsed_operation_hint: null,
+    status: 'pending',
+    suggestions: [
+      { operation_id: null, catalog_operation_id: 77, name: 'Присадка под петлю Ø35', unit: 'шт.', reason: 'catalog', score: 86, unit_status: 'same', curated: true },
+    ],
   },
   {
     id: 502,
     import_id: 31,
     operation_id: 12,
+    operation_name: 'Кромление ПВХ',
     name: 'Кромление ПВХ 2 мм',
     value: 95,
     unit: 'п.м.',
@@ -1305,6 +1323,9 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
           attachments: [],
         },
       }
+    }
+    if (methodName === 'post' && /^\/api\/price-imports\/\d+\/bind-suggested$/.test(path)) {
+      return { bound: 1, skipped: 1 }
     }
     if (methodName === 'post' && path === '/api/price-imports/preview') {
       return {

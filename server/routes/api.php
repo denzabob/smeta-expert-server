@@ -813,6 +813,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('price-imports', [\App\Http\Controllers\Api\PriceImportController::class, 'store']);
     Route::get('price-imports/{id}/file', [\App\Http\Controllers\Api\PriceImportController::class, 'downloadFoundationFile'])->whereNumber('id');
     Route::get('price-imports/{id}/items', [\App\Http\Controllers\Api\PriceImportController::class, 'items'])->whereNumber('id');
+    Route::post('price-imports/{id}/bind-suggested', [\App\Http\Controllers\Api\PriceImportController::class, 'bindSuggested'])->whereNumber('id');
     Route::post('price-import-items/{id}/bind', [\App\Http\Controllers\Api\PriceImportController::class, 'bindItem']);
     Route::post('price-import-items/{id}/ignore', [\App\Http\Controllers\Api\PriceImportController::class, 'ignoreItem']);
     

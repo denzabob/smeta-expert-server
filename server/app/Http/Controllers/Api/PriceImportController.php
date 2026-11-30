@@ -153,18 +153,40 @@ class PriceImportController extends Controller
             $itemsQuery->where('status', $validated['status']);
         }
 
+        $items = $itemsQuery->with('operation:id,name,unit')->get();
+        $suggestions = app(\App\Services\PriceImport\ImportMatchSuggester::class)
+            ->suggest($priceImport, $items, (int) $request->user()->id);
+
         return response()->json([
             'import' => [
                 'id' => $priceImport->id,
                 'type' => $priceImport->type,
                 'status' => $priceImport->status,
+                'organization_name' => $priceImport->organization_name,
             ],
-            'items' => $itemsQuery
-                ->get()
-                ->map(fn ($item) => $this->formatFoundationItem($item))
+            'items' => $items
+                ->map(fn ($item) => [
+                    ...$this->formatFoundationItem($item),
+                    'operation_name' => $item->operation?->name,
+                    'suggestions' => $suggestions[$item->id] ?? [],
+                ])
                 ->values()
                 ->all(),
         ]);
+    }
+
+    /**
+     * POST /api/price-imports/{id}/bind-suggested — bind every pending row whose best
+     * suggestion is confident (a previous binding) and needs no conversion factor.
+     */
+    public function bindSuggested(Request $request, int $id): JsonResponse
+    {
+        $priceImport = PriceImport::query()
+            ->whereKey($id)
+            ->where('user_id', $request->user()->id)
+            ->firstOrFail();
+
+        return response()->json($this->foundationService->bindSuggested($request->user(), $priceImport));
     }
 
     /**

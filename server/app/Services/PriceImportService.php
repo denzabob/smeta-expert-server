@@ -195,6 +195,40 @@ class PriceImportService
     }
 
     /**
+     * Bind pending rows whose best suggestion is a previous binding (confident) and whose
+     * unit needs no factor. Rows that fail are left pending.
+     *
+     * @return array{bound: int, skipped: int}
+     */
+    public function bindSuggested(User $user, PriceImport $import): array
+    {
+        $items = $import->items()->get();
+        $suggestions = app(\App\Services\PriceImport\ImportMatchSuggester::class)->suggest($import, $items, (int) $user->id);
+        $bound = 0;
+        $skipped = 0;
+
+        foreach ($items->where('status', PriceImportItem::STATUS_PENDING) as $item) {
+            $best = $suggestions[$item->id][0] ?? null;
+            if ($best === null
+                || $best['operation_id'] === null
+                || $best['score'] < \App\Services\PriceImport\ImportMatchSuggester::CONFIDENT_SCORE
+                || $best['unit_status'] === 'factor') {
+                $skipped++;
+                continue;
+            }
+
+            try {
+                $this->bindItem($user, (int) $item->id, (int) $best['operation_id']);
+                $bound++;
+            } catch (\Throwable) {
+                $skipped++;
+            }
+        }
+
+        return ['bound' => $bound, 'skipped' => $skipped];
+    }
+
+    /**
      * @return array{method: string, factor: ?float, price_per_unit: ?float}
      */
     private function conversionFor(PriceImportItem $item, Operation $operation, ?float $conversionFactor): array
