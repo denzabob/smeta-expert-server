@@ -15,6 +15,8 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 
+from url_guard import UrlGuard
+
 TRACKING_PARAMS = {
     "gclid", "yclid", "fbclid", "etext", "ybaip",
     "pm_source", "callibri", "_openstat",
@@ -142,10 +144,15 @@ def normalize_url(url: str) -> str:
     ))
     return normalized[:2048]
 
-def _make_route_handler(allow_host: str):
-    """Allow first-party requests and block known trackers/heavy resources."""
+def _make_route_handler(allow_host: str, guard: UrlGuard):
+    """Block forbidden addresses, known trackers and heavy resources."""
 
     def handler(route):
+        # Nothing, first-party or not, may reach an internal address.
+        if guard.block_reason(route.request.url):
+            route.abort()
+            return
+
         url = route.request.url.lower()
         resource_type = route.request.resource_type
 
@@ -168,8 +175,40 @@ def _make_route_handler(allow_host: str):
     return handler
 
 
+def _find_violation(guard: UrlGuard, responses: list):
+    """
+    Route handlers are not called for redirect targets, so every response is checked
+    after loading: its URL and the address the browser connected to.
+    """
+    for response in responses:
+        reason = guard.block_reason(response.url)
+        if reason:
+            return reason
+        try:
+            address = response.server_addr()
+        except Exception:
+            address = None
+        reason = guard.connected_address_reason(address)
+        if reason:
+            return reason
+    return None
+
+
+def _not_allowed(url: str, reason: str) -> dict:
+    _log_error("screenshot.failed", reason="url_not_allowed", detail=reason, url=url)
+    return {
+        "status": "error",
+        "screenshot_path": None,
+        "meta": {"error": "url_not_allowed", "normalized_url": url},
+    }
+
+
 def capture_generic(url: str, price: str, currency: str, region_id: int, output_dir: str) -> dict:
     del price, currency, region_id
+
+    reason = UrlGuard().block_reason(url)
+    if reason:
+        return _not_allowed(url, reason)
 
     started_at = time.monotonic()
     navigation_timeout_ms = int(os.getenv("SCREENSHOT_NAVIGATION_TIMEOUT_MS", "20000"))
@@ -208,7 +247,9 @@ def _capture_attempt(
 
     _log_info("screenshot.start", url=normalized)
 
-    route_handler = _make_route_handler(host)
+    guard = UrlGuard()
+    route_handler = _make_route_handler(host, guard)
+    responses = []
     cloudflare_detected = False
 
     browser = None
@@ -234,11 +275,14 @@ def _capture_attempt(
                 java_script_enabled=True,
                 ignore_https_errors=True,
                 extra_http_headers=_STEALTH_HEADERS,
+                # Requests made by service workers would bypass the route handler.
+                service_workers="block",
             )
             context.add_init_script(
                 "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
             )
             context.route("**/*", route_handler)
+            context.on("response", responses.append)
 
             page = context.new_page()
 
@@ -302,6 +346,12 @@ def _capture_attempt(
                 },
                 timeout=screenshot_timeout,
             )
+
+            violation = _find_violation(guard, responses)
+            if violation:
+                # A redirect or a resource led to a forbidden address: keep nothing.
+                file_path.unlink(missing_ok=True)
+                return _not_allowed(normalized, violation)
 
             _log_info("screenshot.saved", path=relative)
 

@@ -4,6 +4,8 @@ namespace App\Services;
 
 use Illuminate\Support\Facades\Log;
 use App\Services\Storage\ObjectStorage;
+use App\Support\Url\BlockedUrlException;
+use App\Support\Url\PublicUrlGuard;
 use Illuminate\Support\Facades\File;
 use Symfony\Component\Process\Process;
 
@@ -29,6 +31,22 @@ class ScreenshotCaptureService
             'material_id' => $materialId,
             'region_id' => $regionId,
         ]);
+
+        try {
+            app(PublicUrlGuard::class)->inspect($url);
+        } catch (BlockedUrlException $e) {
+            Log::error('screenshot.failed', [
+                'url' => $url,
+                'status' => 'error',
+                'meta' => ['reason' => 'url_not_allowed', 'detail' => $e->reason],
+            ]);
+
+            return [
+                'status' => 'error',
+                'screenshot_path' => null,
+                'meta' => ['reason' => 'url_not_allowed'],
+            ];
+        }
 
         $slot = $this->acquireSlotLock($maxParallel, $slotWaitSeconds);
         if (!$slot) {

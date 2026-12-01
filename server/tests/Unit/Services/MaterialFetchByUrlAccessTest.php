@@ -4,6 +4,7 @@ namespace Tests\Unit\Services;
 
 use App\Models\Material;
 use App\Models\User;
+use App\Support\Url\PublicUrlGuard;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -11,6 +12,13 @@ use Tests\TestCase;
 class MaterialFetchByUrlAccessTest extends TestCase
 {
     use DatabaseTransactions;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // example.test does not resolve: treat host names as public in these tests.
+        $this->app->instance(PublicUrlGuard::class, new PublicUrlGuard(fn () => ['93.184.216.34']));
+    }
 
     public function test_anonymous_request_is_rejected_without_loading_the_page(): void
     {
@@ -77,6 +85,27 @@ class MaterialFetchByUrlAccessTest extends TestCase
             ->json('message');
 
         $this->assertSame('Не удалось загрузить страницу. Проверьте ссылку или заполните данные вручную.', $message);
+    }
+
+    public function test_internal_addresses_are_not_loaded(): void
+    {
+        Http::fake();
+        $user = User::factory()->create();
+
+        foreach (['http://127.0.0.1/admin', 'http://web/up', 'http://169.254.169.254/latest'] as $url) {
+            $this->actingAs($user, 'sanctum')
+                ->postJson('/api/materials/fetch', ['source_url' => $url])
+                ->assertOk()
+                ->assertJsonPath('source', 'fetch_failed')
+                ->assertJsonPath('suggested.name', null);
+        }
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/materials/parse-by-url', ['url' => 'http://127.0.0.1/admin', 'type' => 'plate'])
+            ->assertOk()
+            ->assertJsonPath('data.name', null);
+
+        Http::assertNothingSent();
     }
 
     private function material(User $user, string $url, string $visibility): Material
