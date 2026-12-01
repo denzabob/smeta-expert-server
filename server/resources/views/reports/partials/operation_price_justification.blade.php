@@ -102,6 +102,7 @@
                       Прайс-лист организации
                     @endif
                     @if(empty($source['is_documented']))<span style="color:#92400e;">без подтверждения</span>@endif
+                    @if(!empty($source['correction_note']))<br><span style="color:#92400e;">{{ $source['correction_note'] }}</span>@endif
                   </td>
                 </tr>
               @endforeach

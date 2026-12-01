@@ -172,6 +172,21 @@ Route::middleware([EnsureParserEnabled::class, InternalOnlyMiddleware::class])->
 // Защищённые маршруты
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('account/storage', \App\Http\Controllers\Api\AccountStorageController::class);
+    Route::get('ai-tokens/balance', \App\Http\Controllers\Api\AiTokenBalanceController::class);
+    // ========== AI price recognition (drafts; confirmation creates an ordinary price import) ==========
+    Route::get('price-extractions', [\App\Http\Controllers\Api\PriceExtractionController::class, 'index']);
+    Route::post('price-extractions', [\App\Http\Controllers\Api\PriceExtractionController::class, 'store'])
+        ->middleware('throttle:10,1,price-extractions');
+    Route::get('price-extractions/{extraction}', [\App\Http\Controllers\Api\PriceExtractionController::class, 'show'])
+        ->whereNumber('extraction');
+    Route::patch('price-extractions/{extraction}/rows', [\App\Http\Controllers\Api\PriceExtractionController::class, 'decide'])
+        ->whereNumber('extraction');
+    Route::post('price-extractions/{extraction}/confirm', [\App\Http\Controllers\Api\PriceExtractionController::class, 'confirm'])
+        ->whereNumber('extraction');
+    Route::delete('price-extractions/{extraction}', [\App\Http\Controllers\Api\PriceExtractionController::class, 'destroy'])
+        ->whereNumber('extraction');
+    Route::get('price-extractions/{extraction}/sources/{source}/file', [\App\Http\Controllers\Api\PriceExtractionController::class, 'sourceFile'])
+        ->whereNumber(['extraction', 'source']);
     // ========== Security: Auth-Method Profile + Universal Step-Up ==========
     // throttle:N,M  → N attempts per M minutes per authenticated user+IP
     Route::get('security/auth-status', [\App\Http\Controllers\Api\SecurityController::class, 'authStatus']);

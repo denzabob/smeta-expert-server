@@ -291,6 +291,7 @@ class LLMRouter
         $this->lastCorrelationId = $correlationId ?? (string) Str::uuid();
         $this->capabilityRefreshAttempts = [];
         $executionPlan = $this->buildExecutionPlan($taskProfile);
+        $this->assertTaskIsConfigured($executionPlan);
         $profile = $this->activeProfile($taskProfile);
         $this->assertProfileFallbackSelection($profile, $profileFallback);
         if ($profileFallback !== null) {
@@ -339,7 +340,7 @@ class LLMRouter
         ]);
 
         foreach ($executionPlan as $providerIndex => $providerName) {
-            if (!$this->circuitBreaker->isAvailable($providerName)) {
+            if (!$this->circuitBreaker->isAvailable($this->circuitKey($providerName, $taskProfile))) {
                 $failoverChain[] = "{$providerName}:circuit_open";
                 continue;
             }
@@ -374,7 +375,7 @@ class LLMRouter
             for ($attempt = 0; $attempt < self::MAX_ATTEMPTS_PER_PROVIDER; $attempt++) {
                 try {
                     $response = $provider->chat($this->requestForProvider($request, $profile, $provider));
-                    $this->circuitBreaker->recordSuccess($providerName);
+                    $this->circuitBreaker->recordSuccess($this->circuitKey($providerName, $taskProfile));
                     $this->logMediaCompletion($request, $taskProfile, $provider, $response->metadata['upstream_provider'] ?? $response->provider, $response->model);
 
                     Log::info('LLMRouter: text chat completed', [
@@ -407,7 +408,7 @@ class LLMRouter
                         break;
                     }
 
-                    $this->circuitBreaker->recordFailure($providerName, $errorType->value);
+                    $this->circuitBreaker->recordFailure($this->circuitKey($providerName, $taskProfile), $errorType->value);
 
                     if ($errorType->isRetryable() && $attempt + 1 < self::MAX_ATTEMPTS_PER_PROVIDER) {
                         $retryCount++;
@@ -433,7 +434,7 @@ class LLMRouter
                         'error_type' => $errorType->value,
                     ]);
 
-                    $this->circuitBreaker->recordFailure($providerName, $errorType->value);
+                    $this->circuitBreaker->recordFailure($this->circuitKey($providerName, $taskProfile), $errorType->value);
 
                     if ($this->settings->getMode() === 'manual') {
                         $this->throwChatUnavailable($failoverChain, $lastErrorType,
@@ -460,6 +461,7 @@ class LLMRouter
         $this->lastCorrelationId = $correlationId ?? (string) Str::uuid();
         $this->capabilityRefreshAttempts = [];
         $executionPlan = $this->buildExecutionPlan($taskProfile);
+        $this->assertTaskIsConfigured($executionPlan);
         $profile = $this->activeProfile($taskProfile);
         $this->assertProfileFallbackSelection($profile, $profileFallback);
         if ($profileFallback !== null) {
@@ -501,12 +503,12 @@ class LLMRouter
                 }
                 try {
                     $response = $provider->chat($this->requestForProvider($request, $profile, $provider));
-                    $this->circuitBreaker->recordSuccess($providerName);
+                    $this->circuitBreaker->recordSuccess($this->circuitKey($providerName, $taskProfile));
                 } catch (LLMProviderException $exception) {
                     $lastProviderException = $exception;
                     $lastErrorType = $this->errorClassifier->classify($exception, $exception->getHttpStatus());
                     $failoverChain[] = "{$providerName}:{$lastErrorType->value}";
-                    $this->circuitBreaker->recordFailure($providerName, $lastErrorType->value);
+                    $this->circuitBreaker->recordFailure($this->circuitKey($providerName, $taskProfile), $lastErrorType->value);
                     if (count($executionPlan) === 1 || ! $lastErrorType->isFailoverAllowed()) {
                         throw $exception;
                     }
@@ -580,13 +582,13 @@ class LLMRouter
                             ], $event->parsedFiles)
                             : $event;
                     }
-                    $this->circuitBreaker->recordSuccess($providerName);
+                    $this->circuitBreaker->recordSuccess($this->circuitKey($providerName, $taskProfile));
                     return;
                 } catch (LLMProviderException $exception) {
                     $lastProviderException = $exception;
                     $lastErrorType = $this->errorClassifier->classify($exception, $exception->getHttpStatus());
                     $failoverChain[] = "{$providerName}:{$lastErrorType->value}";
-                    $this->circuitBreaker->recordFailure($providerName, $lastErrorType->value);
+                    $this->circuitBreaker->recordFailure($this->circuitKey($providerName, $taskProfile), $lastErrorType->value);
                     // Retrying after visible output would duplicate a partial answer.
                     if (! $emitted && $lastErrorType->isRetryable() && $attempt + 1 < self::MAX_ATTEMPTS_PER_PROVIDER) {
                         usleep((int) (self::RETRY_BASE_DELAY_MS * (2 ** $attempt)) * 1000);
@@ -610,7 +612,8 @@ class LLMRouter
      */
     public function buildExecutionPlan(?string $taskProfile = null): array
     {
-        if ($taskProfile !== null && $this->profileResolver()->active($taskProfile) !== null) {
+        if ($taskProfile !== null && ($this->profileResolver()->pinnedProvider($taskProfile) !== null
+            || $this->profileResolver()->active($taskProfile) !== null)) {
             return $this->profileResolver()->executionPlan($taskProfile);
         }
         $mode = $this->settings->getMode();
@@ -704,6 +707,31 @@ class LLMRouter
     private function activeProfile(?string $task): ?array
     {
         return $task === null ? null : $this->profileResolver()->active($task);
+    }
+
+    /**
+     * An empty plan means a task that may only use its own profile has none: nothing is
+     * sent to any provider.
+     *
+     * @param array<int, string> $executionPlan
+     * @throws LLMChatUnavailableException
+     */
+    private function assertTaskIsConfigured(array $executionPlan): void
+    {
+        if ($executionPlan === []) {
+            $this->throwChatUnavailable(['profile_not_configured'], LLMErrorType::CONFIG, 'The task model profile is not configured');
+        }
+    }
+
+    /**
+     * A task pinned to a provider keeps its own health record: failures of its long
+     * document calls do not block other features on that provider, and vice versa.
+     */
+    private function circuitKey(string $provider, ?string $taskProfile): string
+    {
+        return $taskProfile !== null && $this->profileResolver()->pinnedProvider($taskProfile) !== null
+            ? "{$provider}:{$taskProfile}"
+            : $provider;
     }
 
     private function assertProfileFallbackSelection(?array $profile, ?LLMProfileFallbackSelection $selection): void
@@ -821,6 +849,7 @@ class LLMRouter
                 'actual_upstream_model' => $response->model,
             ],
             parsedFiles: $response->parsedFiles,
+            finishReason: $response->finishReason,
         );
     }
 

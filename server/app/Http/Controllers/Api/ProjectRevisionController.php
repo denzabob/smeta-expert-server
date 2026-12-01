@@ -597,7 +597,7 @@ class ProjectRevisionController extends Controller
 
         $action = __FUNCTION__;
         // Operation price justification (price base / pins / exclusions) from the same snapshot.
-        $operationJustification = app(\App\Services\OperationPriceJustificationPresenter::class)->present($snapshot);
+        $operationJustification = app(\App\Services\OperationPriceJustificationPresenter::class)->present($snapshot, (int) $project->user_id);
 
         return $this->pdfImageMaterializer->withPriceJustificationImages($rows, fn (array $rows) => $this->pdfImageMaterializer->withOperationEvidenceImages($operationJustification['operations'], function (array $operationRows) use ($rows, $project, $revision, $evidenceSummary, $reportSettings, $action, $operationJustification) {
             $pdf = Pdf::loadView('reports.price_justification', [

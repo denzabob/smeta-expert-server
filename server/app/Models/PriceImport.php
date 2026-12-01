@@ -15,6 +15,8 @@ class PriceImport extends Model
 
     public const TYPE_EXCEL = 'excel';
     public const TYPE_MANUAL = 'manual';
+    /** Created from reviewed AI recognition rows (see PriceExtraction). */
+    public const TYPE_AI = 'ai';
 
     public const STATUS_PENDING = 'pending';
     public const STATUS_PROCESSED = 'processed';

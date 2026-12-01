@@ -48,6 +48,9 @@ class PriceImportFileMappingTest extends TestCase
         $this->assertSame(99.0, PriceTableReader::parsePrice('₽ 99'));
         $this->assertSame(12.5, PriceTableReader::parsePrice('12,5'));
         $this->assertSame(1234.0, PriceTableReader::parsePrice('1,234'));
+        // A leading zero cannot start a thousands group.
+        $this->assertSame(0.125, PriceTableReader::parsePrice('0,125'));
+        $this->assertSame(0.125, PriceTableReader::parsePrice('0.125 руб.'));
         $this->assertNull(PriceTableReader::parsePrice('договорная'));
         $this->assertNull(PriceTableReader::parsePrice('0'));
     }

@@ -59,7 +59,7 @@ class AppServiceProvider extends ServiceProvider
         foreach ([\App\Models\Project::class, \App\Models\Supplier::class, \App\Models\PriceList::class,
             \App\Models\EvidenceRecord::class, \App\Models\FinishedProductPriceSource::class,
             \App\Models\FinishedProductSpecification::class, \App\Models\RevisionRun::class,
-            \App\Models\Material::class, \App\Models\RevisionRunItem::class] as $model) {
+            \App\Models\Material::class, \App\Models\RevisionRunItem::class, \App\Models\PriceExtraction::class] as $model) {
             $model::observe(\App\Observers\StorageCascadeReferenceObserver::class);
         }
         Relation::morphMap([

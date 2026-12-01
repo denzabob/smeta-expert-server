@@ -14,6 +14,7 @@ final class StorageFileReferences
         \App\Models\PriceListVersion::class => ['file_path'],
         \App\Models\PriceImportSession::class => ['file_path'],
         \App\Models\PriceImport::class => ['file_path'],
+        \App\Models\PriceExtractionSource::class => ['file_path'],
         \App\Models\ImportSession::class => ['file_path'],
         \App\Models\GenericEvidenceAsset::class => ['file_path'],
         \App\Models\EvidenceAsset::class => ['file_path'],

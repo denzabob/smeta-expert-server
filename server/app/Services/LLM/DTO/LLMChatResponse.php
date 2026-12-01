@@ -22,6 +22,14 @@ final class LLMChatResponse
         public readonly ?int $reasoningTokens = null,
         public readonly array $metadata = [],
         public readonly array $parsedFiles = [],
+        /** Why the model stopped, as reported upstream; null when the provider does not say. */
+        public readonly ?string $finishReason = null,
     ) {
+    }
+
+    /** The answer was cut off at the output token limit. */
+    public function isTruncated(): bool
+    {
+        return $this->finishReason === 'length';
     }
 }

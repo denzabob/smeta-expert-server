@@ -13,9 +13,11 @@ class OperationPriceJustificationPresenter
 {
     /**
      * @param array<string, mixed> $snapshot revision snapshot
+     * @param int|null $viewerId user the report is built for: another user's price-list
+     *                           files are named but not embedded
      * @return array{operations: array<int, array<string, mixed>>, exclusions: array<int, array<string, mixed>>}
      */
-    public function present(array $snapshot): array
+    public function present(array $snapshot, ?int $viewerId = null): array
     {
         $operations = [];
 
@@ -50,7 +52,7 @@ class OperationPriceJustificationPresenter
             ];
         }
 
-        $this->attachEvidenceAssets($operations);
+        $this->attachEvidenceAssets($operations, $viewerId);
 
         return [
             'operations' => $operations,
@@ -61,7 +63,7 @@ class OperationPriceJustificationPresenter
     /**
      * @param array<int, array<string, mixed>> $operations
      */
-    private function attachEvidenceAssets(array &$operations): void
+    private function attachEvidenceAssets(array &$operations, ?int $viewerId): void
     {
         $recordIds = [];
         foreach ($operations as $operation) {
@@ -86,13 +88,19 @@ class OperationPriceJustificationPresenter
             foreach ($operation['parts'] as &$part) {
                 foreach ($part['sources'] as &$source) {
                     $source['evidence_assets'] = ($assets->get((int) ($source['evidence_record_id'] ?? 0)) ?? collect())
-                        ->map(fn (GenericEvidenceAsset $asset) => [
-                            'id' => $asset->id,
-                            'name' => $asset->original_filename,
-                            'mime_type' => $asset->mime_type,
-                            'file_path' => $asset->file_path,
-                            'storage_disk' => $asset->storage_disk,
-                        ])
+                        ->map(function (GenericEvidenceAsset $asset) use ($viewerId) {
+                            // A whole price list stays with its owner, also inside reports.
+                            $hidden = ($asset->metadata_json['price_import_file'] ?? false)
+                                && ($viewerId === null || (int) $asset->uploaded_by !== $viewerId);
+
+                            return [
+                                'id' => $asset->id,
+                                'name' => $asset->original_filename,
+                                'mime_type' => $asset->mime_type,
+                                'file_path' => $hidden ? null : $asset->file_path,
+                                'storage_disk' => $hidden ? null : $asset->storage_disk,
+                            ];
+                        })
                         ->values()
                         ->all();
                 }

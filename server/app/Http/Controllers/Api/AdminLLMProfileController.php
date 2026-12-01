@@ -53,6 +53,13 @@ final class AdminLLMProfileController extends Controller
             'temperature' => ['nullable', 'numeric', 'min:0', 'max:2'],
         ]);
         $data['fallback_enabled'] = (bool) ($data['fallback_enabled'] ?? false);
+        $pinned = $this->profiles->pinnedProvider($task);
+        if ($pinned !== null && $data['provider'] !== $pinned) {
+            throw ValidationException::withMessages(['provider' => "Этот профиль работает только через провайдера {$pinned}."]);
+        }
+        if ($pinned !== null && ($data['fallback_enabled'] || $data['fallback_policy'] !== 'none')) {
+            throw ValidationException::withMessages(['fallback_policy' => 'Для этого профиля резервирование недоступно.']);
+        }
         if ($data['fallback_enabled'] && (empty($data['fallback_provider']) || empty($data['fallback_model']))) {
             throw ValidationException::withMessages(['fallback_provider' => 'Для включённого fallback укажите провайдера и модель.']);
         }
@@ -86,8 +93,9 @@ final class AdminLLMProfileController extends Controller
     private function task(Request $request): string
     {
         $task = (string) $request->query('task', LLMTaskProfileResolver::EXPERT_CHAT);
-        if (! in_array($task, [LLMTaskProfileResolver::EXPERT_CHAT, LLMTaskProfileResolver::EXPERT_FAST, LLMTaskProfileResolver::EXPERT_DEEP], true)) {
-            throw ValidationException::withMessages(['task' => 'Неизвестный профиль Expert.']);
+        // The "expert-chat" URL is historical: it serves every admin-configurable task.
+        if (! in_array($task, [LLMTaskProfileResolver::EXPERT_CHAT, LLMTaskProfileResolver::EXPERT_FAST, LLMTaskProfileResolver::EXPERT_DEEP, LLMTaskProfileResolver::PRICE_EXTRACTION], true)) {
+            throw ValidationException::withMessages(['task' => 'Неизвестный профиль задачи.']);
         }
 
         return $task;

@@ -1245,6 +1245,7 @@ const limitDefinitions = [
   { key: 'chrome_captures.monthly_limit', label: 'Скриншоты из расширения в месяц' },
   { key: 'storage.max_mb', label: 'Хранилище файлов, МБ' },
   { key: 'storage_bytes', label: 'Лимит файлов проектов, байт' },
+  { key: 'ai.tokens.monthly_limit', label: 'AI-токены в месяц' },
   { key: 'team_members.max_count', label: 'Пользователи команды' },
 ] as const
 

@@ -10,6 +10,9 @@ use App\Models\GenericEvidenceAsset;
 use App\Models\Operation;
 use App\Models\OperationPrice;
 use App\Models\OperationPriceObservation;
+use App\Models\PriceExtraction;
+use App\Models\PriceExtractionRow;
+use App\Models\PriceExtractionSource;
 use App\Models\PriceImport;
 use App\Models\PriceImportItem;
 use App\Models\PriceImportSession;
@@ -288,6 +291,8 @@ class OperationPriceObservationService
             'source_url' => $import->source_url,
             'evidence_record_id' => $evidenceRecordId,
             'is_documented' => $documented,
+            // Set only for recognized prices a person corrected or vouched for.
+            'correction_note' => PriceExtractionRow::query()->where('price_import_item_id', $item->id)->first()?->correctionNote(),
         ];
 
         $observation = $item->observation_id
@@ -337,6 +342,8 @@ class OperationPriceObservationService
             return null;
         }
 
+        $extraction = PriceExtraction::query()->where('price_import_id', $import->id)->first();
+
         $record = EvidenceRecord::create([
             'uuid' => (string) Str::uuid(),
             'cost_component' => 'operation',
@@ -350,34 +357,82 @@ class OperationPriceObservationService
                 'organization_name' => $import->organization_name,
                 'operation_observation_visibility' => $import->visibility,
                 'price_import_id' => $import->id,
+                'price_extraction_id' => $extraction?->id,
             ], fn ($value) => $value !== null),
             'created_by' => $userId,
         ]);
 
-        if ($import->file_path) {
-            $extension = strtolower((string) pathinfo($import->file_path, PATHINFO_EXTENSION));
+        foreach ($this->importEvidenceFiles($import, $extraction) as $file) {
             GenericEvidenceAsset::create([
                 'uuid' => (string) Str::uuid(),
                 'evidence_record_id' => $record->id,
-                'asset_type' => 'document',
-                'file_path' => $import->file_path,
-                'storage_disk' => $import->storage_disk ?: ObjectStorage::DISK,
-                'original_filename' => 'Прайс ' . ($import->organization_name ?: '#' . $import->id) . ($extension ? '.' . $extension : ''),
-                'mime_type' => match ($extension) {
-                    'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                    'xls' => 'application/vnd.ms-excel',
-                    'csv' => 'text/csv',
-                    default => 'text/plain',
-                },
                 'uploaded_by' => $userId,
                 // The whole price list: only its owner can open it, even for shared prices.
                 'metadata_json' => ['price_import_file' => true, 'price_import_id' => $import->id],
-            ]);
+            ] + $file);
         }
 
         $import->forceFill(['evidence_record_id' => $record->id])->save();
 
         return (int) $record->id;
+    }
+
+    /**
+     * Stored files proving an import's prices (referenced, not copied): the uploaded price
+     * list, or every recognized file that gave one of the imported rows.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function importEvidenceFiles(PriceImport $import, ?PriceExtraction $extraction): array
+    {
+        $title = 'Прайс ' . ($import->organization_name ?: '#' . $import->id);
+
+        if ($extraction !== null) {
+            $sources = PriceExtractionSource::query()
+                ->where('extraction_id', $extraction->id)
+                ->whereIn('id', PriceExtractionRow::query()
+                    ->where('extraction_id', $extraction->id)
+                    ->whereNotNull('price_import_item_id')
+                    ->select('source_id'))
+                ->orderBy('position')
+                ->get();
+            $several = $sources->count() > 1;
+
+            return $sources->map(function (PriceExtractionSource $source) use ($title, $several) {
+                $extension = strtolower((string) pathinfo($source->file_path, PATHINFO_EXTENSION));
+
+                return [
+                    'asset_type' => str_starts_with($source->mime_type, 'image/') ? 'screenshot' : 'document',
+                    'file_path' => $source->file_path,
+                    'storage_disk' => $source->storage_disk,
+                    // Not the uploaded file name: it can show up in other users' reports.
+                    'original_filename' => $title . ($several ? ', файл ' . $source->position : '') . ($extension ? '.' . $extension : ''),
+                    'mime_type' => $source->mime_type,
+                    'file_size' => $source->file_size,
+                    'sha256' => $source->sha256,
+                ];
+            })->all();
+        }
+
+        if (!$import->file_path) {
+            return [];
+        }
+
+        $extension = strtolower((string) pathinfo($import->file_path, PATHINFO_EXTENSION));
+
+        return [[
+            'asset_type' => 'document',
+            'file_path' => $import->file_path,
+            'storage_disk' => $import->storage_disk ?: ObjectStorage::DISK,
+            'original_filename' => $title . ($extension ? '.' . $extension : ''),
+            'mime_type' => match ($extension) {
+                'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'xls' => 'application/vnd.ms-excel',
+                'ods' => 'application/vnd.oasis.opendocument.spreadsheet',
+                'csv' => 'text/csv',
+                default => 'text/plain',
+            },
+        ]];
     }
 
     public function forgetOperationPrice(OperationPrice $price): void
@@ -489,6 +544,7 @@ class OperationPriceObservationService
             'source_url' => $observation->source_url,
             'is_documented' => (bool) $observation->is_documented,
             'note' => $observation->note,
+            'correction_note' => $observation->correction_note,
             'evidence_assets' => $assets->map(fn (GenericEvidenceAsset $asset) => [
                 'id' => $asset->id,
                 'name' => $asset->original_filename,

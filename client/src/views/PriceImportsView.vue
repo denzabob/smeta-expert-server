@@ -22,6 +22,25 @@
     </v-alert>
 
     <SectionCard
+      v-if="drafts.length"
+      title="Распознавания, ожидающие проверки"
+      subtitle="Эти строки ещё не стали импортом: проверьте их или удалите черновик."
+    >
+      <ul class="price-imports-view__drafts">
+        <li v-for="draft in drafts" :key="draft.id" class="price-imports-view__draft">
+          <div class="price-imports-view__draft-main">
+            <div class="price-imports-view__draft-title">{{ draft.files.join(', ') }}</div>
+            <div class="price-imports-view__item-meta">
+              Строк: {{ draft.rows_count }} | принято: {{ draft.accepted_count }}
+            </div>
+          </div>
+          <StatusChip :label="recognitionStatusLabel(draft.status)" :color="recognitionStatusColor(draft.status)" />
+          <v-btn variant="tonal" color="primary" size="small" @click="openRecognition(draft.id)">Продолжить</v-btn>
+        </li>
+      </ul>
+    </SectionCard>
+
+    <SectionCard
       class="price-imports-view__card"
       subtitle="Журнал импортов, прогресс обработки и быстрый переход к строкам для ручной привязки."
     >
@@ -61,6 +80,7 @@
           </div>
 
           <div class="price-imports-view__item-side">
+            <StatusChip v-if="item.type === 'ai'" label="Распознан ИИ" color="info" />
             <StatusChip :status="item.status" :label="statusLabel(item.status)" :color="statusColor(item.status)" />
             <span class="price-imports-view__open-link">Открыть</span>
           </div>
@@ -114,7 +134,7 @@
             {{ createDialog.error }}
           </v-alert>
 
-          <AppFormSection title="Источник цен" compact>
+          <AppFormSection v-if="createDialog.mode !== 'ai'" title="Источник цен" compact>
             <div class="price-imports-view__source">
               <v-text-field
                 v-model="createDialog.source.organization_name"
@@ -161,10 +181,14 @@
             color="primary"
             variant="outlined"
             divided
+            class="price-imports-view__modes"
           >
             <v-btn value="file" prepend-icon="mdi-file-excel-outline">Из файла</v-btn>
             <v-btn value="manual" prepend-icon="mdi-format-list-bulleted">Вручную</v-btn>
+            <v-btn value="ai" prepend-icon="mdi-text-recognition">Распознать (ИИ)</v-btn>
           </v-btn-toggle>
+
+          <RecognitionStartForm v-if="createDialog.mode === 'ai'" ref="recognitionForm" />
 
           <AppFormSection v-if="createDialog.mode === 'file'" title="Файл прайса" compact>
             <div class="md3-form-stack">
@@ -318,6 +342,16 @@
             Отмена
           </v-btn>
           <v-btn
+            v-if="createDialog.mode === 'ai'"
+            color="primary"
+            variant="flat"
+            :loading="recognitionForm?.submitting"
+            @click="startRecognition"
+          >
+            Распознать
+          </v-btn>
+          <v-btn
+            v-else
             color="primary"
             variant="flat"
             :loading="createDialog.submitting"
@@ -328,6 +362,13 @@
         </AppActionFooter>
       </v-card>
     </v-dialog>
+
+    <RecognitionDialog
+      v-model="recognition.open"
+      :extraction-id="recognition.id"
+      @changed="fetchDrafts"
+      @open-import="openImportById"
+    />
   </PageContainer>
 </template>
 
@@ -335,6 +376,15 @@
 import { computed, onMounted, ref } from 'vue'
 
 import api from '@/api/axios'
+import { listExtractions, type ExtractionSummary } from '@/api/priceExtractions'
+import { createPriceImportFromFile, previewPriceImport } from '@/api/priceImports'
+import RecognitionDialog from '@/components/imports/RecognitionDialog.vue'
+import RecognitionStartForm from '@/components/imports/RecognitionStartForm.vue'
+import {
+  apiErrorText,
+  statusColor as recognitionStatusColor,
+  statusLabel as recognitionStatusLabel,
+} from '@/components/imports/recognition'
 import AppActionFooter from '@/components/layout/AppActionFooter.vue'
 import AppDetailDrawer from '@/components/layout/AppDetailDrawer.vue'
 import AppDetailMetaGrid from '@/components/layout/AppDetailMetaGrid.vue'
@@ -350,7 +400,7 @@ type ImportStatus = 'pending' | 'processed' | 'failed'
 
 type ImportListRow = {
   id: number
-  type: 'manual' | 'excel'
+  type: 'manual' | 'excel' | 'ai'
   status: ImportStatus
   created_at: string | null
   items_count: number
@@ -393,8 +443,43 @@ function createEmptySource() {
   }
 }
 
+// ── Распознавание ИИ: черновики и окно проверки ─────────────────────────────
+const recognitionForm = ref<InstanceType<typeof RecognitionStartForm> | null>(null)
+const recognition = ref({ open: false, id: null as number | null })
+const drafts = ref<ExtractionSummary[]>([])
+
+async function fetchDrafts(): Promise<void> {
+  try {
+    drafts.value = (await listExtractions()).filter((item) => item.price_import_id === null)
+  } catch {
+    // Список черновиков вспомогательный: сам журнал импортов от него не зависит.
+    drafts.value = []
+  }
+}
+
+function openRecognition(extractionId: number): void {
+  recognition.value = { open: true, id: extractionId }
+}
+
+async function startRecognition(): Promise<void> {
+  const extraction = await recognitionForm.value?.submit()
+  if (!extraction) return
+
+  closeCreateDialog()
+  openRecognition(extraction.id)
+  void fetchDrafts()
+}
+
+/** Созданный из распознавания импорт открывается для привязки строк к операциям. */
+async function openImportById(importId: number): Promise<void> {
+  void fetchDrafts()
+  await fetchImports()
+  const created = imports.value.find((item) => item.id === importId)
+  if (created) await openImport(created)
+}
+
 const createDialog = ref({
-  mode: 'file' as 'file' | 'manual',
+  mode: 'file' as 'file' | 'manual' | 'ai',
   open: false,
   submitting: false,
   error: null as string | null,
@@ -476,8 +561,7 @@ async function loadFilePreview(resetSheet = true): Promise<void> {
     const organization = createDialog.value.source.organization_name.trim()
     if (organization) form.append('organization_name', organization)
 
-    const { data } = await api.post('/api/price-imports/preview', form)
-    const preview = data as FilePreview
+    const preview = (await previewPriceImport(form)) as FilePreview
     fileImport.value.preview = preview
     fileImport.value.sheetIndex = preview.sheet_index
     fileImport.value.headerRowIndex = preview.header_row_index
@@ -521,7 +605,7 @@ function parsePreviewPrice(value: string | undefined): number | null {
   if (lastComma >= 0 && lastDot >= 0) {
     number = lastComma > lastDot ? number.replace(/\./g, '').replace(',', '.') : number.replace(/,/g, '')
   } else if (lastComma >= 0) {
-    number = /^\d{1,3}(,\d{3})+$/.test(number) ? number.replace(/,/g, '') : number.replace(',', '.')
+    number = /^[1-9]\d{0,2}(,\d{3})+$/.test(number) ? number.replace(/,/g, '') : number.replace(',', '.')
   }
   const parsed = Number(number)
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null
@@ -580,6 +664,7 @@ const drawerMetaItems = computed(() => {
 
 onMounted(() => {
   void fetchImports()
+  void fetchDrafts()
 })
 
 async function fetchImports(): Promise<void> {
@@ -753,7 +838,7 @@ async function submitCreateImport(): Promise<void> {
       })),
     }
 
-    let response
+    let created
     if (createDialog.value.mode === 'file') {
       const form = new FormData()
       form.append('file', selectedFile() as File)
@@ -768,11 +853,11 @@ async function submitCreateImport(): Promise<void> {
         if (column !== null) form.append(`mapping[${field.key}]`, String(column))
       }
       if (fileImport.value.mapping.unit === null) form.append('default_unit', fileImport.value.defaultUnit.trim())
-      response = await api.post('/api/price-imports', form)
+      created = await createPriceImportFromFile(form)
     } else {
-      response = await api.post('/api/price-imports', payload)
+      created = (await api.post('/api/price-imports', payload)).data
     }
-    const createdImportId = response.data?.import?.id
+    const createdImportId = created?.import?.id
 
     await fetchImports()
     closeCreateDialog()
@@ -786,17 +871,17 @@ async function submitCreateImport(): Promise<void> {
     if (typeof createdImportId === 'number') {
       const fallbackImport: ImportListRow = {
         id: createdImportId,
-        type: response.data?.import?.type ?? 'manual',
-        status: response.data?.import?.status ?? 'processed',
-        created_at: response.data?.import?.created_at ?? null,
-        items_count: Array.isArray(response.data?.import?.items) ? response.data.import.items.length : payload.items.length,
+        type: created?.import?.type ?? 'manual',
+        status: created?.import?.status ?? 'processed',
+        created_at: created?.import?.created_at ?? null,
+        items_count: Array.isArray(created?.import?.items) ? created.import.items.length : payload.items.length,
         linked_count: 0,
-        pending_count: Array.isArray(response.data?.import?.items) ? response.data.import.items.length : payload.items.length,
+        pending_count: Array.isArray(created?.import?.items) ? created.import.items.length : payload.items.length,
       }
       await openImport(fallbackImport)
     }
-  } catch {
-    createDialog.value.error = 'Ошибка при создании импорта'
+  } catch (error) {
+    createDialog.value.error = apiErrorText(error, 'Ошибка при создании импорта')
   } finally {
     createDialog.value.submitting = false
   }
@@ -817,6 +902,37 @@ function statusColor(status: ImportStatus): string {
 </script>
 
 <style scoped>
+.price-imports-view__drafts {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.price-imports-view__draft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+}
+
+.price-imports-view__draft + .price-imports-view__draft {
+  border-top: 1px solid var(--color-border);
+}
+
+.price-imports-view__draft-main {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.price-imports-view__draft-title {
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-body);
+  font-weight: 600;
+}
+
 .price-imports-view__mapping {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -842,6 +958,23 @@ function statusColor(status: ImportStatus): string {
   .price-imports-view__source,
   .price-imports-view__mapping {
     grid-template-columns: 1fr;
+  }
+
+  /* Три режима в одну строку на телефоне не помещаются. */
+  .price-imports-view__modes.v-btn-group {
+    flex-direction: column;
+    align-items: stretch;
+    height: auto;
+    border: 1px solid var(--color-border);
+  }
+
+  .price-imports-view__modes.v-btn-group .v-btn {
+    min-height: 40px;
+    border: 0;
+  }
+
+  .price-imports-view__modes.v-btn-group .v-btn:not(:last-child) {
+    border-block-end: 1px solid var(--color-border);
   }
 }
 

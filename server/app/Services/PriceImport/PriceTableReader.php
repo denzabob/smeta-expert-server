@@ -60,8 +60,8 @@ class PriceTableReader
             $number = str_replace($thousands, '', $number);
             $number = str_replace($decimal, '.', $number);
         } elseif ($lastComma !== false) {
-            // "1,234" (thousands) vs "12,5" (decimal)
-            $number = preg_match('/^\d{1,3}(,\d{3})+$/', $number) ? str_replace(',', '', $number) : str_replace(',', '.', $number);
+            // "1,234" (thousands) vs "12,5" and "0,125" (decimal: no thousands group starts with 0)
+            $number = preg_match('/^[1-9]\d{0,2}(,\d{3})+$/', $number) ? str_replace(',', '', $number) : str_replace(',', '.', $number);
         } elseif ($lastDot !== false && preg_match('/^\d{1,3}(\.\d{3}){2,}$/', $number)) {
             $number = str_replace('.', '', $number);
         }

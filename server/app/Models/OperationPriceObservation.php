@@ -51,6 +51,7 @@ class OperationPriceObservation extends Model
         'evidence_record_id',
         'is_documented',
         'note',
+        'correction_note',
     ];
 
     protected $casts = [

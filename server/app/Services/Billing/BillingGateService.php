@@ -153,6 +153,22 @@ class BillingGateService
         return ['limit' => $this->resolveLimit($plan, BillingCodes::CAP_STORAGE_BYTES), 'plan_code' => $plan->code];
     }
 
+    /**
+     * Monthly AI token limit of the user's plan; null means unlimited (also when the plan
+     * does not set the limit). Mandatory like storage: billing flags do not apply.
+     *
+     * @return array{limit: ?int, plan_code: string}
+     */
+    public function aiTokenLimit(User $user): array
+    {
+        $plan = $this->resolvePlan($user);
+        if ($plan === null) {
+            throw new \RuntimeException('The effective AI token plan is unavailable.');
+        }
+
+        return ['limit' => $this->resolveLimit($plan, BillingCodes::CAP_AI_TOKENS_MONTHLY_LIMIT), 'plan_code' => $plan->code];
+    }
+
     protected function resolveLimit(?BillingPlan $plan, string $capability): ?int
     {
         $limits = $plan?->metadata_json['limits'] ?? [];

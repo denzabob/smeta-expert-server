@@ -75,6 +75,45 @@ class PriceImportService
     }
 
     /**
+     * An import of reviewed recognition rows. Its files are already stored and accounted
+     * to the user; the import refers to the first of them.
+     *
+     * @param array<string, mixed> $data organization_name, price_date, source_url, region_id, visibility
+     * @param array<int, array{name:string, value:float, unit:string, parsed_operation_hint:?string}> $items
+     */
+    public function createFromRecognition(User $user, array $data, string $filePath, string $storageDisk, array $items): PriceImport
+    {
+        return DB::transaction(function () use ($user, $data, $filePath, $storageDisk, $items) {
+            $priceImport = PriceImport::create([
+                'user_id' => $user->id,
+                'type' => PriceImport::TYPE_AI,
+                'status' => PriceImport::STATUS_PROCESSED,
+                'file_path' => $filePath,
+                'storage_disk' => $storageDisk,
+                'organization_name' => trim((string) $data['organization_name']),
+                'price_date' => $data['price_date'] ?? null,
+                'source_url' => $data['source_url'] ?? null,
+                'region_id' => $data['region_id'] ?? null,
+                'visibility' => ($data['visibility'] ?? null) === 'private' ? 'private' : 'shared',
+            ]);
+
+            foreach ($items as $item) {
+                PriceImportItem::create([
+                    'import_id' => $priceImport->id,
+                    'operation_id' => null,
+                    'name' => $item['name'],
+                    'value' => $item['value'],
+                    'unit' => $item['unit'],
+                    'parsed_operation_hint' => $item['parsed_operation_hint'] ?? null,
+                    'status' => PriceImportItem::STATUS_PENDING,
+                ]);
+            }
+
+            return $priceImport->fresh('items');
+        });
+    }
+
+    /**
      * Preview of a price list file: first rows and a suggested column mapping
      * (the organization's remembered profile, or header words).
      */

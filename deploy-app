@@ -97,7 +97,7 @@ docker compose $COMPOSE_FILES exec -T app php -r 'require "/var/www/html/vendor/
 docker compose $COMPOSE_FILES exec -T worker php -r 'require "/var/www/html/vendor/autoload.php"; exit(class_exists("Smalot\\PdfParser\\Parser") ? 0 : 1);'
 
 # Restart long-lived processes so they load the newly reconciled vendor tree.
-docker compose $COMPOSE_FILES restart app worker
+docker compose $COMPOSE_FILES restart app worker price-extraction-worker
 
 # Browser libraries are baked into the runtime image. Browser binaries live in
 # the persistent playwright_browsers volume, so this command is cheap when the

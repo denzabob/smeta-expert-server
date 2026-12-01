@@ -54,7 +54,7 @@ class PriceImportController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'file' => ['nullable', 'file', 'mimes:xlsx,xls,csv,txt'],
+            'file' => ['nullable', 'file', 'mimes:xlsx,xls,ods,csv,txt'],
             'items' => ['nullable', 'array', 'min:1'],
             'items.*.name' => ['required_with:items', 'string', 'max:255'],
             'items.*.value' => ['required_with:items', 'numeric', 'gt:0'],

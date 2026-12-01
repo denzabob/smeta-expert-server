@@ -81,7 +81,10 @@ export async function createOperationObservation(operationId: number, payload: N
   if (payload.note) form.append('note', payload.note)
   payload.files.forEach((file) => form.append('files[]', file))
 
-  const { data } = await api.post(`/api/operations/${operationId}/price-observations`, form)
+  // Без этого заголовка axios превратит форму в JSON и приложенные файлы не дойдут.
+  const { data } = await api.post(`/api/operations/${operationId}/price-observations`, form, {
+    headers: { 'Content-Type': undefined },
+  })
   return data as OperationPriceObservation
 }
 

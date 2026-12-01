@@ -230,6 +230,8 @@ class RouterAiProvider implements LLMProviderInterface, LLMStreamingProviderInte
         }
 
         $startTime = microtime(true);
+        // A caller reading whole documents may need longer than the provider default.
+        $timeout = (int) ($request->parameters['timeout'] ?? $this->timeout);
 
         try {
             $response = Http::withHeaders([
@@ -237,7 +239,7 @@ class RouterAiProvider implements LLMProviderInterface, LLMStreamingProviderInte
                 'Content-Type' => 'application/json',
             ])
                 ->connectTimeout($this->connectTimeout)
-                ->timeout($this->timeout)
+                ->timeout($timeout)
                 ->post($this->baseUrl.'/chat/completions', array_filter([
                     'model' => $this->model,
                     'messages' => OpenAiChatMessageMapper::map($request),
@@ -277,12 +279,13 @@ class RouterAiProvider implements LLMProviderInterface, LLMStreamingProviderInte
                     'upstream_provider' => is_string($data['provider'] ?? null) ? $data['provider'] : null,
                     'service_tier' => is_string($data['service_tier'] ?? null) ? $data['service_tier'] : null,
                 ], static fn (mixed $value): bool => $value !== null),
+                finishReason: is_string($data['choices'][0]['finish_reason'] ?? null) ? $data['choices'][0]['finish_reason'] : null,
             );
         } catch (LLMProviderException $e) {
             throw $e;
         } catch (\Illuminate\Http\Client\ConnectionException $e) {
             if (str_contains($e->getMessage(), 'timed out')) {
-                throw LLMProviderException::timeout(self::NAME, $this->timeout);
+                throw LLMProviderException::timeout(self::NAME, $timeout);
             }
 
             throw LLMProviderException::networkError(self::NAME, $e->getMessage());

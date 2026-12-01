@@ -25,7 +25,7 @@ vi.mock('vuetify/components/VSelect', () => ({ VSelect: { props: ['modelValue', 
 vi.mock('vuetify/components/VTextField', () => ({ VTextField: { props: ['modelValue', 'label'], emits: ['update:modelValue'], template: '<label>{{ label }}<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" /></label>' } }))
 vi.mock('vuetify/components/VSwitch', () => ({ VSwitch: { template: '<div />' } }))
 vi.mock('vuetify/components/VChip', () => ({ VChip: { template: '<span><slot /></span>' } }))
-vi.mock('vuetify/components/VBtn', () => ({ VBtn: { emits: ['click'], template: '<button @click="$emit(\'click\')"><slot /></button>' } }))
+vi.mock('vuetify/components/VBtn', () => ({ VBtn: { props: ['disabled'], emits: ['click'], template: '<button :data-disabled="String(!!disabled)" @click="$emit(\'click\')"><slot /></button>' } }))
 vi.mock('vuetify/components/VDivider', () => ({ VDivider: { template: '<hr />' } }))
 vi.mock('vuetify/components/VCheckbox', () => ({ VCheckboxBtn: { template: '<div />' } }))
 vi.mock('vuetify/components/VProgressLinear', () => ({ VProgressLinear: { template: '<div />' } }))
@@ -147,6 +147,66 @@ describe('Expert task profile admin', () => {
     expect(vi.mocked(api.put)).toHaveBeenCalledWith('/api/admin/llm-profiles/expert-chat?task=expert_fast', {
       provider: 'routerai', model: 'new/model', enabled: true, fallback_policy: 'none', fallback_enabled: false,
       fallback_provider: null, fallback_model: null, reasoning_effort: null, max_output_tokens: null, temperature: null,
+    })
+    app.unmount()
+  })
+
+  it('configures price recognition: RouterAI only, no reserve, text and vision checks', async () => {
+    // The same model as on the Fast tab: switching tabs must keep the model preview.
+    const unconfigured = {
+      ...profile, configured: null, source: 'NOT_CONFIGURED', fallback_policy: 'none',
+      effective: { provider: 'routerai', model: 'legacy/pinned' },
+    }
+    vi.mocked(api.get).mockImplementation(async (url) => {
+      if (url.includes('/preview')) return { data: { capabilities, model_in_catalog: true, provider_configured: true } } as never
+      if (url.includes('/llm-model-catalog/')) return { data: { models: [], total: 0, status: 'fresh', error_code: null } } as never
+      return { data: url.includes('task=price_extraction') ? unconfigured : profile } as never
+    })
+    vi.mocked(api.put).mockResolvedValue({ data: {
+      ...unconfigured, source: 'PROFILE',
+      configured: { provider: 'routerai', model: 'legacy/pinned', enabled: true, fallback_policy: 'none' },
+    } } as never)
+    const { root, app } = await mountProfile()
+    const button = (title: string) => Array.from(root.querySelectorAll('button')).find(item => item.textContent?.trim() === title)
+
+    button('Распознавание цен')?.click()
+    await settle()
+    await settle()
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith('/api/admin/llm-profiles/expert-chat?task=price_extraction')
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith('/api/admin/llm-model-catalog/routerai', {
+      params: { q: undefined, filter: ['vision'], sort: 'catalog', page: 1 },
+    })
+    expect(root.textContent).toContain('Распознавание цен выключено')
+    expect(root.textContent).not.toContain('Автоматический режим')
+    expect(root.textContent).not.toContain('Эксперт —')
+
+    button('Редактировать')?.click()
+    await settle()
+    expect(root.textContent).not.toContain('Резервирование')
+    expect(root.textContent).toContain('Эта модель не сможет распознавать скриншоты прайсов')
+    expect(root.textContent).not.toContain('Скан PDF OCR проверка')
+    expect(button('Vision')).toBeTruthy()
+    expect(button('Streaming')).toBeUndefined()
+    expect(button('PDF/OCR')).toBeUndefined()
+
+    // The prefilled model can be saved without editing it first.
+    expect(button('Сохранить')?.getAttribute('data-disabled')).toBe('false')
+    button('Сохранить')?.click()
+    await settle()
+    expect(vi.mocked(api.put)).toHaveBeenCalledWith('/api/admin/llm-profiles/expert-chat?task=price_extraction', {
+      provider: 'routerai', model: 'legacy/pinned', enabled: true, fallback_policy: 'none', fallback_enabled: false,
+      fallback_provider: null, fallback_model: null, reasoning_effort: null, max_output_tokens: 8000, temperature: 0,
+    })
+    expect(root.textContent).toContain('Профиль Распознавание цен сохранён')
+    expect(root.textContent).not.toContain('Распознавание цен выключено')
+
+    // Expert tabs get their own filter back.
+    button('Fast')?.click()
+    await settle()
+    await settle()
+    expect(root.textContent).toContain('Эксперт — Fast')
+    expect(vi.mocked(api.get)).toHaveBeenLastCalledWith('/api/admin/llm-model-catalog/routerai', {
+      params: { q: undefined, filter: ['compatible'], sort: 'catalog', page: 1 },
     })
     app.unmount()
   })

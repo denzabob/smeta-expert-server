@@ -3,7 +3,7 @@
     <v-card-title>Профили задач</v-card-title>
     <v-card-text>
       <v-alert v-if="loadError" type="error" variant="tonal" class="mb-3">{{ loadError }}</v-alert>
-      <div class="admin-llm-profile__tabs" role="tablist" aria-label="Профиль Expert">
+      <div class="admin-llm-profile__tabs" role="tablist" aria-label="Профиль задачи">
         <button
           v-for="option in profileOptions"
           :key="option.value"
@@ -16,9 +16,13 @@
         >{{ option.title }}</button>
       </div>
 
+      <v-alert v-if="priceExtractionUnavailable" type="warning" variant="tonal" density="compact" class="mb-3">
+        Распознавание цен выключено, пока для него не сохранена и не включена модель RouterAI. Прайсы не отправляются другим моделям и провайдерам.
+      </v-alert>
+
       <v-card variant="tonal" :loading="loading" class="admin-llm-profile__summary">
         <v-card-title class="d-flex align-center flex-wrap ga-2">
-          <span>Эксперт — {{ profileTitle }}</span>
+          <span>{{ isPriceExtraction ? profileTitle : `Эксперт — ${profileTitle}` }}</span>
           <v-chip v-if="profile" size="small" :color="profileStatus === 'Включён' ? 'success' : 'warning'">{{ profileStatus }}</v-chip>
           <v-spacer />
           <v-btn variant="tonal" color="primary" size="small" @click="editing = !editing">{{ editing ? 'Свернуть' : 'Редактировать' }}</v-btn>
@@ -30,7 +34,7 @@
               <strong class="admin-llm-profile__model-name">{{ modelDisplayName(profile.effective.model) }}</strong>
               <span class="admin-llm-profile__model-meta">{{ profile.effective.provider }} · {{ profile.effective.model }}</span>
             </div>
-            <div>
+            <div v-if="!isPriceExtraction">
               <div class="admin-llm-profile__summary-label">Резерв</div>
               <strong class="admin-llm-profile__model-name">{{ fallbackSummary.title }}</strong>
               <span v-if="fallbackSummary.detail" class="admin-llm-profile__model-meta">{{ fallbackSummary.detail }}</span>
@@ -57,7 +61,7 @@
         </v-card-text>
       </v-card>
 
-      <v-card variant="outlined" class="mt-4">
+      <v-card v-if="!isPriceExtraction" variant="outlined" class="mt-4">
         <v-card-title>Автоматический режим</v-card-title>
         <v-card-text>
           <div class="admin-llm-profile__policy-line"><span class="admin-llm-profile__policy-enabled">Включён</span><span>·</span><span>По умолчанию: Быстро</span></div>
@@ -74,13 +78,13 @@
         <section class="admin-llm-profile__section">
           <h3>Основная модель</h3>
           <v-row>
-            <v-col cols="12" md="4"><v-select v-model="draft.provider" :items="providers" item-title="title" item-value="value" label="Провайдер" variant="outlined" /></v-col>
+            <v-col cols="12" md="4"><v-select v-model="draft.provider" :items="primaryProviders" item-title="title" item-value="value" label="Провайдер" variant="outlined" /></v-col>
             <v-col cols="12" md="5"><v-text-field v-model="draft.model" label="Основная модель" variant="outlined" hint="Технический ID модели можно оставить, даже если её нет в каталоге" persistent-hint /></v-col>
             <v-col cols="12" md="3"><v-switch v-model="draft.enabled" color="primary" label="Профиль включён" hide-details /></v-col>
           </v-row>
         </section>
 
-        <section class="admin-llm-profile__section">
+        <section v-if="!isPriceExtraction" class="admin-llm-profile__section">
           <h3>Резервирование</h3>
           <div class="admin-llm-profile__fallback-options" role="radiogroup" aria-label="Стратегия резервирования">
             <label v-for="option in fallbackStrategyOptions" :key="option.value" class="admin-llm-profile__radio" :class="{ 'admin-llm-profile__radio--active': fallbackStrategy === option.value }">
@@ -98,7 +102,7 @@
           <h3>Параметры ответа</h3>
           <v-row>
             <v-col cols="12" md="4"><v-select v-model="draft.reasoning_effort" :items="reasoningOptions" label="Усилие рассуждения" variant="outlined" clearable hint="Чем выше значение, тем больше вычислений модель может использовать для сложного анализа." persistent-hint /></v-col>
-            <v-col cols="12" md="4"><v-text-field v-model.number="draft.max_output_tokens" label="Макс. длина ответа" type="number" variant="outlined" /></v-col>
+            <v-col cols="12" md="4"><v-text-field v-model.number="draft.max_output_tokens" label="Макс. длина ответа" type="number" variant="outlined" :hint="isPriceExtraction ? 'Ответ на одну часть прайса: скриншот или 80 строк таблицы. Рекомендуется 8000; столько же резервируется из остатка пользователя.' : ''" :persistent-hint="isPriceExtraction" /></v-col>
             <v-col cols="12" md="4"><v-text-field v-model.number="draft.temperature" label="Температура" type="number" min="0" max="2" step="0.1" variant="outlined" /></v-col>
           </v-row>
         </section>
@@ -121,9 +125,9 @@
             </v-chip>
           </div>
         </div>
-        <v-alert v-if="preview && capabilityMark(preview.capabilities, 'image_input', draft.provider, catalogStatus, preview.model_in_catalog) === '—'" type="warning" variant="tonal" density="compact" class="mb-2">Эта модель не сможет анализировать изображения.</v-alert>
-        <v-alert v-if="preview && capabilityMark(preview.capabilities, 'pdf_ocr', draft.provider, catalogStatus, preview.model_in_catalog) === '—'" type="warning" variant="tonal" density="compact" class="mb-2">Для сканированных PDF выбранный профиль не поддерживает OCR. Текстовые PDF обрабатываются после локального извлечения текста.</v-alert>
-        <v-alert v-if="preview && capabilityMark(preview.capabilities, 'streaming', draft.provider, catalogStatus, preview.model_in_catalog) === '—'" type="warning" variant="tonal" density="compact" class="mb-2">Потоковая выдача не поддерживается. Expert получит полный ответ через синхронный запрос.</v-alert>
+        <v-alert v-if="preview && capabilityMark(preview.capabilities, 'image_input', draft.provider, catalogStatus, preview.model_in_catalog) === '—'" type="warning" variant="tonal" density="compact" class="mb-2">{{ isPriceExtraction ? 'Эта модель не сможет распознавать скриншоты прайсов.' : 'Эта модель не сможет анализировать изображения.' }}</v-alert>
+        <v-alert v-if="!isPriceExtraction && preview && capabilityMark(preview.capabilities, 'pdf_ocr', draft.provider, catalogStatus, preview.model_in_catalog) === '—'" type="warning" variant="tonal" density="compact" class="mb-2">Для сканированных PDF выбранный профиль не поддерживает OCR. Текстовые PDF обрабатываются после локального извлечения текста.</v-alert>
+        <v-alert v-if="!isPriceExtraction && preview && capabilityMark(preview.capabilities, 'streaming', draft.provider, catalogStatus, preview.model_in_catalog) === '—'" type="warning" variant="tonal" density="compact" class="mb-2">Потоковая выдача не поддерживается. Expert получит полный ответ через синхронный запрос.</v-alert>
         <v-alert v-if="preview && draft.provider === 'routerai' && (catalogStatus !== 'fresh' || !preview.model_in_catalog)" type="info" variant="tonal" density="compact" class="mb-2">? — возможность неизвестна: каталог недоступен или модель отсутствует в нём.</v-alert>
 
         <div v-if="catalogVisible" class="mt-4">
@@ -139,7 +143,7 @@
             <v-col cols="12" md="4"><v-select v-model="sort" :items="sortOptions" item-title="title" item-value="value" label="Сортировка по стоимости" variant="outlined" density="compact" /></v-col>
           </v-row>
           <div class="d-flex flex-wrap ga-2 mb-2">
-            <v-checkbox-btn v-for="filter in filterOptions" :key="filter.value" v-model="filters" :value="filter.value" :label="filter.title" density="compact" />
+            <v-checkbox-btn v-for="filter in visibleFilterOptions" :key="filter.value" v-model="filters" :value="filter.value" :label="filter.title" density="compact" />
           </div>
           <v-progress-linear v-if="catalogLoading" indeterminate color="primary" />
           <v-list v-else class="border rounded" max-height="340" style="overflow-y: auto">
@@ -169,17 +173,17 @@
 
         <div class="d-flex align-center flex-wrap ga-2 mt-4">
           <v-btn variant="text" :disabled="saving" @click="cancelEditing">Отмена</v-btn>
-          <v-btn color="primary" :loading="saving" :disabled="!dirty || !draft.model || !preview?.provider_configured" @click="saveProfile">Сохранить</v-btn>
+          <v-btn color="primary" :loading="saving" :disabled="!(dirty || priceExtractionNeverSaved) || !draft.model || !preview?.provider_configured" @click="saveProfile">Сохранить</v-btn>
           <v-chip v-if="dirty" color="warning" size="small">Есть несохранённые изменения</v-chip>
         </div>
 
         <v-divider class="my-4" />
         <div class="text-subtitle-1 mb-2">Проверки выбранного провайдера и модели</div>
         <div class="d-flex flex-wrap ga-2">
-          <v-btn v-for="test in smokeKinds" :key="test.value" size="small" variant="tonal" :loading="testingKind === test.value" :disabled="!!testingKind || !draft.model || !preview?.provider_configured" @click="runSmoke(test.value)">{{ test.title }}</v-btn>
+          <v-btn v-for="test in visibleSmokeKinds" :key="test.value" size="small" variant="tonal" :loading="testingKind === test.value" :disabled="!!testingKind || !draft.model || !preview?.provider_configured" @click="runSmoke(test.value)">{{ test.title }}</v-btn>
         </div>
-        <div class="text-caption mt-2">PDF/OCR проверка может вызвать небольшие расходы у провайдера. Проверки используют встроенные материалы и не сохраняют сообщения Expert.</div>
-        <v-alert v-for="test in smokeKinds.filter(item => smokeResults[item.value])" :key="test.value" :type="smokeResults[test.value]?.status === 'PASS' ? 'success' : 'error'" variant="tonal" density="compact" class="mt-2">
+        <div class="text-caption mt-2">{{ isPriceExtraction ? 'Проверки используют встроенные материалы и могут вызвать небольшие расходы у провайдера. Прайсы пользователей не отправляются.' : 'PDF/OCR проверка может вызвать небольшие расходы у провайдера. Проверки используют встроенные материалы и не сохраняют сообщения Expert.' }}</div>
+        <v-alert v-for="test in visibleSmokeKinds.filter(item => smokeResults[item.value])":key="test.value" :type="smokeResults[test.value]?.status === 'PASS' ? 'success' : 'error'" variant="tonal" density="compact" class="mt-2">
           {{ test.title }}: {{ smokeResults[test.value]?.status }} · {{ smokeResults[test.value]?.checked_at }} · {{ smokeResults[test.value]?.latency_ms }} ms
           <span v-if="smokeResults[test.value]?.ttft_ms != null"> · TTFT {{ smokeResults[test.value]?.ttft_ms }} ms</span>
           <span v-if="smokeResults[test.value]?.error_code"> · {{ smokeResults[test.value]?.error_code }}</span>
@@ -215,7 +219,7 @@ interface ModelRecord {
 }
 interface SmokeResult { status: 'PASS' | 'FAIL'; checked_at: string; latency_ms: number; ttft_ms: number | null; error_code: string | null }
 
-defineProps<{ providers: Array<{ value: string; title: string }> }>()
+const props = defineProps<{ providers: Array<{ value: string; title: string }> }>()
 const capabilityLabels = [
   { key: 'text_input', label: 'Текст' }, { key: 'streaming', label: 'Streaming' },
   { key: 'image_input', label: 'Изображения' }, { key: 'file_input', label: 'Файлы' },
@@ -223,7 +227,11 @@ const capabilityLabels = [
   { key: 'tools', label: 'Tools' }, { key: 'structured_output', label: 'Structured output' },
 ]
 type FallbackStrategy = 'none' | 'profile' | 'global'
-type ProfileTask = 'expert_chat' | 'expert_fast' | 'expert_deep'
+type ProfileTask = 'expert_chat' | 'expert_fast' | 'expert_deep' | 'price_extraction'
+// Price recognition works only through RouterAI and has no reserve (enforced by the server).
+const PRICE_EXTRACTION_PROVIDER = 'routerai'
+// The answer to one part of a price list: a screenshot or a block of table rows.
+const PRICE_EXTRACTION_MAX_OUTPUT_TOKENS = 8000
 const fallbackStrategyOptions: Array<{ title: string; value: FallbackStrategy }> = [
   { title: 'Без резерва', value: 'none' }, { title: 'Резерв профиля', value: 'profile' }, { title: 'Глобальная цепочка', value: 'global' },
 ]
@@ -231,8 +239,10 @@ const reasoningOptions = [{ title: 'Низкое', value: 'low' }, { title: 'С�
 const profileOptions: Array<{ title: string; value: ProfileTask }> = [
   { title: 'Fast', value: 'expert_fast' },
   { title: 'Deep', value: 'expert_deep' },
+  { title: 'Распознавание цен', value: 'price_extraction' },
   { title: 'Legacy', value: 'expert_chat' },
 ]
+const profileTitles: Record<ProfileTask, string> = { expert_fast: 'Fast', expert_deep: 'Deep', expert_chat: 'Legacy', price_extraction: 'Распознавание цен' }
 const filterOptions = [
   { title: 'Совместимые с Expert', value: 'compatible' }, { title: 'Vision', value: 'vision' },
   { title: 'Streaming', value: 'streaming' }, { title: 'Reasoning', value: 'reasoning' },
@@ -254,7 +264,15 @@ const editing = ref(false)
 const profileTask = ref<ProfileTask>('expert_fast')
 const profile = ref<ProfileResponse | null>(null)
 const draft = reactive({ provider: '', model: '', enabled: true, fallback_policy: 'none' as 'none' | 'global', fallback_enabled: false, fallback_provider: '', fallback_model: '', reasoning_effort: null as 'low' | 'medium' | 'high' | null, max_output_tokens: null as number | null, temperature: null as number | null })
-const profileTitle = computed(() => profileTask.value === 'expert_chat' ? 'Legacy' : profileTask.value === 'expert_fast' ? 'Fast' : 'Deep')
+const profileTitle = computed(() => profileTitles[profileTask.value])
+const isPriceExtraction = computed(() => profileTask.value === 'price_extraction')
+const priceExtractionUnavailable = computed(() => isPriceExtraction.value && !!profile.value
+  && !(profile.value.configured?.enabled && profile.value.configured.provider === PRICE_EXTRACTION_PROVIDER))
+// The prefilled model of a never saved profile can be saved without editing it first.
+const priceExtractionNeverSaved = computed(() => isPriceExtraction.value && !!profile.value && !profile.value.configured)
+const primaryProviders = computed(() => isPriceExtraction.value ? props.providers.filter((item) => item.value === PRICE_EXTRACTION_PROVIDER) : props.providers)
+const visibleFilterOptions = computed(() => isPriceExtraction.value ? filterOptions.filter((item) => item.value !== 'compatible') : filterOptions)
+const visibleSmokeKinds = computed(() => isPriceExtraction.value ? smokeKinds.filter((item) => item.value === 'text' || item.value === 'vision') : smokeKinds)
 const profileStatus = computed(() => profile.value?.configured ? (profile.value.configured.enabled ? 'Включён' : 'Выключен') : 'Не настроен')
 const fallbackStrategy = computed<FallbackStrategy>({
   get: () => draft.fallback_enabled ? 'profile' : draft.fallback_policy === 'global' ? 'global' : 'none',
@@ -364,13 +382,13 @@ async function loadProfile(): Promise<void> {
     const url = profileTask.value === 'expert_chat' ? '/api/admin/llm-profiles/expert-chat' : `/api/admin/llm-profiles/expert-chat?task=${encodeURIComponent(profileTask.value)}`
     const { data } = await api.get<ProfileResponse>(url)
     profile.value = data
-    const configured = data.configured ?? { provider: data.effective.provider, model: data.effective.model, enabled: profileTask.value !== 'expert_deep', fallback_policy: data.fallback_policy ?? 'none', fallback_enabled: false, fallback_provider: '', fallback_model: '', reasoning_effort: null, max_output_tokens: null, temperature: null }
+    const configured = data.configured ?? { provider: data.effective.provider, model: data.effective.model, enabled: profileTask.value !== 'expert_deep', fallback_policy: data.fallback_policy ?? 'none', fallback_enabled: false, fallback_provider: '', fallback_model: '', reasoning_effort: null, max_output_tokens: isPriceExtraction.value ? PRICE_EXTRACTION_MAX_OUTPUT_TOKENS : null, temperature: isPriceExtraction.value ? 0 : null }
     Object.assign(draft, { ...configured, fallback_provider: configured.fallback_provider ?? '', fallback_model: configured.fallback_model ?? '', reasoning_effort: configured.reasoning_effort ?? null, max_output_tokens: configured.max_output_tokens ?? null, temperature: configured.temperature ?? null })
     savedDraft.value = JSON.stringify(draft)
-    preview.value = null
-    fallbackPreview.value = null
+    // The previews follow the draft's provider and model (see the watcher). They are not
+    // cleared here: two tabs may share a model, and then nothing would load them again.
   } catch {
-    loadError.value = 'Не удалось загрузить профиль Expert.'
+    loadError.value = 'Не удалось загрузить профиль задачи.'
   } finally {
     loading.value = false
   }
@@ -491,13 +509,20 @@ watch(() => [search.value, sort.value, ...filters.value, draft.provider, fallbac
   if (searchTimer) clearTimeout(searchTimer)
   if (catalogVisible.value) searchTimer = setTimeout(() => { void loadCatalog() }, 250)
 })
-watch(profileTask, async () => { editing.value = false; await loadProfile(); if (catalogVisible.value) await loadCatalog() })
+watch(profileTask, async (task, previous) => {
+  editing.value = false
+  // Recognition needs a model that reads screenshots; Expert tabs keep their usual filter.
+  if (task === 'price_extraction') filters.value = ['vision']
+  else if (previous === 'price_extraction') filters.value = ['compatible']
+  await loadProfile()
+  if (catalogVisible.value) await loadCatalog()
+})
 onMounted(async () => { await loadProfile(); if (catalogVisible.value) await loadCatalog() })
 onBeforeUnmount(() => { if (searchTimer) clearTimeout(searchTimer) })
 </script>
 
 <style scoped>
-.admin-llm-profile__tabs { display: flex; align-items: center; gap: 4px; margin: 0 0 16px; border-bottom: 1px solid rgba(var(--v-theme-outline), .18); }
+.admin-llm-profile__tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 16px; border-bottom: 1px solid rgba(var(--v-theme-outline), .18); }
 .admin-llm-profile__tab { min-height: 36px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; color: rgba(var(--v-theme-on-surface-variant), .78); background: transparent; cursor: pointer; font: inherit; font-size: .82rem; font-weight: 700; }
 .admin-llm-profile__tab:hover, .admin-llm-profile__tab:focus-visible { color: rgb(var(--v-theme-primary)); }
 .admin-llm-profile__tab--active { border-bottom-color: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-primary)); }

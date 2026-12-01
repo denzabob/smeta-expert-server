@@ -416,6 +416,7 @@ class OperationPolicyPriceResolver
             'source_url' => $observation->source_url,
             'evidence_record_id' => $observation->evidence_record_id,
             'price_list_version_id' => $observation->price_list_version_id,
+            'correction_note' => $observation->correction_note,
             'eligible' => $reasons === [],
             'rejection_reasons' => $reasons,
         ];
