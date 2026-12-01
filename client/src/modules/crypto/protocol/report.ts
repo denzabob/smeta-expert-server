@@ -3,8 +3,8 @@ import {
   describeKeyAlgorithm,
   type DistinguishedName,
   type SignerSummary,
-} from '../src/modules/crypto/provider/CryptoProProvider'
-import { describeVerdict, formatMoscow, verdictTone, type ProtocolInput } from './protocol'
+} from '../provider/CryptoProProvider'
+import { describeVerdict, formatMoscow, verdictTone, type ProtocolInput } from './verdict'
 
 const signatureCount = new Intl.PluralRules('ru-RU')
 
@@ -18,20 +18,28 @@ export function buildReport(input: ProtocolInput): HTMLElement {
   const verdict = describeVerdict(input)
   const signers = result.signers ?? []
 
-  const report = el('article', 'report')
+  const report = el('article', 'crypto-report')
   report.dataset.tone = tone
 
-  const brand = el('div', 'report__brand')
-  brand.append(brandMark(), el('span', 'report__brand-name', 'Призма'), el('span', 'report__brand-accent', 'Крипто'))
+  const brand = el('div', 'crypto-report__brand')
+  brand.append(
+    brandMark(),
+    el('span', 'crypto-report__brand-name', 'Призма'),
+    el('span', 'crypto-report__brand-accent', 'Крипто'),
+  )
   report.append(
     brand,
-    el('h1', 'report__title', 'Протокол проверки электронной подписи'),
-    el('p', 'report__meta', `Протокол сформирован в Призма Крипто, ${formatMoscow(input.checkedAt)}`),
-    el('p', 'report__verdict', verdict.banner),
+    el('h1', 'crypto-report__title', 'Протокол проверки электронной подписи'),
+    el(
+      'p',
+      'crypto-report__meta',
+      `Протокол сформирован в Призма Крипто, ${formatMoscow(input.checkedAt)}`,
+    ),
+    el('p', 'crypto-report__verdict', verdict.banner),
   )
 
-  report.append(el('h2', 'report__section', 'Проверяемые файлы'))
-  const files = el('div', 'report__box report__grid')
+  report.append(el('h2', 'crypto-report__section', 'Проверяемые файлы'))
+  const files = el('div', 'crypto-report__box crypto-report__grid')
   files.append(
     input.mode === 'detached' && input.document
       ? fileBlock('Исходный документ', input.document.name, input.document.size)
@@ -43,7 +51,7 @@ export function buildReport(input: ProtocolInput): HTMLElement {
   report.append(
     el(
       'h2',
-      'report__section',
+      'crypto-report__section',
       signers.length
         ? `Под документом ${countSignatures(signers.length)}`
         : 'Сведения о подписях недоступны',
@@ -52,9 +60,9 @@ export function buildReport(input: ProtocolInput): HTMLElement {
   if (signers.length) {
     for (const signer of signers) report.append(signerBlock(signer, verdict, input.checkedAt))
   } else {
-    const box = el('div', 'report__box')
+    const box = el('div', 'crypto-report__box')
     box.append(
-      el('p', 'report__text', 'КриптоПро не вернул сертификат из подписи.'),
+      el('p', 'crypto-report__text', 'КриптоПро не вернул сертификат из подписи.'),
       verdictBlock(verdict, null),
     )
     report.append(box)
@@ -63,12 +71,16 @@ export function buildReport(input: ProtocolInput): HTMLElement {
   report.append(
     el(
       'p',
-      'report__disclaimer',
+      'crypto-report__disclaimer',
       'Техническая проверка электронной подписи CAdES-BES выполнена на устройстве пользователя ' +
         'средствами КриптоПро. Файлы на сервер не передавались. Юридическая сила документа, ' +
         'полномочия подписанта и аккредитация удостоверяющего центра не оценивались.',
     ),
-    el('p', 'report__footer', 'Протокол сформирован в локальном прототипе Призма Крипто'),
+    el(
+      'p',
+      'crypto-report__footer',
+      'Протокол сформирован в Призма Крипто. Проверка выполнена локально',
+    ),
   )
   return report
 }
@@ -78,9 +90,9 @@ function signerBlock(
   verdict: ReturnType<typeof describeVerdict>,
   now: Date,
 ): HTMLElement {
-  const box = el('section', 'report__box report__grid report__signer')
-  const main = el('div', 'report__column')
-  const side = el('div', 'report__column')
+  const box = el('section', 'crypto-report__box crypto-report__grid crypto-report__signer')
+  const main = el('div', 'crypto-report__column')
+  const side = el('div', 'crypto-report__column')
 
   const subject = signer.subject
   const name =
@@ -133,7 +145,7 @@ function signerBlock(
           : `${algorithm} (${signer.keyAlgorithm})`
         : 'Не определён',
     ]),
-    group('Отпечаток сертификата', [signer.thumbprint], undefined, 'report__mono'),
+    group('Отпечаток сертификата', [signer.thumbprint], undefined, 'crypto-report__mono'),
   )
   box.append(main, side)
   return box
@@ -143,12 +155,12 @@ function verdictBlock(
   verdict: ReturnType<typeof describeVerdict>,
   signingTime: Date | null,
 ): HTMLElement {
-  const block = el('div', 'report__group')
-  block.append(el('h3', 'report__heading report__heading--tone', verdict.title))
-  block.append(el('p', 'report__text', verdict.text))
+  const block = el('div', 'crypto-report__group')
+  block.append(el('h3', 'crypto-report__heading crypto-report__heading--tone', verdict.title))
+  block.append(el('p', 'crypto-report__text', verdict.text))
   if (signingTime) {
-    const time = el('p', 'report__text', `Подпись создана ${formatMoscow(signingTime)} `)
-    time.append(el('span', 'report__muted', '(дата не проверена)'))
+    const time = el('p', 'crypto-report__text', `Подпись создана ${formatMoscow(signingTime)} `)
+    time.append(el('span', 'crypto-report__muted', '(дата не проверена)'))
     block.append(time)
   }
   return block
@@ -160,33 +172,33 @@ function group(
   note?: string,
   lineClass = '',
 ): HTMLElement {
-  const block = el('div', 'report__group')
-  block.append(el('h3', 'report__heading', title))
+  const block = el('div', 'crypto-report__group')
+  block.append(el('h3', 'crypto-report__heading', title))
   for (const line of lines) {
     if (line) block.append(el('p', `report__text ${lineClass}`.trim(), line))
   }
-  if (note) block.append(el('p', 'report__text report__muted', note))
+  if (note) block.append(el('p', 'crypto-report__text crypto-report__muted', note))
   return block
 }
 
 function fileBlock(title: string, name: string, size: number): HTMLElement {
-  const block = el('div', 'report__group')
+  const block = el('div', 'crypto-report__group')
   block.append(
-    el('h3', 'report__label', title),
-    el('p', 'report__file', name),
-    el('p', 'report__text', `Размер ${size.toLocaleString('ru-RU')} байт`),
+    el('h3', 'crypto-report__label', title),
+    el('p', 'crypto-report__file', name),
+    el('p', 'crypto-report__text', `Размер ${size.toLocaleString('ru-RU')} байт`),
   )
   return block
 }
 
 function attachedBlock(size: number | undefined): HTMLElement {
-  const block = el('div', 'report__group')
+  const block = el('div', 'crypto-report__group')
   block.append(
-    el('h3', 'report__label', 'Исходный документ'),
-    el('p', 'report__file', 'Внутри присоединённой подписи'),
+    el('h3', 'crypto-report__label', 'Исходный документ'),
+    el('p', 'crypto-report__file', 'Внутри присоединённой подписи'),
   )
   if (size !== undefined) {
-    block.append(el('p', 'report__text', `Размер ${size.toLocaleString('ru-RU')} байт`))
+    block.append(el('p', 'crypto-report__text', `Размер ${size.toLocaleString('ru-RU')} байт`))
   }
   return block
 }
@@ -216,7 +228,7 @@ function brandMark(): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg'
   const svg = document.createElementNS(ns, 'svg')
   svg.setAttribute('viewBox', '0 0 24 24')
-  svg.setAttribute('class', 'report__mark')
+  svg.setAttribute('class', 'crypto-report__mark')
   svg.setAttribute('aria-hidden', 'true')
   const rect = document.createElementNS(ns, 'rect')
   for (const [key, value] of Object.entries({ width: '24', height: '24', rx: '6' })) {
@@ -244,9 +256,10 @@ export function buildReportFile(input: ProtocolInput): Blob {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>Протокол проверки электронной подписи</title>
-<style>${reportCss}</style>
+<style>@page { size: A4; margin: 14mm 14mm 16mm; }
+${reportCss}</style>
 </head>
-<body class="report-page">
+<body class="crypto-report-page">
 ${buildReport(input).outerHTML}
 </body>
 </html>

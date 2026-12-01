@@ -1,9 +1,9 @@
 import '@fontsource-variable/manrope/wght.css'
 import './style.css'
-import './report.css'
+import '../src/modules/crypto/protocol/report.css'
 import { enhanceDropzones } from './dropzone'
 import { renderProtocol, type ProtocolInput } from './protocol'
-import { buildReport, buildReportFile } from './report'
+import { buildReport, buildReportFile } from '../src/modules/crypto/protocol/report'
 import {
   CryptoError,
   CryptoProProvider,

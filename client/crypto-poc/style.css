@@ -1336,16 +1336,16 @@ fieldset:disabled .btn--text {
 }
 
 @media print {
-  /* Печатается только документ протокола (#protocol-print, см. report.css). */
-  body:has(.report-print:not(:empty)) {
+  /* Печатается только документ протокола (#protocol-print, см. src/modules/crypto/protocol/report.css). */
+  body:has(.crypto-report-print:not(:empty)) {
     background: #ffffff;
   }
 
-  body:has(.report-print:not(:empty)) .shell {
+  body:has(.crypto-report-print:not(:empty)) .shell {
     display: none !important;
   }
 
-  .report-print:not(:empty) {
+  .crypto-report-print:not(:empty) {
     display: block;
   }
 }

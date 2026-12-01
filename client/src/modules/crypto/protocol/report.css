@@ -1,7 +1,7 @@
 /* Протокол проверки: печать и сохранённый HTML-файл.
    Самостоятельные стили в светлой палитре Призмы, без токенов страницы. */
 
-.report {
+.crypto-report {
   --report-text: #14151a;
   --report-secondary: #4b4f5c;
   --report-muted: #6b6f7c;
@@ -21,28 +21,28 @@
   line-height: 1.45;
 }
 
-.report[data-tone='error'] {
+.crypto-report[data-tone='error'] {
   --report-tone: #c02626;
   --report-tone-bg: #fdecec;
 }
 
-.report[data-tone='warning'] {
+.crypto-report[data-tone='warning'] {
   --report-tone: #8a5a00;
   --report-tone-bg: #fbf1de;
 }
 
-.report *,
-.report *::before,
-.report *::after {
+.crypto-report *,
+.crypto-report *::before,
+.crypto-report *::after {
   box-sizing: border-box;
 }
 
 /* :where — нулевая специфичность, чтобы отступы классов ниже не перекрывались. */
-:where(.report) :where(h1, h2, h3, p) {
+:where(.crypto-report) :where(h1, h2, h3, p) {
   margin: 0;
 }
 
-.report__brand {
+.crypto-report__brand {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -51,41 +51,41 @@
   font-weight: 700;
 }
 
-.report__mark {
+.crypto-report__mark {
   width: 20px;
   height: 20px;
   margin-right: 2px;
 }
 
-.report__mark rect {
+.crypto-report__mark rect {
   fill: var(--report-primary);
 }
 
-.report__mark path {
+.crypto-report__mark path {
   fill: none;
   stroke: #ffffff;
   stroke-width: 1.8;
   stroke-linejoin: round;
 }
 
-.report__brand-accent {
+.crypto-report__brand-accent {
   color: var(--report-primary);
 }
 
-.report__title {
+.crypto-report__title {
   font-size: 19pt;
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.01em;
 }
 
-.report__meta {
+.crypto-report__meta {
   margin-top: 6px;
   color: var(--report-secondary);
   font-size: 9.5pt;
 }
 
-.report__verdict {
+.crypto-report__verdict {
   margin-top: 18px;
   padding: 10px 14px;
   border-left: 4px solid var(--report-tone);
@@ -96,13 +96,13 @@
   font-weight: 700;
 }
 
-.report__section {
+.crypto-report__section {
   margin: 20px 0 8px;
   font-size: 12pt;
   font-weight: 700;
 }
 
-.report__box {
+.crypto-report__box {
   padding: 14px 16px;
   border: 1px solid var(--report-border);
   border-radius: 8px;
@@ -110,126 +110,135 @@
   break-inside: avoid;
 }
 
-.report__box + .report__box {
+.crypto-report__box + .crypto-report__box {
   margin-top: 10px;
 }
 
-.report__grid {
+.crypto-report__grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px 28px;
 }
 
-.report__signer {
+.crypto-report__signer {
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
 }
 
-.report__column {
+.crypto-report__column {
   display: grid;
   align-content: start;
   gap: 14px;
 }
 
-.report__group {
+.crypto-report__group {
   min-width: 0;
 }
 
-.report__label {
+.crypto-report__label {
   margin-bottom: 4px;
   color: var(--report-muted);
   font-size: 9pt;
   font-weight: 600;
 }
 
-.report__heading {
+.crypto-report__heading {
   margin-bottom: 4px;
   font-size: 11pt;
   font-weight: 700;
 }
 
-.report__heading--tone {
+.crypto-report__heading--tone {
   color: var(--report-tone);
 }
 
-.report__file {
+.crypto-report__file {
   font-size: 11.5pt;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
-.report__text {
+.crypto-report__text {
   font-size: 9.5pt;
   overflow-wrap: anywhere;
 }
 
-.report__muted {
+.crypto-report__muted {
   color: var(--report-muted);
 }
 
-.report__mono {
+.crypto-report__mono {
   font-family: Consolas, 'Cascadia Mono', ui-monospace, monospace;
   font-size: 9pt;
 }
 
-.report__disclaimer {
+.crypto-report__disclaimer {
   margin-top: 16px;
   color: var(--report-secondary);
   font-size: 8.5pt;
 }
 
-.report__footer {
+.crypto-report__footer {
   margin-top: 6px;
   color: var(--report-muted);
   font-size: 8.5pt;
 }
 
 /* Сохранённый файл */
-.report-page {
+.crypto-report-page {
   margin: 0;
   padding: 32px 16px;
   background: #f7f7f9;
 }
 
-.report-page .report {
+.crypto-report-page .crypto-report {
   padding: 18mm 16mm;
   border: 1px solid #e3e4ea;
   border-radius: 10px;
 }
 
 @media (max-width: 640px) {
-  .report-page .report {
+  .crypto-report-page .crypto-report {
     padding: 20px 16px;
   }
 
-  .report__grid,
-  .report__signer {
+  .crypto-report__grid,
+  .crypto-report__signer {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-/* Контейнер печати на странице прототипа */
-.report-print {
+/* Контейнер печати: прямой потомок body, на экране скрыт. Пока в нём есть протокол,
+   при печати выводится только он. @page задан только в сохранённом файле, чтобы
+   не менять поля печати остальных страниц приложения. */
+.crypto-report-print {
   display: none;
 }
 
 @media print {
-  @page {
-    size: A4;
-    margin: 14mm 14mm 16mm;
+  body:has(> .crypto-report-print:not(:empty)) {
+    background: #ffffff;
   }
 
-  .report-page {
+  body:has(> .crypto-report-print:not(:empty)) > :not(.crypto-report-print) {
+    display: none !important;
+  }
+
+  .crypto-report-print:not(:empty) {
+    display: block;
+  }
+
+  .crypto-report-page {
     padding: 0;
     background: #ffffff;
   }
 
-  .report-page .report {
+  .crypto-report-page .crypto-report {
     padding: 0;
     border: 0;
   }
 
-  .report,
-  .report * {
+  .crypto-report,
+  .crypto-report * {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }

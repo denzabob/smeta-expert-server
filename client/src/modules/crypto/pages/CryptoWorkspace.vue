@@ -1,34 +1,69 @@
 <template>
   <section class="crypto-workspace" aria-labelledby="crypto-workspace-title">
     <header class="workspace-header">
-      <div>
-        <p class="product-name"><v-icon icon="mdi-shield-key-outline" size="20" /> Призма Крипто</p>
-        <h1 id="crypto-workspace-title">{{ screenTitle }}</h1>
+      <div class="workspace-header__main">
+        <p class="product-name"><v-icon icon="mdi-shield-key-outline" size="18" /> Призма Крипто</p>
+        <h1 id="crypto-workspace-title" class="workspace-header__title">{{ screenTitle }}</h1>
+        <p class="workspace-header__subtitle">{{ screenSubtitle }}</p>
       </div>
-      <div v-if="access.entitlements" class="quota" aria-label="Лимит подписаний">
-        <strong>{{ remainingLabel }}</strong>
-        <span>{{ periodLabel }}</span>
+      <div class="workspace-header__aside">
+        <span class="local-chip">
+          <v-icon icon="mdi-shield-check-outline" size="16" />
+          Файлы не покидают устройство
+        </span>
+        <div v-if="access.entitlements" class="quota" aria-label="Лимит подписаний">
+          <strong>{{ remainingLabel }}</strong>
+          <span>{{ periodLabel }}</span>
+        </div>
       </div>
     </header>
 
-    <div class="workspace-grid">
-      <section class="workspace-card">
+    <CryptoVerificationProtocol
+      v-if="route.name === 'crypto-verify' && protocol"
+      :protocol="protocol"
+      :busy="busy"
+      :content-available="!!extracted"
+      :content-disabled="downloadChecking"
+      @again="verifyAgain"
+      @download-content="extracted && download(extracted)"
+    />
+
+    <div v-else class="workspace-grid">
+      <div class="workspace-main">
         <template v-if="route.name === 'crypto-sign'">
-          <CryptoFileField
-            v-model="source"
-            label="Документ"
-            :max-bytes="MAX_DOCUMENT_BYTES"
-            :disabled="busy"
-          />
-          <div class="field-stack">
-            <label for="crypto-certificate">Сертификат подписания</label>
-            <div class="certificate-row">
+          <div class="workspace-card">
+            <CryptoFileField
+              v-model="source"
+              label="Документ"
+              :max-bytes="MAX_DOCUMENT_BYTES"
+              :disabled="busy"
+            />
+          </div>
+
+          <div class="workspace-card">
+            <div class="card-header">
+              <h2 class="card-title">Сертификат</h2>
+              <v-btn
+                variant="text"
+                color="primary"
+                prepend-icon="mdi-refresh"
+                :disabled="busy || !canSign"
+                @click="readCertificates"
+              >
+                Прочитать сертификаты
+              </v-btn>
+            </div>
+            <label class="field-label" for="crypto-certificate">Сертификат подписания</label>
+            <div class="select">
+              <v-icon class="select__lead" icon="mdi-key-variant" size="20" />
               <select
                 id="crypto-certificate"
                 v-model="certificateIndex"
                 :disabled="busy || !certificates.length"
               >
-                <option :value="-1">Выберите сертификат</option>
+                <option :value="-1">
+                  {{ certificates.length ? 'Выберите сертификат' : 'Прочитайте сертификаты' }}
+                </option>
                 <option
                   v-for="(certificate, index) in certificates"
                   :key="certificate.reference.thumbprint"
@@ -38,103 +73,158 @@
                   {{ certificate.validTo.toLocaleDateString('ru-RU') }}
                 </option>
               </select>
-              <v-btn
-                variant="tonal"
-                color="primary"
-                :disabled="busy || !canSign"
-                @click="readCertificates"
-              >
-                Прочитать сертификаты
-              </v-btn>
+              <v-icon class="select__chevron" icon="mdi-chevron-down" size="20" />
             </div>
           </div>
-          <fieldset class="mode-selection" :disabled="busy">
-            <legend>Вид подписи</legend>
-            <label><input v-model="signMode" type="radio" value="detached" /> Откреплённая</label>
-            <label><input v-model="signMode" type="radio" value="attached" /> Присоединённая</label>
-          </fieldset>
-          <v-btn
-            color="primary"
-            prepend-icon="mdi-file-sign"
-            :loading="busy"
-            :disabled="!canStart"
-            @click="sign"
-          >
-            Подписать
-          </v-btn>
-          <span v-if="signature && signatureStale" class="previous-result"
-            >Предыдущая подпись: {{ signature.name }}</span
-          >
-          <v-btn
-            v-if="signature"
-            color="primary"
-            variant="tonal"
-            prepend-icon="mdi-download"
-            :disabled="downloadChecking"
-            @click="download(signature)"
-          >
-            {{ signatureStale ? 'Скачать предыдущую подпись' : 'Скачать подпись' }}
-          </v-btn>
+
+          <div class="workspace-card">
+            <fieldset class="mode-selection" :disabled="busy">
+              <legend class="card-title">Вид подписи</legend>
+              <div class="segmented">
+                <label class="segmented__item">
+                  <input v-model="signMode" type="radio" name="crypto-sign-mode" value="detached" />
+                  <span>Откреплённая</span>
+                </label>
+                <label class="segmented__item">
+                  <input v-model="signMode" type="radio" name="crypto-sign-mode" value="attached" />
+                  <span>Присоединённая</span>
+                </label>
+              </div>
+              <p class="field-hint">
+                Откреплённая подпись сохраняется отдельным файлом .sig. Присоединённая включает
+                исходный документ.
+              </p>
+            </fieldset>
+          </div>
+
+          <div class="workspace-actions">
+            <v-btn
+              color="primary"
+              size="large"
+              prepend-icon="mdi-file-sign"
+              :loading="busy"
+              :disabled="!canStart"
+              @click="sign"
+            >
+              Подписать
+            </v-btn>
+          </div>
+
+          <div v-if="signature" class="result-row">
+            <span v-if="signatureStale" class="previous-result"
+              >Предыдущая подпись: {{ signature.name }}</span
+            >
+            <v-btn
+              color="primary"
+              variant="tonal"
+              prepend-icon="mdi-download"
+              :disabled="downloadChecking"
+              @click="download(signature)"
+            >
+              {{ signatureStale ? 'Скачать предыдущую подпись' : 'Скачать подпись' }}
+            </v-btn>
+          </div>
         </template>
 
         <template v-else-if="route.name === 'crypto-verify'">
-          <fieldset class="mode-selection" :disabled="busy">
-            <legend>Вид подписи</legend>
-            <label><input v-model="verifyMode" type="radio" value="detached" /> Откреплённая</label>
-            <label
-              ><input v-model="verifyMode" type="radio" value="attached" /> Присоединённая</label
+          <div class="workspace-card">
+            <fieldset class="mode-selection" :disabled="busy">
+              <legend class="card-title">Вид подписи</legend>
+              <div class="segmented">
+                <label class="segmented__item">
+                  <input
+                    v-model="verifyMode"
+                    type="radio"
+                    name="crypto-verify-mode"
+                    value="detached"
+                  />
+                  <span>Откреплённая</span>
+                </label>
+                <label class="segmented__item">
+                  <input
+                    v-model="verifyMode"
+                    type="radio"
+                    name="crypto-verify-mode"
+                    value="attached"
+                  />
+                  <span>Присоединённая</span>
+                </label>
+              </div>
+            </fieldset>
+          </div>
+
+          <div v-if="verifyMode === 'detached'" class="workspace-card">
+            <CryptoFileField
+              v-model="verifySource"
+              label="Исходный документ"
+              :max-bytes="MAX_DOCUMENT_BYTES"
+              :disabled="busy"
+            />
+          </div>
+
+          <div class="workspace-card">
+            <CryptoFileField
+              v-model="verifySignature"
+              label="Файл подписи"
+              kind="signature"
+              :max-bytes="MAX_CMS_BYTES"
+              :disabled="busy"
+            />
+          </div>
+
+          <div class="workspace-actions">
+            <v-btn
+              color="primary"
+              size="large"
+              prepend-icon="mdi-shield-check-outline"
+              :loading="busy"
+              :disabled="
+                !canVerify || !verifySignature || (verifyMode === 'detached' && !verifySource)
+              "
+              @click="verify"
             >
-          </fieldset>
-          <CryptoFileField
-            v-if="verifyMode === 'detached'"
-            v-model="verifySource"
-            label="Исходный документ"
-            :max-bytes="MAX_DOCUMENT_BYTES"
-            :disabled="busy"
-          />
-          <CryptoFileField
-            v-model="verifySignature"
-            label="Файл подписи"
-            :max-bytes="MAX_CMS_BYTES"
-            :disabled="busy"
-          />
-          <v-btn
-            color="primary"
-            prepend-icon="mdi-shield-check-outline"
-            :loading="busy"
-            :disabled="
-              !canVerify || !verifySignature || (verifyMode === 'detached' && !verifySource)
-            "
-            @click="verify"
-          >
-            Проверить подпись
-          </v-btn>
-          <span v-if="extracted && verificationStale" class="previous-result"
-            >Извлечено при проверке файла {{ extracted.sourceName }}</span
-          >
-          <v-btn
-            v-if="extracted"
-            color="primary"
-            variant="tonal"
-            prepend-icon="mdi-download"
-            :disabled="downloadChecking"
-            @click="download(extracted)"
-          >
-            {{
-              verificationStale
-                ? 'Скачать ранее извлечённый документ'
-                : 'Скачать вложенный документ'
-            }}
-          </v-btn>
+              Проверить подпись
+            </v-btn>
+          </div>
+
+          <div v-if="extracted" class="result-row">
+            <span v-if="verificationStale" class="previous-result"
+              >Извлечено при проверке файла {{ extracted.sourceName }}</span
+            >
+            <v-btn
+              color="primary"
+              variant="tonal"
+              prepend-icon="mdi-download"
+              :disabled="downloadChecking"
+              @click="download(extracted)"
+            >
+              {{
+                verificationStale
+                  ? 'Скачать ранее извлечённый документ'
+                  : 'Скачать вложенный документ'
+              }}
+            </v-btn>
+          </div>
         </template>
 
-        <template v-else>
-          <h2>КриптоПро Browser plug-in</h2>
-          <p>Проверьте, доступны ли плагин и криптопровайдер в этом браузере.</p>
-          <v-btn color="primary" :loading="busy" :disabled="!access.available" @click="detect"
-            >Проверить рабочее место</v-btn
-          >
-        </template>
+        <div v-else class="workspace-card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Диагностика КриптоПро</h2>
+              <p class="field-hint">
+                Проверьте, доступны ли плагин и криптопровайдер в этом браузере.
+              </p>
+            </div>
+            <v-btn
+              color="primary"
+              prepend-icon="mdi-monitor-dashboard"
+              :loading="busy"
+              :disabled="!access.available"
+              @click="detect"
+              >Проверить рабочее место</v-btn
+            >
+          </div>
+        </div>
 
         <div v-if="message" role="status" class="operation-status" :data-tone="message.tone">
           {{ message.text }}
@@ -150,22 +240,60 @@
             >Повторить отправку результата</v-btn
           >
         </div>
-      </section>
+      </div>
 
-      <aside class="workspace-card help-card">
-        <h2>Как это работает</h2>
-        <p>
-          Документы и подписи остаются на вашем устройстве. Сервер получает только параметры учёта
-          операции.
-        </p>
-        <p v-if="route.name === 'crypto-sign'">
-          Откреплённая подпись сохраняется отдельным файлом. Присоединённая включает исходный
-          документ.
-        </p>
-        <p v-else-if="route.name === 'crypto-verify'">
-          Для откреплённой подписи выберите исходник и файл подписи. Проверка не расходует лимит.
-        </p>
-        <p v-else>Для работы требуется установленный КриптоПро CSP и расширение браузера.</p>
+      <aside class="workspace-card help-card" aria-labelledby="crypto-help-title">
+        <h2 id="crypto-help-title" class="card-title">Помощь по разделу</h2>
+        <details open>
+          <summary>Как это работает<v-icon icon="mdi-chevron-down" size="18" /></summary>
+          <p>
+            Документы и подписи остаются на вашем устройстве. Сервер получает только параметры учёта
+            операции.
+          </p>
+        </details>
+        <template v-if="route.name === 'crypto-sign'">
+          <details>
+            <summary>Как подписать документ<v-icon icon="mdi-chevron-down" size="18" /></summary>
+            <ol>
+              <li>Выберите файл до 25 МиБ.</li>
+              <li>Прочитайте сертификаты и выберите сертификат с закрытым ключом.</li>
+              <li>
+                Выберите вид подписи и нажмите «Подписать». PIN подтверждается в окне КриптоПро.
+              </li>
+              <li>Скачайте файл .sig.</li>
+            </ol>
+          </details>
+          <details>
+            <summary>
+              Откреплённая или присоединённая<v-icon icon="mdi-chevron-down" size="18" />
+            </summary>
+            <p>
+              Откреплённая подпись сохраняется отдельным файлом и проверяется вместе с исходным
+              документом. Присоединённая включает исходный документ.
+            </p>
+          </details>
+        </template>
+        <template v-else-if="route.name === 'crypto-verify'">
+          <details>
+            <summary>Как проверить подпись<v-icon icon="mdi-chevron-down" size="18" /></summary>
+            <p>
+              Для откреплённой подписи выберите исходник и файл подписи. Проверка не расходует
+              лимит.
+            </p>
+          </details>
+          <details>
+            <summary>Что означает результат<v-icon icon="mdi-chevron-down" size="18" /></summary>
+            <p>
+              Положительный итог подтверждает техническую целостность CAdES-BES. Статус сертификата
+              показан по данным локального КриптоПро. Аккредитация УЦ и полномочия подписанта не
+              проверяются.
+            </p>
+          </details>
+        </template>
+        <details v-else>
+          <summary>Что нужно установить<v-icon icon="mdi-chevron-down" size="18" /></summary>
+          <p>Для работы требуется установленный КриптоПро CSP и расширение браузера.</p>
+        </details>
       </aside>
     </div>
   </section>
@@ -212,6 +340,8 @@ import { useCryptoEntitlementsStore } from '../entitlements'
 import { markCryptoWork, registerCryptoWorkspace } from '../navigation'
 import { runCryptoSign, type CryptoPendingSettlement } from '../signOperation'
 import CryptoFileField from './CryptoFileField.vue'
+import CryptoVerificationProtocol from './CryptoVerificationProtocol.vue'
+import type { ProtocolInput } from '../protocol/verdict'
 
 type Download = { file: Blob; name: string; sourceName?: string; requested: boolean }
 type Message = { text: string; tone: 'info' | 'success' | 'error' | 'warning' }
@@ -228,6 +358,8 @@ const certificates = shallowRef<CertificateSummary[]>([])
 const certificateIndex = ref(-1)
 const signature = ref<Download>()
 const extracted = ref<Download>()
+/** Протокол последней проверки. Хранится только в памяти вкладки. */
+const protocol = shallowRef<ProtocolInput>()
 const message = shallowRef<Message>()
 const pending = shallowRef<CryptoPendingSettlement>()
 const settlementProblem = ref<string>()
@@ -269,6 +401,13 @@ const remainingLabel = computed(() => {
   const remaining = access.entitlements?.remaining
   return remaining === null ? 'Подписания без лимита' : `Осталось подписаний: ${remaining ?? 0}`
 })
+const screenSubtitle = computed(() =>
+  route.name === 'crypto-verify'
+    ? 'Техническая проверка CAdES-BES. Юридический статус и полномочия не оцениваются.'
+    : route.name === 'crypto-setup'
+      ? 'Проверка расширения, КриптоПро ЭЦП Browser plug-in и CSP в этом браузере.'
+      : 'Электронная подпись CAdES-BES через КриптоПро ЭЦП Browser plug-in.',
+)
 const periodLabel = computed(() => {
   const end = access.entitlements?.period_end
   return end
@@ -320,6 +459,7 @@ function clearWorkspace() {
   signatureStale.value = false
   extracted.value = undefined
   verificationStale.value = false
+  protocol.value = undefined
   pending.value = undefined
   settlementProblem.value = undefined
   message.value = undefined
@@ -518,11 +658,25 @@ function verify() {
             requested: false,
           }
         : undefined
-    message.value = {
-      tone: result.status === 'verified' ? 'success' : 'warning',
-      text: describeVerification(result),
+    protocol.value = {
+      result,
+      mode,
+      signature: signatureFile,
+      document: mode === 'detached' ? file : undefined,
+      checkedAt: new Date(),
     }
+    message.value = undefined
   }, 'КриптоПро проверяет подпись…')
+}
+
+function verifyAgain() {
+  if (busy.value || !mayReplace(extracted.value)) return
+  extracted.value = undefined
+  verificationStale.value = false
+  protocol.value = undefined
+  verifySource.value = undefined
+  verifySignature.value = undefined
+  message.value = undefined
 }
 
 function detect() {
@@ -597,136 +751,380 @@ function safeFileName(name: string): string {
 <style scoped>
 .crypto-workspace {
   margin: 0 auto;
-  max-width: 1120px;
-  padding: 30px clamp(14px, 3vw, 44px);
+  max-width: 1180px;
+  padding: 28px clamp(16px, 3vw, 32px) 48px;
 }
+
 .workspace-header {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: space-between;
-  align-items: end;
-  gap: 18px;
-  margin-bottom: 20px;
+  gap: 16px;
+  margin-bottom: 24px;
 }
+
+.workspace-header__main {
+  min-width: 0;
+}
+
 .product-name {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  margin: 0 0 8px;
   color: rgb(var(--v-theme-primary));
+  font-size: 0.8125rem;
   font-weight: 700;
 }
-h1 {
-  font-size: clamp(24px, 4vw, 36px);
-  letter-spacing: -0.035em;
+
+.workspace-header__title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
   line-height: 1.15;
+  letter-spacing: -0.02em;
 }
+
+.workspace-header__subtitle {
+  margin: 8px 0 0;
+  max-width: 62ch;
+  color: var(--ds-text-secondary);
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.workspace-header__aside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.local-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(var(--v-theme-success), 0.1);
+  color: rgb(var(--v-theme-success));
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .quota {
   display: grid;
   gap: 2px;
-  padding: 9px 13px;
-  border-radius: 12px;
-  background: rgba(var(--v-theme-primary), 0.1);
+  padding: 6px 12px;
+  border-radius: var(--radius-lg, 10px);
+  background: rgb(var(--v-theme-primary-container));
+  color: rgb(var(--v-theme-on-primary-container));
+  font-size: 0.875rem;
 }
+
 .quota span {
-  font-size: 13px;
+  font-size: 0.75rem;
+  opacity: 0.8;
 }
+
 .workspace-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(230px, 290px);
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
   align-items: start;
+  gap: 24px;
 }
+
+.workspace-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
 .workspace-card {
   min-width: 0;
-  display: grid;
-  gap: 15px;
-  padding: clamp(15px, 3vw, 26px);
+  padding: 16px;
+  border: 1px solid rgba(var(--v-theme-outline-variant), 0.75);
+  border-radius: var(--radius-lg, 10px);
   background: rgb(var(--v-theme-surface));
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
-  border-radius: 18px;
 }
-.workspace-card h2 {
-  font-size: 18px;
-}
-.workspace-card > .v-btn {
-  justify-self: start;
-  max-width: 100%;
-}
-.help-card {
-  gap: 8px;
-}
-.field-stack {
-  display: grid;
-  gap: 7px;
-}
-.certificate-row {
+
+.card-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: stretch;
-  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
 }
-.certificate-row select {
-  min-width: 150px;
-  flex: 1;
-  padding: 7px;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.22);
-  border-radius: 8px;
+
+.card-title {
+  margin: 0;
+  padding: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.35;
 }
-.certificate-row option {
+
+.field-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ds-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.field-hint {
+  margin: 8px 0 0;
+  color: var(--ds-text-tertiary);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.select {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.select select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 40px 8px 42px;
+  border: 1px solid rgb(var(--v-theme-outline));
+  border-radius: var(--radius-md, 6px);
+  background: rgb(var(--v-theme-surface));
+  color: rgb(var(--v-theme-on-surface));
+  appearance: none;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.select select:hover:enabled {
+  border-color: rgba(var(--v-theme-on-surface), 0.4);
+}
+
+.select select:focus-visible {
+  outline: none;
+  border-color: rgb(var(--v-theme-primary));
+  box-shadow: 0 0 0 1px rgb(var(--v-theme-primary));
+}
+
+.select select:disabled {
+  color: var(--ds-text-disabled);
+  cursor: default;
+}
+
+.select option {
   color: rgb(var(--v-theme-on-surface));
   background: rgb(var(--v-theme-surface));
 }
+
+.select__lead,
+.select__chevron {
+  position: absolute;
+  color: var(--ds-text-secondary);
+  pointer-events: none;
+}
+
+.select__lead {
+  left: 12px;
+}
+
+.select__chevron {
+  right: 12px;
+}
+
 .mode-selection {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  border: 0;
+  min-width: 0;
   margin: 0;
   padding: 0;
+  border: 0;
 }
+
 .mode-selection legend {
-  font-weight: 700;
-  margin-bottom: 7px;
+  margin-bottom: 12px;
 }
-.mode-selection label {
+
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--radius-md, 6px);
+  background: rgb(var(--v-theme-surface-container));
+}
+
+.segmented__item {
+  position: relative;
+}
+
+.segmented__item input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segmented__item span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm, 4px);
+  color: var(--ds-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.segmented__item span:hover {
+  color: var(--ds-text-primary);
+}
+
+.segmented__item input:checked + span {
+  background: rgb(var(--v-theme-surface));
+  color: rgb(var(--v-theme-primary));
+  box-shadow: 0 1px 3px rgba(16, 18, 27, 0.1);
+}
+
+.segmented__item input:focus-visible + span {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 1px;
+}
+
+.segmented__item input:disabled + span {
+  color: var(--ds-text-disabled);
+  cursor: default;
+}
+
+.workspace-actions,
+.result-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.previous-result {
+  color: var(--ds-text-secondary);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.operation-status {
+  --tone: var(--v-theme-info);
+  position: relative;
+  padding: 12px 14px 12px 38px;
+  border: 1px solid rgba(var(--tone), 0.22);
+  border-radius: var(--radius-lg, 10px);
+  background: rgba(var(--tone), 0.07);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.operation-status::before {
+  content: '';
+  position: absolute;
+  top: 17px;
+  left: 15px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: rgb(var(--tone));
+  box-shadow: 0 0 0 3px rgba(var(--tone), 0.18);
+}
+
+.operation-status p {
+  margin: 0;
+}
+
+.operation-status[data-tone='success'] {
+  --tone: var(--v-theme-success);
+}
+
+.operation-status[data-tone='warning'] {
+  --tone: var(--v-theme-warning);
+}
+
+.operation-status[data-tone='error'] {
+  --tone: var(--v-theme-error);
+}
+
+.help-card {
+  position: sticky;
+  top: 24px;
+  padding: 8px;
+}
+
+.help-card .card-title {
+  margin: 8px 8px 4px;
+}
+
+.help-card details + details {
+  border-top: 1px solid var(--ds-divider);
+}
+
+.help-card summary {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 7px 10px;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.18);
-  border-radius: 9px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 8px;
+  border-radius: var(--radius-md, 6px);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
 }
-.mode-selection label:has(input:checked) {
-  background: rgba(var(--v-theme-primary), 0.12);
-  border-color: rgb(var(--v-theme-primary));
+
+.help-card summary::-webkit-details-marker {
+  display: none;
 }
-.mode-selection input {
-  accent-color: rgb(var(--v-theme-primary));
+
+.help-card summary:hover {
+  background: var(--ds-surface-hover);
 }
-.previous-result {
-  overflow-wrap: anywhere;
+
+.help-card summary :deep(.v-icon) {
+  color: var(--ds-text-tertiary);
+  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
 }
-.operation-status {
-  padding: 9px 12px;
-  border-radius: 8px;
-  background: rgba(var(--v-theme-primary), 0.09);
-  overflow-wrap: anywhere;
+
+.help-card details[open] summary :deep(.v-icon) {
+  transform: rotate(180deg);
 }
-.operation-status[data-tone='warning'] {
-  background: rgba(var(--v-theme-warning), 0.15);
+
+.help-card details p,
+.help-card details ol {
+  margin: 0;
+  padding: 0 8px 12px;
+  color: var(--ds-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.5;
 }
-.operation-status[data-tone='error'] {
-  background: rgba(var(--v-theme-error), 0.12);
-  color: rgb(var(--v-theme-error));
+
+.help-card details ol {
+  padding-left: 26px;
 }
-@media (max-width: 900px) {
+
+@media (max-width: 1080px) {
   .workspace-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .help-card {
+    position: static;
+  }
 }
-@media (max-width: 560px) {
-  .workspace-header {
-    align-items: start;
-    flex-direction: column;
+
+@media (max-width: 600px) {
+  .workspace-actions .v-btn {
+    width: 100%;
   }
 }
 </style>
