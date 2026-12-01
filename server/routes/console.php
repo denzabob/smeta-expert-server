@@ -13,6 +13,12 @@ Artisan::command('inspire', function () {
 
 Schedule::command('expert:cleanup-storage')->everyFiveMinutes()->withoutOverlapping();
 
+Artisan::command('crypto:expire-operations', function (\App\Domain\Crypto\CryptoAccounting $accounting) {
+    $accounting->expireDue();
+})->purpose('Expire Crypto signature reservations and close reconciliation windows');
+
+Schedule::command('crypto:expire-operations')->everyFiveMinutes()->withoutOverlapping();
+
 /**
  * ==================== ANTI-LOOP ARCHITECTURE ====================
  * 

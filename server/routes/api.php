@@ -170,6 +170,8 @@ Route::middleware([EnsureParserEnabled::class, InternalOnlyMiddleware::class])->
 });
 
 // Защищённые маршруты
+require __DIR__.'/crypto.php';
+
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('account/storage', \App\Http\Controllers\Api\AccountStorageController::class);
     Route::get('ai-tokens/balance', \App\Http\Controllers\Api\AiTokenBalanceController::class);

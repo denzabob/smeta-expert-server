@@ -75,6 +75,8 @@ server/tests/Unit/Console/*
 server/tests/Feature/*
 !server/tests/Feature/PriceIndices/
 !server/tests/Feature/PriceIndices/**
+!server/tests/Feature/Crypto/
+!server/tests/Feature/Crypto/CryptoAccountingTest.php
 !server/tests/Feature/ProjectPublicIdTest.php
 !server/tests/Feature/ProjectPositionEdgeSchemeTest.php
 !server/tests/Feature/MaterialExactReuseTest.php
