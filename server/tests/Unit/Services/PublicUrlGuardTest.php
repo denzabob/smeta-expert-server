@@ -1,6 +1,6 @@
 <?php
 
-namespace Tests\Unit\Support;
+namespace Tests\Unit\Services;
 
 use App\Support\Url\BlockedUrlException;
 use App\Support\Url\PublicUrlGuard;

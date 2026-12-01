@@ -1,6 +1,6 @@
 <?php
 
-namespace Tests\Unit\Support;
+namespace Tests\Unit\Services;
 
 use App\Services\ScreenshotCaptureService;
 use App\Support\Url\BlockedUrlException;
