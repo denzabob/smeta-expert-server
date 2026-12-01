@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Призма Крипто · проверка КриптоПро</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Призма Крипто</h1>
+        <p>Локальный прототип. Используйте несекретные файлы и тестовый сертификат.</p>
+      </header>
+
+      <section aria-labelledby="plugin-heading">
+        <h2 id="plugin-heading">Рабочее место</h2>
+        <button id="detect" type="button">Проверить КриптоПро</button>
+        <p id="environment" role="status">Диагностика ещё не запущена.</p>
+      </section>
+
+      <section aria-labelledby="sign-heading">
+        <h2 id="sign-heading">Подписать документ</h2>
+        <fieldset id="sign-fields">
+          <label for="document">Исходный файл · до 25 МиБ</label>
+          <input id="document" type="file" />
+          <button id="certificates" class="secondary" type="button">Прочитать сертификаты</button>
+          <label for="certificate">Сертификат подписания</label>
+          <select id="certificate" aria-describedby="certificates-status">
+            <option value="">Прочитайте сертификаты</option>
+          </select>
+          <p id="certificates-status" role="status"></p>
+          <label for="sign-mode">Вид подписи CAdES-BES</label>
+          <select id="sign-mode" aria-describedby="sign-mode-hint">
+            <option value="detached">Откреплённая</option>
+            <option value="attached">Присоединённая</option>
+          </select>
+          <p id="sign-mode-hint">
+            Откреплённую подпись скачивают отдельным файлом .sig. Присоединённая включает исходный
+            документ.
+          </p>
+          <button id="sign" type="button" disabled>Подписать</button>
+        </fieldset>
+        <p id="sign-result" role="status"></p>
+        <button id="download-signature" class="secondary" type="button" hidden>Скачать .sig</button>
+      </section>
+
+      <section aria-labelledby="verify-heading">
+        <h2 id="verify-heading">Проверить подпись</h2>
+        <fieldset id="verify-fields">
+          <label for="verify-mode">Вид подписи</label>
+          <select id="verify-mode">
+            <option value="detached">Откреплённая</option>
+            <option value="attached">Присоединённая</option>
+          </select>
+          <label for="signature">Бинарный контейнер подписи · до 26 МиБ</label>
+          <input id="signature" type="file" />
+          <div id="verify-document-row">
+            <label for="verify-document">Исходный файл · до 25 МиБ</label>
+            <input id="verify-document" type="file" />
+          </div>
+          <button id="verify" type="button" disabled>Проверить</button>
+        </fieldset>
+        <p id="verify-result" role="status"></p>
+        <button id="download-content" class="secondary" type="button" hidden>
+          Скачать вложенный документ
+        </button>
+      </section>
+    </main>
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>

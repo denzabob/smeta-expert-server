@@ -1,0 +1,112 @@
+:root {
+  color-scheme: light;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  color: #1d2730;
+  background: #f3f6f7;
+}
+
+main {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: clamp(1rem, 4vw, 2.5rem);
+}
+
+header,
+section {
+  margin-block-end: 1.25rem;
+}
+
+h1,
+h2,
+p {
+  margin-block: 0 0.75rem;
+}
+
+h1 {
+  font-size: 2rem;
+  letter-spacing: -0.035em;
+}
+
+h2 {
+  font-size: 1.25rem;
+}
+
+section {
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid #d5dfe1;
+  border-radius: 0.65rem;
+  background: white;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+label {
+  display: block;
+  font-weight: 600;
+}
+
+input,
+select,
+button {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 2.5rem;
+  margin-block: 0.25rem 0.75rem;
+  font: inherit;
+}
+
+input,
+select {
+  display: block;
+  width: 100%;
+}
+
+select,
+button {
+  padding: 0.4rem 0.75rem;
+  border: 1px solid #546b72;
+  border-radius: 0.4rem;
+}
+
+button {
+  color: white;
+  background: #14605b;
+  border-color: #14605b;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+button.secondary {
+  color: #174e4c;
+  background: #f4fbfa;
+}
+
+button:hover:enabled {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+button:disabled,
+fieldset:disabled button {
+  opacity: 0.6;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid #14605b;
+  outline-offset: 3px;
+}
+
+[role='status'] {
+  overflow-wrap: anywhere;
+}
+
+p:empty {
+  display: none;
+}
