@@ -1,4 +1,6 @@
+import '@fontsource-variable/manrope/wght.css'
 import './style.css'
+import { enhanceDropzones } from './dropzone'
 import {
   CryptoError,
   CryptoProProvider,
@@ -19,12 +21,10 @@ const sourceFile = element<HTMLInputElement>('document')
 const loadCertificatesButton = element<HTMLButtonElement>('certificates')
 const certificateList = element<HTMLSelectElement>('certificate')
 const certificatesStatus = element('certificates-status')
-const signMode = element<HTMLSelectElement>('sign-mode')
 const signButton = element<HTMLButtonElement>('sign')
 const signReport = element('sign-result')
 const downloadSignatureButton = element<HTMLButtonElement>('download-signature')
 const verifyFields = element<HTMLFieldSetElement>('verify-fields')
-const verifyMode = element<HTMLSelectElement>('verify-mode')
 const signatureFile = element<HTMLInputElement>('signature')
 const verifyDocumentRow = element('verify-document-row')
 const verifyDocument = element<HTMLInputElement>('verify-document')
@@ -43,6 +43,7 @@ detectButton.addEventListener(
   () =>
     void run(environmentReport, 'Подключение к КриптоПро…', async () => {
       const report = await provider.detect()
+      setTone(environmentReport, 'success')
       environmentReport.textContent = [
         `SDK ${report.sdk}`,
         `Browser plug-in ${report.plugin}`,
@@ -69,6 +70,7 @@ loadCertificatesButton.addEventListener(
           ),
         )
       })
+      setTone(certificatesStatus, certificates.length ? 'success' : 'warning')
       certificatesStatus.textContent = certificates.length
         ? `Доступно для выбора: ${certificates.length} из ${allCertificates.length}.`
         : 'В хранилище пользователя нет подходящих сертификатов с закрытым ключом.'
@@ -80,7 +82,7 @@ signButton.addEventListener('click', () => {
   const certificate = selectedCertificate()
   if (!document || !certificate || !mayReplace(signatureDownload)) return
 
-  const mode = readMode(signMode)
+  const mode = readMode('sign-mode')
   void run(signReport, 'Ожидание результата КриптоПро…', async () => {
     const result = await provider.sign({ mode, document, certificate: certificate.reference })
     signatureDownload = {
@@ -95,7 +97,7 @@ signButton.addEventListener('click', () => {
 verifyButton.addEventListener('click', () => {
   const signature = signatureFile.files?.[0]
   const document = verifyDocument.files?.[0]
-  const mode = readMode(verifyMode)
+  const mode = readMode('verify-mode')
   if (!signature) return
 
   const input: VerifyInput | undefined =
@@ -108,13 +110,20 @@ verifyButton.addEventListener('click', () => {
       result.status === 'verified' && result.content
         ? { file: result.content, name: 'извлечённый-документ.bin', requested: false }
         : undefined
+    setTone(verifyReport, verificationTone(result))
     verifyReport.textContent = `«${signature.name}». ${describeVerification(result)}`
   })
 })
 
 downloadSignatureButton.addEventListener('click', () => download(signatureDownload))
 downloadContentButton.addEventListener('click', () => download(contentDownload))
-for (const input of [sourceFile, certificateList, verifyMode, signatureFile, verifyDocument]) {
+for (const input of [
+  sourceFile,
+  certificateList,
+  signatureFile,
+  verifyDocument,
+  ...document.querySelectorAll<HTMLInputElement>('input[name="verify-mode"]'),
+]) {
   input.addEventListener('change', updateControls)
 }
 
@@ -124,7 +133,7 @@ function beforeUnload(event: BeforeUnloadEvent): void {
 }
 
 function updateControls(): void {
-  const detached = readMode(verifyMode) === 'detached'
+  const detached = readMode('verify-mode') === 'detached'
   detectButton.disabled = busy
   signFields.disabled = busy
   verifyFields.disabled = busy
@@ -146,11 +155,14 @@ async function run(
 ): Promise<void> {
   if (busy) return
   busy = true
+  setTone(status, 'pending')
   status.textContent = pending
   updateControls()
   try {
     await operation()
+    if (status.dataset.tone === 'pending') setTone(status, 'success')
   } catch (error) {
+    setTone(status, 'error')
     status.textContent = describeError(error)
   } finally {
     busy = false
@@ -162,8 +174,20 @@ function selectedCertificate(): CertificateSummary | undefined {
   return certificateList.value ? certificates[Number(certificateList.value)] : undefined
 }
 
-function readMode(select: HTMLSelectElement): SignatureMode {
-  return select.value === 'attached' ? 'attached' : 'detached'
+function readMode(name: 'sign-mode' | 'verify-mode'): SignatureMode {
+  const checked = document.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)
+  return checked?.value === 'attached' ? 'attached' : 'detached'
+}
+
+type Tone = 'idle' | 'pending' | 'success' | 'warning' | 'error'
+
+function setTone(status: HTMLElement, tone: Tone): void {
+  status.dataset.tone = tone
+}
+
+function verificationTone(result: VerifyResult): Tone {
+  if (result.status === 'verified') return 'success'
+  return result.status === 'invalid' ? 'error' : 'warning'
 }
 
 function describeVerification(result: VerifyResult): string {
@@ -229,4 +253,26 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
   return item
 }
 
+function setupViews(): void {
+  const views = Array.from(document.querySelectorAll<HTMLElement>('[data-view]'))
+  const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('[data-view-link]'))
+  const show = (): void => {
+    const requested = location.hash.slice(1)
+    const current = views.some((view) => view.dataset.view === requested) ? requested : 'sign'
+    for (const view of views) view.hidden = view.dataset.view !== current
+    for (const link of links) {
+      if (link.dataset.viewLink === current) link.setAttribute('aria-current', 'page')
+      else link.removeAttribute('aria-current')
+    }
+  }
+  window.addEventListener('hashchange', () => {
+    show()
+    window.scrollTo({ top: 0 })
+  })
+  show()
+}
+
+setTone(environmentReport, 'idle')
+enhanceDropzones()
+setupViews()
 updateControls()

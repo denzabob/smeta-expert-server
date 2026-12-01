@@ -3,69 +3,434 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>Призма Крипто · проверка КриптоПро</title>
   </head>
   <body>
-    <main>
-      <header>
-        <h1>Призма Крипто</h1>
-        <p>Локальный прототип. Используйте несекретные файлы и тестовый сертификат.</p>
-      </header>
+    <svg class="sprite" aria-hidden="true" focusable="false">
+      <symbol id="i-sign" viewBox="0 0 24 24">
+        <path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3" />
+        <path d="M13 3v4a1 1 0 0 0 1 1h4" />
+        <path d="M18 8v2.5" />
+        <path d="m14 21 .6-2.6 5-5a1.4 1.4 0 0 1 2 2l-5 5z" />
+      </symbol>
+      <symbol id="i-verify" viewBox="0 0 24 24">
+        <path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+        <path d="M13 3v4a1 1 0 0 0 1 1h5" />
+        <path d="m9 14.5 2 2 4-4.5" />
+      </symbol>
+      <symbol id="i-setup" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="12" rx="2" />
+        <path d="M8 20h8M12 16v4" />
+        <path d="m9.5 10 1.8 1.8 3.2-3.3" />
+      </symbol>
+      <symbol id="i-file" viewBox="0 0 24 24">
+        <path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+        <path d="M13 3v4a1 1 0 0 0 1 1h5" />
+        <path d="M9 13h6M9 17h4" />
+      </symbol>
+      <symbol id="i-seal" viewBox="0 0 24 24">
+        <path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4" />
+        <path d="M13 3v4a1 1 0 0 0 1 1h5v2" />
+        <circle cx="17" cy="15" r="3" />
+        <path d="m15.5 17.6-.5 3.4 2-1 2 1-.5-3.4" />
+      </symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24">
+        <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5" />
+        <path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
+      </symbol>
+      <symbol id="i-download" viewBox="0 0 24 24">
+        <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5" />
+        <path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="M6 6l12 12M18 6 6 18" />
+      </symbol>
+      <symbol id="i-key" viewBox="0 0 24 24">
+        <circle cx="8" cy="15" r="4" />
+        <path d="m11 12 8-8M16 7l2.5 2.5M14 9l2 2" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M20 11a8 8 0 0 0-14.9-3.5M4 4v4h4" />
+        <path d="M4 13a8 8 0 0 0 14.9 3.5M20 20v-4h-4" />
+      </symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6z" />
+        <path d="m9 12 2 2 4-4" />
+      </symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24">
+        <path d="m6 9 6 6 6-6" />
+      </symbol>
+      <symbol id="i-prism" viewBox="0 0 24 24">
+        <path d="M12 3 3.5 19h17z" />
+        <path d="M12 3v16" />
+      </symbol>
+    </svg>
 
-      <section aria-labelledby="plugin-heading">
-        <h2 id="plugin-heading">Рабочее место</h2>
-        <button id="detect" type="button">Проверить КриптоПро</button>
-        <p id="environment" role="status">Диагностика ещё не запущена.</p>
-      </section>
+    <div class="shell">
+      <aside class="sidebar" aria-label="Разделы">
+        <div class="sidebar__brand">
+          <span class="brand-mark" aria-hidden="true"><svg><use href="#i-prism" /></svg></span>
+          <span class="brand-name">Призма <span>Крипто</span></span>
+        </div>
+        <div class="sidebar__divider"></div>
 
-      <section aria-labelledby="sign-heading">
-        <h2 id="sign-heading">Подписать документ</h2>
-        <fieldset id="sign-fields">
-          <label for="document">Исходный файл · до 25 МиБ</label>
-          <input id="document" type="file" />
-          <button id="certificates" class="secondary" type="button">Прочитать сертификаты</button>
-          <label for="certificate">Сертификат подписания</label>
-          <select id="certificate" aria-describedby="certificates-status">
-            <option value="">Прочитайте сертификаты</option>
-          </select>
-          <p id="certificates-status" role="status"></p>
-          <label for="sign-mode">Вид подписи CAdES-BES</label>
-          <select id="sign-mode" aria-describedby="sign-mode-hint">
-            <option value="detached">Откреплённая</option>
-            <option value="attached">Присоединённая</option>
-          </select>
-          <p id="sign-mode-hint">
-            Откреплённую подпись скачивают отдельным файлом .sig. Присоединённая включает исходный
-            документ.
-          </p>
-          <button id="sign" type="button" disabled>Подписать</button>
-        </fieldset>
-        <p id="sign-result" role="status"></p>
-        <button id="download-signature" class="secondary" type="button" hidden>Скачать .sig</button>
-      </section>
+        <nav class="sidebar__nav">
+          <div class="sidebar__section-title">Документы</div>
+          <a class="nav-item" href="#sign" data-view-link="sign">
+            <svg class="nav-item__icon" aria-hidden="true"><use href="#i-sign" /></svg>
+            <span>Подписать</span>
+          </a>
+          <a class="nav-item" href="#verify" data-view-link="verify">
+            <svg class="nav-item__icon" aria-hidden="true"><use href="#i-verify" /></svg>
+            <span>Проверить подпись</span>
+          </a>
+          <div class="sidebar__section-title">Рабочее место</div>
+          <a class="nav-item" href="#setup" data-view-link="setup">
+            <svg class="nav-item__icon" aria-hidden="true"><use href="#i-setup" /></svg>
+            <span>Диагностика КриптоПро</span>
+          </a>
+        </nav>
 
-      <section aria-labelledby="verify-heading">
-        <h2 id="verify-heading">Проверить подпись</h2>
-        <fieldset id="verify-fields">
-          <label for="verify-mode">Вид подписи</label>
-          <select id="verify-mode">
-            <option value="detached">Откреплённая</option>
-            <option value="attached">Присоединённая</option>
-          </select>
-          <label for="signature">Бинарный контейнер подписи · до 26 МиБ</label>
-          <input id="signature" type="file" />
-          <div id="verify-document-row">
-            <label for="verify-document">Исходный файл · до 25 МиБ</label>
-            <input id="verify-document" type="file" />
+        <div class="sidebar__footer">
+          <svg class="sidebar__footer-icon" aria-hidden="true"><use href="#i-shield" /></svg>
+          <div>
+            <strong>Локальный прототип</strong>
+            <span>Файлы не покидают компьютер. Используйте тестовый сертификат.</span>
           </div>
-          <button id="verify" type="button" disabled>Проверить</button>
-        </fieldset>
-        <p id="verify-result" role="status"></p>
-        <button id="download-content" class="secondary" type="button" hidden>
-          Скачать вложенный документ
-        </button>
-      </section>
-    </main>
+        </div>
+      </aside>
+
+      <main class="content">
+        <!-- Подписание -->
+        <section class="view" id="view-sign" data-view="sign" aria-labelledby="sign-heading">
+          <header class="page-header">
+            <div>
+              <h1 id="sign-heading" class="page-header__title">Подписание документа</h1>
+              <p class="page-header__subtitle">
+                Электронная подпись CAdES-BES через КриптоПро ЭЦП Browser plug-in.
+              </p>
+            </div>
+            <span class="chip"><svg aria-hidden="true"><use href="#i-shield" /></svg>Без отправки на сервер</span>
+          </header>
+
+          <div class="layout">
+            <div class="layout__main">
+              <fieldset id="sign-fields" class="stack">
+                <legend class="visually-hidden">Параметры подписи</legend>
+
+                <div class="card">
+                  <h2 class="card__title">Документ</h2>
+                  <div class="dropzone" data-dropzone>
+                    <input
+                      id="document"
+                      class="visually-hidden"
+                      type="file"
+                      aria-label="Исходный документ"
+                      aria-describedby="document-hint"
+                    />
+                    <label class="dropzone__empty" for="document">
+                      <span class="dropzone__icon" aria-hidden="true"><svg><use href="#i-file" /></svg></span>
+                      <span class="dropzone__text">
+                        <strong>Перетащите файл сюда</strong>
+                        <span id="document-hint">или выберите на компьютере · до 25 МиБ</span>
+                      </span>
+                      <span class="btn btn--outlined" aria-hidden="true">
+                        <svg><use href="#i-upload" /></svg>Выбрать файл
+                      </span>
+                    </label>
+                    <div class="dropzone__file" hidden>
+                      <span class="dropzone__file-icon" aria-hidden="true"><svg><use href="#i-file" /></svg></span>
+                      <span class="dropzone__file-info">
+                        <span class="dropzone__file-name" data-file-name></span>
+                        <span class="dropzone__file-meta" data-file-meta></span>
+                      </span>
+                      <label class="btn btn--text" for="document">Заменить</label>
+                      <button class="icon-btn" type="button" data-file-clear aria-label="Убрать файл">
+                        <svg aria-hidden="true"><use href="#i-close" /></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card__header">
+                    <h2 class="card__title">Сертификат</h2>
+                    <button id="certificates" class="btn btn--text" type="button">
+                      <svg aria-hidden="true"><use href="#i-refresh" /></svg>Прочитать сертификаты
+                    </button>
+                  </div>
+                  <label class="field-label" for="certificate">Сертификат подписания</label>
+                  <div class="select">
+                    <svg class="select__lead" aria-hidden="true"><use href="#i-key" /></svg>
+                    <select id="certificate" aria-describedby="certificates-status">
+                      <option value="">Прочитайте сертификаты</option>
+                    </select>
+                    <svg class="select__chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+                  </div>
+                  <p id="certificates-status" class="field-hint" role="status"></p>
+                </div>
+
+                <div class="card">
+                  <h2 class="card__title" id="sign-mode-label">Вид подписи</h2>
+                  <div class="segmented" role="radiogroup" aria-labelledby="sign-mode-label" aria-describedby="sign-mode-hint">
+                    <label class="segmented__item">
+                      <input type="radio" name="sign-mode" value="detached" checked />
+                      <span>Откреплённая</span>
+                    </label>
+                    <label class="segmented__item">
+                      <input type="radio" name="sign-mode" value="attached" />
+                      <span>Присоединённая</span>
+                    </label>
+                  </div>
+                  <p id="sign-mode-hint" class="field-hint">
+                    Откреплённую подпись скачивают отдельным файлом .sig. Присоединённая включает исходный
+                    документ.
+                  </p>
+                </div>
+              </fieldset>
+
+              <div class="actions">
+                <button id="sign" class="btn btn--primary btn--lg" type="button" disabled>
+                  <svg aria-hidden="true"><use href="#i-sign" /></svg>Подписать
+                </button>
+              </div>
+
+              <div class="result">
+                <p id="sign-result" class="alert" role="status"></p>
+                <button id="download-signature" class="btn btn--tonal" type="button" hidden>
+                  <svg aria-hidden="true"><use href="#i-download" /></svg>Скачать .sig
+                </button>
+              </div>
+            </div>
+
+            <aside class="layout__aside card help" aria-labelledby="sign-help-heading">
+              <h2 id="sign-help-heading" class="card__title">Помощь по разделу</h2>
+              <details>
+                <summary>Как подписать документ<svg aria-hidden="true"><use href="#i-chevron" /></svg></summary>
+                <ol>
+                  <li>Выберите несекретный файл до 25 МиБ.</li>
+                  <li>Нажмите «Прочитать сертификаты» и выберите сертификат с закрытым ключом.</li>
+                  <li>Выберите вид подписи и нажмите «Подписать». PIN подтверждается в окне КриптоПро.</li>
+                  <li>После обратной проверки скачайте файл .sig.</li>
+                </ol>
+              </details>
+              <details>
+                <summary>Откреплённая или присоединённая<svg aria-hidden="true"><use href="#i-chevron" /></svg></summary>
+                <p>
+                  Откреплённая подпись хранится отдельно и проверяется вместе с исходным документом.
+                  Присоединённая содержит документ внутри контейнера .sig.
+                </p>
+              </details>
+              <details>
+                <summary>Сертификата нет в списке<svg aria-hidden="true"><use href="#i-chevron" /></svg></summary>
+                <p>
+                  Список показывает сертификаты из хранилища пользователя с закрытым ключом и
+                  действующим сроком. Подключите носитель и прочитайте список повторно.
+                </p>
+              </details>
+              <details>
+                <summary>Возникла ошибка<svg aria-hidden="true"><use href="#i-chevron" /></svg></summary>
+                <p>
+                  Запустите диагностику в разделе «Рабочее место». Проверьте расширение КриптоПро в
+                  Chrome или Edge и обновите страницу.
+                </p>
+              </details>
+            </aside>
+          </div>
+        </section>
+
+        <!-- Проверка -->
+        <section class="view" id="view-verify" data-view="verify" aria-labelledby="verify-heading" hidden>
+          <header class="page-header">
+            <div>
+              <h1 id="verify-heading" class="page-header__title">Проверка подписи</h1>
+              <p class="page-header__subtitle">
+                Техническая проверка CAdES-BES. Юридический статус и полномочия не оцениваются.
+              </p>
+            </div>
+            <span class="chip"><svg aria-hidden="true"><use href="#i-shield" /></svg>Без отправки на сервер</span>
+          </header>
+
+          <div class="layout">
+            <div class="layout__main">
+              <fieldset id="verify-fields" class="stack">
+                <legend class="visually-hidden">Параметры проверки</legend>
+
+                <div class="card">
+                  <h2 class="card__title" id="verify-mode-label">Вид подписи</h2>
+                  <div class="segmented" role="radiogroup" aria-labelledby="verify-mode-label">
+                    <label class="segmented__item">
+                      <input type="radio" name="verify-mode" value="detached" checked />
+                      <span>Откреплённая</span>
+                    </label>
+                    <label class="segmented__item">
+                      <input type="radio" name="verify-mode" value="attached" />
+                      <span>Присоединённая</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <h2 class="card__title">Файл подписи</h2>
+                  <div class="dropzone" data-dropzone>
+                    <input
+                      id="signature"
+                      class="visually-hidden"
+                      type="file"
+                      aria-label="Файл подписи"
+                      aria-describedby="signature-hint"
+                    />
+                    <label class="dropzone__empty" for="signature">
+                      <span class="dropzone__icon" aria-hidden="true"><svg><use href="#i-seal" /></svg></span>
+                      <span class="dropzone__text">
+                        <strong>Перетащите файл .sig сюда</strong>
+                        <span id="signature-hint">Бинарный контейнер подписи · до 26 МиБ</span>
+                      </span>
+                      <span class="btn btn--outlined" aria-hidden="true">
+                        <svg><use href="#i-upload" /></svg>Выбрать файл
+                      </span>
+                    </label>
+                    <div class="dropzone__file" hidden>
+                      <span class="dropzone__file-icon" aria-hidden="true"><svg><use href="#i-seal" /></svg></span>
+                      <span class="dropzone__file-info">
+                        <span class="dropzone__file-name" data-file-name></span>
+                        <span class="dropzone__file-meta" data-file-meta></span>
+                      </span>
+                      <label class="btn btn--text" for="signature">Заменить</label>
+                      <button class="icon-btn" type="button" data-file-clear aria-label="Убрать файл подписи">
+                        <svg aria-hidden="true"><use href="#i-close" /></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="verify-document-row" class="card">
+                  <h2 class="card__title">Исходный документ</h2>
+                  <div class="dropzone" data-dropzone>
+                    <input
+                      id="verify-document"
+                      class="visually-hidden"
+                      type="file"
+                      aria-label="Исходный документ"
+                      aria-describedby="verify-document-hint"
+                    />
+                    <label class="dropzone__empty" for="verify-document">
+                      <span class="dropzone__icon" aria-hidden="true"><svg><use href="#i-file" /></svg></span>
+                      <span class="dropzone__text">
+                        <strong>Перетащите документ сюда</strong>
+                        <span id="verify-document-hint">Файл, который подписывали · до 25 МиБ</span>
+                      </span>
+                      <span class="btn btn--outlined" aria-hidden="true">
+                        <svg><use href="#i-upload" /></svg>Выбрать файл
+                      </span>
+                    </label>
+                    <div class="dropzone__file" hidden>
+                      <span class="dropzone__file-icon" aria-hidden="true"><svg><use href="#i-file" /></svg></span>
+                      <span class="dropzone__file-info">
+                        <span class="dropzone__file-name" data-file-name></span>
+                        <span class="dropzone__file-meta" data-file-meta></span>
+                      </span>
+                      <label class="btn btn--text" for="verify-document">Заменить</label>
+                      <button class="icon-btn" type="button" data-file-clear aria-label="Убрать исходный документ">
+                        <svg aria-hidden="true"><use href="#i-close" /></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </fieldset>
+
+              <div class="actions">
+                <button id="verify" class="btn btn--primary btn--lg" type="button" disabled>
+                  <svg aria-hidden="true"><use href="#i-verify" /></svg>Проверить
+                </button>
+              </div>
+
+              <div class="result">
+                <p id="verify-result" class="alert" role="status"></p>
+                <button id="download-content" class="btn btn--tonal" type="button" hidden>
+                  <svg aria-hidden="true"><use href="#i-download" /></svg>Скачать вложенный документ
+                </button>
+              </div>
+            </div>
+
+            <aside class="layout__aside card help" aria-labelledby="verify-help-heading">
+              <h2 id="verify-help-heading" class="card__title">Помощь по разделу</h2>
+              <details>
+                <summary>Как проверить подпись<svg aria-hidden="true"><use href="#i-chevron" /></svg></summary>
+                <ol>
+                  <li>Выберите вид подписи.</li>
+                  <li>Загрузите контейнер .sig.</li>
+                  <li>Для откреплённой подписи добавьте исходный документ.</li>
+                  <li>Нажмите «Проверить».</li>
+                </ol>
+              </details>
+              <details>
+                <summary>Что означает результат<svg aria-hidden="true"><use href="#i-chevron" /></svg></summary>
+                <p>
+                  Положительный итог подтверждает техническую целостность CAdES-BES. Отзыв, квалификация
+                  сертификата и полномочия подписанта не проверяются.
+                </p>
+              </details>
+              <details>
+                <summary>Проверка не завершена<svg aria-hidden="true"><use href="#i-chevron" /></svg></summary>
+                <p>
+                  Причина может относиться к формату контейнера, доверию к цепочке или окружению. Это
+                  отдельный статус, он не означает подтверждённое несовпадение.
+                </p>
+              </details>
+            </aside>
+          </div>
+        </section>
+
+        <!-- Рабочее место -->
+        <section class="view" id="view-setup" data-view="setup" aria-labelledby="plugin-heading" hidden>
+          <header class="page-header">
+            <div>
+              <h1 id="plugin-heading" class="page-header__title">Рабочее место</h1>
+              <p class="page-header__subtitle">
+                Проверка расширения, КриптоПро ЭЦП Browser plug-in и CSP в этом браузере.
+              </p>
+            </div>
+          </header>
+
+          <div class="layout">
+            <div class="layout__main stack">
+              <div class="card">
+                <div class="card__header">
+                  <div>
+                    <h2 class="card__title">Диагностика КриптоПро</h2>
+                    <p class="field-hint">SDK загружается локально только после нажатия кнопки.</p>
+                  </div>
+                  <button id="detect" class="btn btn--primary" type="button">
+                    <svg aria-hidden="true"><use href="#i-setup" /></svg>Проверить КриптоПро
+                  </button>
+                </div>
+                <p id="environment" class="alert" role="status">Диагностика ещё не запущена.</p>
+              </div>
+            </div>
+
+            <aside class="layout__aside card help" aria-labelledby="setup-help-heading">
+              <h2 id="setup-help-heading" class="card__title">Помощь по разделу</h2>
+              <details>
+                <summary>Что нужно установить<svg aria-hidden="true"><use href="#i-chevron" /></svg></summary>
+                <p>
+                  КриптоПро CSP, КриптоПро ЭЦП Browser plug-in и официальное расширение для Chrome или
+                  Edge. После установки перезапустите браузер.
+                </p>
+              </details>
+              <details>
+                <summary>КриптоПро недоступен<svg aria-hidden="true"><use href="#i-chevron" /></svg></summary>
+                <p>
+                  Убедитесь, что расширение включено и разрешено для этой страницы, затем обновите
+                  страницу и запустите диагностику снова.
+                </p>
+              </details>
+            </aside>
+          </div>
+        </section>
+      </main>
+    </div>
     <script type="module" src="/main.ts"></script>
   </body>
 </html>

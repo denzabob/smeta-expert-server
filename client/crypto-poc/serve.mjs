@@ -23,7 +23,14 @@ const bundle = await build({
   configFile: false,
   root: fileURLToPath(new URL('.', import.meta.url)),
   publicDir: false,
-  build: { write: false, sourcemap: false, target: 'chrome130', modulePreload: false },
+  build: {
+    write: false,
+    sourcemap: false,
+    target: 'chrome130',
+    modulePreload: false,
+    // Шрифты отдаются файлами: CSP не разрешает data: URI.
+    assetsInlineLimit: 0,
+  },
 })
 const assets = new Map([
   ['/sdk/cadesplugin_api.js', { body: sdkBytes, type: 'text/javascript; charset=utf-8' }],
@@ -35,7 +42,9 @@ for (const part of Array.isArray(bundle) ? bundle : [bundle]) {
       ? 'text/html; charset=utf-8'
       : file.fileName.endsWith('.css')
         ? 'text/css; charset=utf-8'
-        : 'text/javascript; charset=utf-8'
+        : file.fileName.endsWith('.woff2')
+          ? 'font/woff2'
+          : 'text/javascript; charset=utf-8'
     assets.set('/' + file.fileName, { body, type })
   }
 }
@@ -46,6 +55,7 @@ const headers = {
     "default-src 'none'",
     "script-src 'self' chrome-extension://iifchhfnnmpdbibifmlinfihpiffoq/nmcades_plugin_api.js chrome-extension://pfhgbfnnjiafkhfdkmpiflachepdcjod/nmcades_plugin_api.js",
     "style-src 'self'",
+    "font-src 'self'",
     "connect-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
