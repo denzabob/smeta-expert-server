@@ -35,6 +35,12 @@ class ConsumerPriceIndexPublicPublicationTest extends TestCase
 
         (clone $observations)->where('period_start', '2025-11-01')->update(['value' => '103']);
 
+        DB::table('statistical_observations')
+            ->where('import_id', $page->import_id)
+            ->where('series_id', $fixture['pages']['food_products']->series_id)
+            ->where('period_start', '2026-07-01')
+            ->update(['value' => '98']);
+
         $this->get('https://indices.test/inflation/')->assertOk()
             ->assertSee('<link rel="canonical" href="https://indices.test/inflation/">', false)
             ->assertSeeInOrder([
@@ -42,7 +48,16 @@ class ConsumerPriceIndexPublicPublicationTest extends TestCase
                 'Год к году', '+5,05 %', 'июль 2025',
                 'С начала 2026 года', '+1,99 %', 'декабрь 2025',
             ])
-            ->assertSee('https://rosstat.gov.ru/statistics/price');
+            ->assertSee('https://rosstat.gov.ru/statistics/price')
+            ->assertSeeInOrder([
+                'Инфляция по группам товаров и услуг',
+                'Продовольственные товары', 'За месяц', '−2,00 %', 'Год к году', '+0,96 %',
+                'Непродовольственные товары',
+                'Услуги',
+            ])
+            ->assertSee('https://indices.test/consumer-prices/food-products#public-index-calculator', false);
+        $this->get('https://indices.test/')->assertOk()
+            ->assertSee('href="https://indices.test/inflation/"', false);
         $this->get('https://indices.test/consumer-prices/')->assertOk()
             ->assertSee('href="https://indices.test/inflation/"', false);
         $this->get('https://indices.test/sitemap.xml')->assertOk()

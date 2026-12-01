@@ -7,6 +7,12 @@
         <p>Общий каталог объединяет две статистические семьи: индексы цен производителей и индексы потребительских цен. Для опубликованных рядов доступны месячная динамика, график и расчёт изменения за выбранный период.@if ($latestDataYear !== null) Данные представлены по {{ $latestDataYear }} год включительно.@endif</p>
     </div>
 
+    @if ($hasInflationPage)
+        <div class="actions">
+            <a class="button" href="{{ $urls->inflation() }}">Инфляция в России</a>
+        </div>
+    @endif
+
     @unless ($isSearch)
         <section class="grid" aria-label="Статистические семьи">
             <a class="panel card" href="{{ $urls->producerPrices() }}"><span class="code">ИЦП</span><h2>Индексы цен производителей</h2><div>Цены производителей по продукции и товарным группам</div></a>

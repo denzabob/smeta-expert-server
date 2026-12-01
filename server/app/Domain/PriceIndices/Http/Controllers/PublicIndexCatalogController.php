@@ -2,6 +2,7 @@
 
 namespace App\Domain\PriceIndices\Http\Controllers;
 
+use App\Domain\PriceIndices\Application\Services\GetPublicInflationSummary;
 use App\Domain\PriceIndices\Application\Services\ListPublicIndexPages;
 use App\Domain\PriceIndices\Application\Services\PublicIndexFamilyRegistry;
 use App\Domain\PriceIndices\Application\Services\SearchPublicIndexPages;
@@ -22,6 +23,7 @@ final class PublicIndexCatalogController extends Controller
         PublicIndexFormatter $formatter,
         PublicIndexStructuredData $structuredData,
         PublicIndexFamilyRegistry $families,
+        GetPublicInflationSummary $inflation,
     ): View {
         $isSearch = $request->query->has('q');
         $rawQuery = $request->query('q');
@@ -58,6 +60,7 @@ final class PublicIndexCatalogController extends Controller
             'title' => $title,
             'description' => $description,
             'latestDataYear' => $latestDataYear,
+            'hasInflationPage' => ! $isSearch && $currentPage === 1 && $inflation->isAvailable(),
             'structuredData' => $isSearch ? null : $structuredData->catalog($title, $description, $urls),
             'isSearch' => $isSearch,
             'searchQuery' => $searchQuery,

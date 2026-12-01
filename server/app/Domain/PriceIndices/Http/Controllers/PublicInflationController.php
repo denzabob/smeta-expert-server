@@ -32,6 +32,7 @@ final class PublicInflationController
             'urls' => $urls,
             'formatter' => $formatter,
             'summary' => $summary,
+            'family' => $family,
             'seriesUrl' => $urls->detail($slug, $family),
             'sourceUrl' => is_string($sourceUrl) && preg_match('~^https?://~i', $sourceUrl)
                 && filter_var($sourceUrl, FILTER_VALIDATE_URL) ? $sourceUrl : null,
