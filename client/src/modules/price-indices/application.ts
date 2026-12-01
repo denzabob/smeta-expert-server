@@ -19,6 +19,7 @@ type ApplicationUser = {
 export function resolveActiveApplication(path: string): ApplicationId {
   if (matchesPath(path, '/app/indices')) return 'price_indices'
   if (matchesPath(path, '/expert')) return 'expert'
+  if (matchesPath(path, '/app/crypto')) return 'crypto'
   if (matchesPath(path, '/admin')) return 'admin'
   if (matchesPath(path, '/parser')) return 'parser'
 
@@ -36,6 +37,7 @@ export function selectSidebarConfig<T>(
 export function buildApplicationMenu(
   user: ApplicationUser,
   priceIndicesStatus: PriceIndicesCapabilityStatus,
+  cryptoAvailable = false,
 ): ApplicationMenuItem[] {
   const items: ApplicationMenuItem[] = [
     {
@@ -64,6 +66,16 @@ export function buildApplicationMenu(
     iconClass: 'menu-item-icon--expert',
     routeName: 'expert-dashboard',
   })
+
+  if (cryptoAvailable) {
+    items.push({
+      id: 'crypto',
+      label: 'Крипто',
+      icon: 'mdi-shield-key-outline',
+      iconClass: 'menu-item-icon--crypto',
+      routeName: 'crypto-sign',
+    })
+  }
 
   if (canAccessServiceConsole(user)) {
     items.push({

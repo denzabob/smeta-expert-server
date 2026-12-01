@@ -29,6 +29,14 @@ final class RequireCryptoSession
             return $this->unauthenticated();
         }
 
+        $expectedAccount = $request->headers->get('X-Crypto-Account');
+        if ($expectedAccount !== null && $expectedAccount !== (string) $user->getAuthIdentifier()) {
+            return response()->json([
+                'code' => 'ACCOUNT_CHANGED',
+                'message' => 'Аккаунт PrismCore изменился. Откройте рабочее место заново.',
+            ], 409, ['Cache-Control' => 'no-store']);
+        }
+
         Auth::shouldUse('web');
 
         $response = $next($request);

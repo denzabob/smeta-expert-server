@@ -90,6 +90,7 @@
 import { ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { safeIntended } from '@/modules/crypto/navigation'
 import { pinApi } from '@/api/pin'
 import PinInput from './PinInput.vue'
 
@@ -136,10 +137,9 @@ const onPinComplete = async (completedPin: string) => {
     }
 
     // Redirect
-    const intendedRaw = route.query.intended
-    const intended = typeof intendedRaw === 'string' ? intendedRaw : ''
+    const intended = safeIntended(route.query.intended)
 
-    if (intended && intended.startsWith('/')) {
+    if (intended) {
       await router.replace(intended)
     } else {
         await router.push({ name: 'projects' })

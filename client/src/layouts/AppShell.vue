@@ -407,6 +407,7 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { sidebarSections } from './shell/sidebarConfig'
 import { priceIndicesSidebarSections } from '@/modules/price-indices/navigation'
 import { expertSidebarSections } from '@/modules/expert/navigation'
+import { closeCryptoWorkspace, cryptoSidebarSections, hasCryptoWork } from '@/modules/crypto/navigation'
 import {
   resolveActiveApplication,
   selectSidebarConfig,
@@ -438,6 +439,7 @@ const compactNav = computed(() => smAndDown.value)
 const activeApplication = computed(() => resolveActiveApplication(route.path))
 const activeSidebarSections = computed(() => {
   if (activeApplication.value === 'expert') return expertSidebarSections
+  if (activeApplication.value === 'crypto') return cryptoSidebarSections
 
   return selectSidebarConfig(
     activeApplication.value,
@@ -679,6 +681,10 @@ function handleSettingsQueryOpen() {
 }
 
 async function handleLogout() {
+  if (activeApplication.value === 'crypto') {
+    if (hasCryptoWork() && !window.confirm('В Крипто есть незавершённая операция или результат в памяти. Выйти?')) return
+    closeCryptoWorkspace()
+  }
   await authStore.logout()
   router.push({ name: 'login' })
 }

@@ -2,6 +2,7 @@ import axios from 'axios';
 import type { Router } from 'vue-router'
 import { getDevVisualApiMock, isDevVisualAuthEnabled, updateDevVisualPosition } from '@/dev/visualAcceptance'
 import { isTechnicalMessage, messageForStatus } from './userMessage'
+import { hasCryptoWork, isCryptoPath, safeIntended } from '@/modules/crypto/navigation'
 
 // Диагностические логи запросов — только в режиме разработки.
 const debugLog: (...args: unknown[]) => void = import.meta.env.DEV ? console.log.bind(console) : () => {}
@@ -126,6 +127,9 @@ export function setupAxiosInterceptors(options: AxiosAuthInterceptorOptions) {
       const status = error.response?.status
       const config = error.config || {}
       const url = typeof config.url === 'string' ? config.url : ''
+      const currentPath = router.currentRoute.value.path
+      const preservePage = config.preservePageOnAuthFailure === true ||
+        (isCryptoPath(currentPath) && hasCryptoWork())
       const devMockData = getDevVisualApiMock(config.method, url, config.data)
 
       if (devMockData !== undefined) {
@@ -146,20 +150,21 @@ export function setupAxiosInterceptors(options: AxiosAuthInterceptorOptions) {
           await ensureCsrfCookie()
           return api.request(config)
         } catch (csrfError) {
+          if (preservePage) return Promise.reject(csrfError)
           try {
             await onUnauthorized()
           } catch {}
 
           const current = router.currentRoute.value
           if (current.name !== 'login') {
-            await router.replace({ name: 'login', query: { intended: current.fullPath } })
+            await router.replace({ name: 'login', query: { intended: safeIntended(current.fullPath) } })
           }
           return Promise.reject(csrfError)
         }
       }
 
       // 401: чистим auth state и уводим на login (кроме auth-эндпоинтов)
-      if (status === 401 && !isDevVisualAuthEnabled) {
+      if (status === 401 && !isDevVisualAuthEnabled && !preservePage) {
         const isAuthEndpoint =
           url.includes('/api/login') ||
           url.includes('/api/logout') ||
@@ -188,7 +193,7 @@ export function setupAxiosInterceptors(options: AxiosAuthInterceptorOptions) {
 
           const current = router.currentRoute.value
           if (current.name !== 'login') {
-            const query: any = { intended: current.fullPath }
+            const query: any = { intended: safeIntended(current.fullPath) }
             if (sessionTerminated) {
               query.message = 'session-terminated'
             }

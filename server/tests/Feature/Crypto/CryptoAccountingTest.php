@@ -298,6 +298,20 @@ class CryptoAccountingTest extends TestCase
             ->assertJsonPath('code', 'ACCOUNTING_UNAVAILABLE');
     }
 
+    public function test_expected_browser_account_must_match_the_actual_session(): void
+    {
+        $ownerA = User::factory()->create();
+        $ownerB = $this->browser();
+        $requestId = (string) Str::uuid();
+        $this->withHeader('X-Crypto-Account', (string) $ownerA->id);
+        $this->getJson('/api/crypto/entitlements')->assertConflict()->assertJsonPath('code', 'ACCOUNT_CHANGED');
+        $this->reserve(1, $requestId)->assertConflict()->assertJsonPath('code', 'ACCOUNT_CHANGED');
+        $this->assertDatabaseMissing('crypto_operations', ['request_id' => $requestId]);
+
+        $this->withHeader('X-Crypto-Account', (string) $ownerB->id);
+        $this->reserve(1, $requestId)->assertOk();
+    }
+
     private function browser(?User $user = null): User
     {
         $user ??= User::factory()->create();

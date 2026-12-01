@@ -96,7 +96,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTheme } from 'vuetify'
 import { useAuthStore } from '@/stores/auth'
@@ -108,6 +108,7 @@ import {
   resolveActiveApplication,
 } from '@/modules/price-indices/application'
 import type { ApplicationMenuItem } from '@/modules/price-indices/types'
+import { useCryptoEntitlementsStore } from '@/modules/crypto/entitlements'
 import logoLight from '@/assets/logo.svg'
 import logoDark from '@/assets/logo_wh.svg'
 
@@ -124,6 +125,12 @@ const route = useRoute()
 const theme = useTheme()
 const authStore = useAuthStore()
 const priceIndicesCapabilities = usePriceIndicesCapabilitiesStore()
+const cryptoEntitlements = useCryptoEntitlementsStore()
+watch(
+  () => String(authStore.user?.id ?? ''),
+  (owner) => { void cryptoEntitlements.load(owner) },
+  { immediate: true },
+)
 
 const isOpen = ref(false)
 const menuRef = ref<HTMLElement | null>(null)
@@ -134,6 +141,7 @@ const activeApplication = computed(() => resolveActiveApplication(route.path))
 const applicationMenuItems = computed(() => buildApplicationMenu(
   authStore.user,
   priceIndicesCapabilities.status,
+  cryptoEntitlements.available,
 ))
 
 // Theme detection
@@ -417,6 +425,11 @@ onUnmounted(() => {
 .menu-item-icon--expert {
   background: rgb(var(--v-theme-secondary-container));
   color: rgb(var(--v-theme-on-secondary-container));
+}
+
+.menu-item-icon--crypto {
+  background: rgba(var(--v-theme-primary), 0.14);
+  color: rgb(var(--v-theme-primary));
 }
 
 .menu-item-icon--admin {

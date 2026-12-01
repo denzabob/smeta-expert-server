@@ -171,6 +171,7 @@ import VkLoginButton from '@/components/auth/VkLoginButton.vue'
 import SetPinDialog from '@/components/security/SetPinDialog.vue'
 import { pinApi } from '@/api/pin'
 import { useAuthStore } from '@/stores/auth'
+import { safeIntended } from '@/modules/crypto/navigation'
 import type { VerifyCodeResponse } from '@/api/phoneAuth'
 
 type AuthMode = 'login' | 'pin' | 'forgot' | 'forgot-pin' | 'register' | 'phone' | 'onboarding'
@@ -461,10 +462,9 @@ const onOnboardingSwitchAccount = async () => {
 }
 
 const navigateAfterLogin = async () => {
-  const intendedRaw = route.query.intended
-  const intended = typeof intendedRaw === 'string' ? intendedRaw : ''
+  const intended = safeIntended(route.query.intended)
 
-  if (intended && intended.startsWith('/')) {
+  if (intended) {
     await router.replace(intended)
   } else {
       await router.push({ name: 'projects' })

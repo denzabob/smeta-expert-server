@@ -7,7 +7,7 @@ declare global {
   }
 }
 
-export function createCryptoProSdkLoader(sdkPath: string): () => Promise<{ api: CryptoProSdk }> {
+export function createCryptoProSdkLoader(sdkPath: string, integrity?: string): () => Promise<{ api: CryptoProSdk }> {
   let loading: Promise<{ api: CryptoProSdk }> | undefined
 
   return () => {
@@ -17,10 +17,13 @@ export function createCryptoProSdkLoader(sdkPath: string): () => Promise<{ api: 
 
   async function load(): Promise<{ api: CryptoProSdk }> {
     try {
+      if (integrity && window.cadesplugin) throw new Error()
+
       if (!window.cadesplugin) {
         await new Promise<void>((resolve, reject) => {
           const script = document.createElement('script')
           script.src = sdkPath
+          if (integrity) script.integrity = integrity
           script.onload = () => resolve()
           script.onerror = reject
           document.head.append(script)

@@ -12,6 +12,10 @@ import {
 import { priceIndicesRoutes } from '@/modules/price-indices/router/routes'
 import { adminPriceIndicesRoutes } from '@/modules/price-indices/admin/routes'
 import { expertRoutes } from '@/modules/expert/router/routes'
+import { cryptoRoutes } from '@/modules/crypto/routes'
+import { CRYPTO_PILOT_ENABLED, isCryptoPath, safeIntended } from '@/modules/crypto/navigation'
+import { useCryptoEntitlementsStore } from '@/modules/crypto/entitlements'
+import { cryptoApiStatus } from '@/modules/crypto/api'
 import api from '@/api/axios'
 import { setProjectsFlashMessage, storePrefetchedProject } from './projectAccess'
 
@@ -62,6 +66,7 @@ const router = createRouter({
         },
         ...priceIndicesRoutes,
         ...expertRoutes,
+        ...(CRYPTO_PILOT_ENABLED ? cryptoRoutes : []),
         {
           path: 'materials',
           name: 'materials',
@@ -403,6 +408,9 @@ router.beforeEach(async (to, from, next) => {
   const authStore = useAuthStore()
   const billingCapabilities = useBillingCapabilitiesStore()
   const priceIndicesCapabilities = usePriceIndicesCapabilitiesStore()
+  const cryptoEntitlements = useCryptoEntitlementsStore()
+  const safeReturn = safeIntended(to.query.intended)
+  const cryptoReturn = safeReturn && isCryptoPath(safeReturn) ? safeReturn : undefined
 
   if (to.name === 'admin-login') {
     if (!authStore.authChecked) {
@@ -430,9 +438,9 @@ router.beforeEach(async (to, from, next) => {
         if (to.query.mode === 'onboarding') {
           return next()
         }
-        return next({ name: 'login', query: { mode: 'onboarding' } })
+        return next({ name: 'login', query: { mode: 'onboarding', intended: cryptoReturn } })
       }
-      return next({ name: 'projects' })
+      return next(cryptoReturn ?? { name: 'projects' })
     }
     return next()
   }
@@ -446,12 +454,12 @@ router.beforeEach(async (to, from, next) => {
 
     // Если после проверки пользователь не авторизован — на логин
     if (!authStore.isAuthenticated) {
-      return next({ name: 'login', query: { intended: to.fullPath } })
+      return next({ name: 'login', query: { intended: safeIntended(to.fullPath) } })
     }
 
     // Если авторизован, но не прошёл onboarding — на onboarding
     if (authStore.needsOnboarding) {
-      return next({ name: 'login', query: { mode: 'onboarding' } })
+      return next({ name: 'login', query: { mode: 'onboarding', intended: to.meta.requiresCrypto ? safeIntended(to.fullPath) : undefined } })
     }
   }
 
@@ -462,6 +470,24 @@ router.beforeEach(async (to, from, next) => {
 
     if (!canAccessServiceConsole(authStore.user)) {
       return next({ name: 'projects' })
+    }
+  }
+
+  if (to.meta.requiresCrypto) {
+    if (!isCryptoPath(to.path)) return next({ name: 'projects', replace: true })
+    if (to.fullPath !== to.path) return next(to.path)
+
+    const owner = String(authStore.user?.id ?? '')
+    const entitlements = await cryptoEntitlements.load(owner, !isCryptoPath(from.path))
+    if (entitlements?.enabled !== true) {
+      if (cryptoApiStatus(cryptoEntitlements.error) === 401) {
+        await authStore.checkAuth(true)
+        if (!authStore.isAuthenticated) {
+          return next({ name: 'login', query: { intended: to.path } })
+        }
+      }
+      setProjectsFlashMessage('Приложение «Крипто» недоступно для вашей учётной записи.')
+      return next({ name: 'projects', replace: true })
     }
   }
 
