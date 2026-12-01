@@ -1,3 +1,4 @@
+import { PARSER_ENABLED } from '@/config/features'
 import { canAccessServiceConsole } from '@/utils/serviceAccess'
 import type {
   ApplicationId,
@@ -65,22 +66,23 @@ export function buildApplicationMenu(
   })
 
   if (canAccessServiceConsole(user)) {
-    items.push(
-      {
-        id: 'admin',
-        label: 'Админ панель',
-        icon: 'mdi-shield-crown-outline',
-        iconClass: 'menu-item-icon--admin',
-        routeName: 'admin-panel',
-      },
-      {
+    items.push({
+      id: 'admin',
+      label: 'Админ панель',
+      icon: 'mdi-shield-crown-outline',
+      iconClass: 'menu-item-icon--admin',
+      routeName: 'admin-panel',
+    })
+
+    if (PARSER_ENABLED) {
+      items.push({
         id: 'parser',
         label: 'Парсер',
         icon: 'mdi-code-json',
         iconClass: 'menu-item-icon--parser',
         routeName: 'parser',
-      },
-    )
+      })
+    }
   }
 
   return items

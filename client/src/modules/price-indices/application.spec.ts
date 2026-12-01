@@ -43,10 +43,10 @@ describe('Price Indices application helpers', () => {
     ])
   })
 
-  it('preserves existing id=1 visibility for admin and parser without exposing indices', () => {
+  it('preserves existing id=1 visibility for admin without exposing indices or the frozen parser', () => {
     const items = buildApplicationMenu({ id: 1, role: 'user' }, 'available')
 
-    expect(items.map((item) => item.id)).toEqual(['estimates', 'expert', 'admin', 'parser'])
+    expect(items.map((item) => item.id)).toEqual(['estimates', 'expert', 'admin'])
   })
 
   it.each([

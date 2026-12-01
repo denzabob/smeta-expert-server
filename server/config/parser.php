@@ -1,6 +1,8 @@
 <?php
 
 return array (
+  // The parser is frozen: see App\Http\Middleware\EnsureParserEnabled.
+  'enabled' => (bool) env('PARSER_ENABLED', false),
   'callback_url' => 'http://web/api/internal/parser/callback',
   'callback_token' => 'test-secret-parser-token',
   'hmac_secret' => env('PARSER_HMAC_SECRET', 'default-hmac-secret'),
