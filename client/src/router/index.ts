@@ -384,12 +384,22 @@ const router = createRouter({
           meta: { requiresAuth: true, requiresAdmin: true },
           children: parserRoutes
         }
-      : { path: '/parser/:pathMatch(.*)*', redirect: '/projects' }
+      : { path: '/parser/:pathMatch(.*)*', redirect: '/projects' },
+    {
+      path: '/:pathMatch(.*)*',
+      name: 'not-found',
+      component: () => import('@/views/NotFoundView.vue'),
+      meta: { title: 'Страница не найдена' },
+    },
   ]
 })
 
 // Глобальный navigation guard
 router.beforeEach(async (to, from, next) => {
+  if (to.name === 'not-found') {
+    return next()
+  }
+
   const authStore = useAuthStore()
   const billingCapabilities = useBillingCapabilitiesStore()
   const priceIndicesCapabilities = usePriceIndicesCapabilitiesStore()
@@ -521,7 +531,7 @@ router.beforeEach(async (to, from, next) => {
 })
 
 router.afterEach((to, _from, failure) => {
-  if (!failure) {
+  if (!failure && to.name !== 'not-found') {
     persistLastApplication(resolveActiveApplication(to.path))
   }
 })

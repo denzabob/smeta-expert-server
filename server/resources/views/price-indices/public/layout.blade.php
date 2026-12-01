@@ -7,13 +7,17 @@
     <title>{{ $title }}</title>
     <meta name="description" content="{{ $description }}">
     <meta name="robots" content="{{ $robots ?? 'index,follow' }}">
-    <link rel="canonical" href="{{ $canonical }}">
+    @isset($canonical)
+        <link rel="canonical" href="{{ $canonical }}">
+    @endisset
     <meta property="og:type" content="{{ $ogType ?? 'website' }}">
     <meta property="og:locale" content="ru_RU">
     <meta property="og:site_name" content="ПРИЗМА Индексы">
     <meta property="og:title" content="{{ $title }}">
     <meta property="og:description" content="{{ $description }}">
-    <meta property="og:url" content="{{ $canonical }}">
+    @isset($canonical)
+        <meta property="og:url" content="{{ $canonical }}">
+    @endisset
     @if (! empty($structuredData))
         <script type="application/ld+json">{!! json_encode($structuredData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR) !!}</script>
     @endif
@@ -179,6 +183,7 @@
         @media (max-width:760px) { .grid,.detail-grid,.facts,.summary-grid,.related-list,.calculator-form,.search-controls { grid-template-columns:1fr; } .search-controls .button { width:100%; } .calculator-form .amount-field,.calculator-form .form-actions { grid-column:auto; } .chart-heading { display:block; } .chart-mode-control { display:grid; grid-template-columns:1fr 1fr; width:100%; margin-top:16px; } .classifier-context__header { display:block; } .classifier-version { justify-content:flex-start; margin-top:14px; } .classifier-position__content { grid-template-columns:1fr; gap:2px; } .classifier-children__list li { display:block; } .classifier-data-marker { display:inline-block; margin-top:5px; } main { padding-top:28px; } .section,.card { padding:20px; } .metrics { grid-template-columns:1fr 1fr; } .latest-index__facts { grid-template-columns:1fr; } }
         @media (max-width:420px) { .shell { width:min(100% - 20px,1160px); } .metrics { grid-template-columns:1fr; } .chart-mode-control { grid-template-columns:1fr; } .chart-mode-button { width:100%; } }
     </style>
+    @stack('styles')
 </head>
 <body data-indices-metrika-id="{{ $metrikaId ?? '' }}">
 <a class="skip-link" href="#main-content">К основному содержанию</a>

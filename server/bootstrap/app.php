@@ -8,11 +8,13 @@ use Illuminate\Http\Request;                  // ← Для типа Request
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use App\Domain\PriceIndices\Http\Middleware\EnsurePriceIndicesAccess;
 use App\Domain\PriceIndices\Http\Middleware\EnsurePriceIndicesUserAccess;
+use App\Domain\PriceIndices\Application\Support\PublicPriceIndexUrl;
 use App\Http\Middleware\Authenticate;
 use App\Http\Middleware\EnforceSingleSession;
 use App\Http\Middleware\EnsureServiceConsoleAccess;
 use App\Services\Expert\ExpertStorageException;
 use App\Services\Storage\ObjectStorageException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -45,6 +47,22 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
+        $exceptions->render(function (NotFoundHttpException $e, Request $request) {
+            if ($request->getHost() !== config('price_indices.public_host')
+                || ! in_array($request->method(), ['GET', 'HEAD'], true)
+                || $request->is('api', 'api/*')
+                || $request->expectsJson()) {
+                return null;
+            }
+
+            return response()->view('price-indices.public.not-found', [
+                'urls' => app(PublicPriceIndexUrl::class),
+                'title' => 'Страница не найдена | ПРИЗМА Индексы',
+                'description' => 'Запрошенная страница не найдена. Вернитесь в каталог индексов цен Росстата.',
+                'robots' => 'noindex,follow',
+            ], 404, $e->getHeaders());
+        });
+
         $exceptions->render(function (\App\Services\Storage\StorageQuotaException $e, Request $request) {
             if ($request->is('api/*') || $request->expectsJson()) {
                 $response = $e->toApiResponse();
