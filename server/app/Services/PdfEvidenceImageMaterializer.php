@@ -80,6 +80,50 @@ class PdfEvidenceImageMaterializer
     }
 
     /**
+     * Embed image evidence of operation price sources (OperationPriceJustificationPresenter output).
+     *
+     * @param array<int, array<string, mixed>> $operations
+     */
+    public function withOperationEvidenceImages(array $operations, Closure $render): mixed
+    {
+        $temporaryPaths = [];
+        $materialized = [];
+
+        try {
+            foreach ($operations as &$operation) {
+                foreach ($operation['parts'] as &$part) {
+                    foreach ($part['sources'] as &$source) {
+                        foreach ($source['evidence_assets'] ?? [] as &$asset) {
+                            $path = $asset['file_path'] ?? null;
+                            if (!is_string($path) || trim($path) === '' || !str_starts_with((string) ($asset['mime_type'] ?? ''), 'image/')) {
+                                continue;
+                            }
+
+                            try {
+                                $disk = $this->storage->resolveDisk($asset['storage_disk'] ?? null, $path);
+                                $asset['pdf_local_path'] = $this->materialize($disk, $path, $temporaryPaths, $materialized);
+                            } catch (\Throwable) {
+                                // A missing evidence file must not break the report; the PDF lists it by name.
+                                $asset['pdf_local_path'] = null;
+                            }
+                        }
+                        unset($asset);
+                    }
+                    unset($source);
+                }
+                unset($part);
+            }
+            unset($operation);
+
+            return $render($operations);
+        } finally {
+            foreach (array_unique($temporaryPaths) as $temporaryPath) {
+                @unlink($temporaryPath);
+            }
+        }
+    }
+
+    /**
      * @param array<string, mixed> $viewData
      */
     public function withEvidenceRunImages(array $viewData, Closure $render): mixed

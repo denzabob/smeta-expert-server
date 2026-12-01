@@ -7,13 +7,15 @@ use App\Models\OperationPrice;
 use App\Models\Project;
 use App\Models\ProjectPosition;
 use App\Services\OperationPricingSummaryService;
+use App\Services\OperationPolicyPriceResolver;
 use Illuminate\Support\Collection;
 
 final class ProjectOperationsReader
 {
     public function __construct(
         protected OperationApplicationResolver $operationApplicationResolver,
-        protected OperationPricingSummaryService $operationPricingSummaryService
+        protected OperationPricingSummaryService $operationPricingSummaryService,
+        protected OperationPolicyPriceResolver $operationPolicyPriceResolver
     ) {}
 
     public function read(Project $project): array
@@ -22,6 +24,9 @@ final class ProjectOperationsReader
         $operationsMap = [];
         $applicationRules = $this->operationApplicationResolver->loadRulesForProject($project);
         $applicationRuleRows = $this->resolveApplicationRows($project, $positions, $applicationRules);
+        $ruleGroupsByPosition = $this->operationApplicationResolver->exclusionGroupsByPosition($applicationRuleRows);
+        // Operations excluded by the user from this project (automatic rows only).
+        $excludedOperations = $this->operationPolicyPriceResolver->exclusionsFor($project);
 
         foreach ($positions as $position) {
             if (!$position->detail_type_id || !$position->detailType) {
@@ -32,6 +37,15 @@ final class ProjectOperationsReader
             foreach ($this->resolveDetailTypeOperationRows($detailType) as $dto) {
                 $operation = $dto->operation;
                 if (!$operation) {
+                    continue;
+                }
+
+                if (isset($excludedOperations[$operation->id])) {
+                    continue;
+                }
+
+                // A rule of the same exclusion group already applied to this position.
+                if ($this->operationApplicationResolver->isCoveredByRuleGroup($operation, (int) $position->id, $ruleGroupsByPosition)) {
                     continue;
                 }
 
@@ -58,6 +72,9 @@ final class ProjectOperationsReader
 
         foreach ($applicationRuleRows as $row) {
             $operation = $row['operation'];
+            if (isset($excludedOperations[$operation->id])) {
+                continue;
+            }
             $key = 'application_rule_' . $row['rule_id'] . '_' . $operation->id;
 
             if (!isset($operationsMap[$key])) {
@@ -81,6 +98,13 @@ final class ProjectOperationsReader
             }
 
             $operationsMap[$key]['quantity'] += $row['quantity'];
+
+            // Quantity per material: a per-sheet price depends on the material sheet size.
+            $rowMaterialId = (int) ($row['context']['material_id'] ?? 0);
+            if ($rowMaterialId > 0) {
+                $operationsMap[$key]['material_quantities'][$rowMaterialId] =
+                    ($operationsMap[$key]['material_quantities'][$rowMaterialId] ?? 0) + $row['quantity'];
+            }
         }
 
         $manualOperations = $project->manualOperations()
@@ -136,6 +160,24 @@ final class ProjectOperationsReader
             $isValid = $effectivePrice !== null && !$unitMismatch;
             $price = $effectivePrice !== null ? (float) $effectivePrice : 0.0;
             $amount = $isValid ? round($entry['quantity'] * $price, 2) : null;
+            $pricing = null;
+
+            // Project operation price policy: price from the price base, previous pricing as fallback.
+            $policyPrice = $this->operationPolicyPriceResolver->priceEntry(
+                $project,
+                $entry,
+                $effectivePrice !== null ? (float) $effectivePrice : null,
+                $resolvedPriceUnit,
+            );
+            if ($policyPrice !== null) {
+                $pricing = $policyPrice['pricing'];
+                $resolvedPriceUnit = $policyPrice['unit'];
+                $unitMismatch = $pricing['mode'] !== 'policy' && $unitMismatch;
+                $price = (float) ($policyPrice['cost_per_unit'] ?? 0.0);
+                $effectivePrice = $policyPrice['cost_per_unit'];
+                $isValid = $policyPrice['is_valid'] && !$unitMismatch;
+                $amount = $isValid ? $policyPrice['total'] : null;
+            }
             $mode = ($entry['source'] ?? null) === 'auto' ? 'automatic' : 'manual';
 
             $result[] = array_merge($entry, [
@@ -150,6 +192,7 @@ final class ProjectOperationsReader
                 'is_valid' => $isValid,
                 'amount' => $amount,
                 'total_cost' => $amount,
+                'pricing' => $pricing,
             ]);
         }
 

@@ -311,7 +311,8 @@ class GenericChromeController extends Controller
         }
 
         $material = $materialResult['material'];
-        $materialStatus = $materialResult['is_new'] ? 'created' : 'updated';
+        $privateObservation = $materialResult['observation']->isPrivate();
+        $materialStatus = $privateObservation ? 'private_observation' : ($materialResult['is_new'] ? 'created' : 'updated');
         $screenshotStatus = 'skipped';
         $evidenceStatus = 'skipped_feature_disabled';
         $autoLink = null;
@@ -342,7 +343,8 @@ class GenericChromeController extends Controller
                 $evidenceResult = $this->captureService->captureObservation(
                     $evidencePayload,
                     $user->id,
-                    $screenshot
+                    $screenshot,
+                    privateMaterialObservation: $privateObservation,
                 );
 
                 if ($evidenceResult['fresh_reuse'] ?? false) {
@@ -406,7 +408,9 @@ class GenericChromeController extends Controller
         // ChromeExtractService sets an initial 70/30, but that doesn't account
         // for the evidence bridge written above.  For updated materials the
         // stored trust_score was previously stale.
-        app(TrustScoreService::class)->recalculate($material);
+        if (!$privateObservation) {
+            app(TrustScoreService::class)->recalculate($material);
+        }
 
         $this->logChromeAction($request, 'extract_with_evidence', 'ok', null, $validated['url']);
 
@@ -459,9 +463,11 @@ class GenericChromeController extends Controller
     {
         $parts = [];
 
-        $parts[] = $materialStatus === 'created'
-            ? 'Материал создан'
-            : 'Материал обновлён';
+        $parts[] = match ($materialStatus) {
+            'created' => 'Материал создан',
+            'private_observation' => 'Личное наблюдение сохранено',
+            default => 'Материал обновлён',
+        };
 
         if ($evidenceStatus === 'created') {
             $parts[] = $screenshotStatus === 'captured'

@@ -5,6 +5,9 @@ namespace App\Services;
 use App\Models\Operation;
 use App\Models\OperationPrice;
 use App\Models\OperationPriceSource;
+use App\Services\OperationPriceObservationService;
+use App\Services\PriceImport\PriceColumnMapper;
+use App\Services\PriceImport\PriceTableReader;
 use App\Models\PriceImport;
 use App\Models\PriceImportItem;
 use App\Models\User;
@@ -36,10 +39,16 @@ class PriceImportService
                 'status' => PriceImport::STATUS_PENDING,
                 'file_path' => $storedPath,
                 'storage_disk' => $storedPath ? ObjectStorage::DISK : null,
+                // Price-base fields: who, when, where the prices come from, and their visibility.
+                'organization_name' => isset($validated['organization_name']) ? trim((string) $validated['organization_name']) ?: null : null,
+                'price_date' => $validated['price_date'] ?? null,
+                'source_url' => $validated['source_url'] ?? null,
+                'region_id' => $validated['region_id'] ?? null,
+                'visibility' => ($validated['visibility'] ?? null) === 'private' ? 'private' : 'shared',
             ]);
 
             $items = $file
-                ? $this->parseFileItems($file)
+                ? $this->fileItems($user, $file, $validated)
                 : $this->normalizeManualItems($validated['items'] ?? []);
 
             foreach ($items as $item) {
@@ -65,43 +74,194 @@ class PriceImportService
         }
     }
 
-    public function bindItem(User $user, int $itemId, int $operationId): PriceImportItem
+    /**
+     * Preview of a price list file: first rows and a suggested column mapping
+     * (the organization's remembered profile, or header words).
+     */
+    public function preview(User $user, UploadedFile $file, int $sheetIndex = 0, ?string $organizationName = null): array
     {
-        return DB::transaction(function () use ($user, $itemId, $operationId) {
+        $table = app(PriceTableReader::class)->read($file, $sheetIndex, 200);
+        $suggestion = app(PriceColumnMapper::class)->suggest($table['rows'], (int) $user->id, $organizationName);
+
+        return [
+            'sheets' => $table['sheets'],
+            'sheet_index' => $table['sheet_index'],
+            'rows' => array_slice($table['rows'], 0, 30),
+            'total_rows' => $table['total_rows'],
+            ...$suggestion,
+        ];
+    }
+
+    /**
+     * Items of an uploaded file: by the given column mapping (remembered for the
+     * organization), by an automatic suggestion, or in the plain "name;price;unit" format.
+     *
+     * @return array<int, array{name:string,value:float,unit:string,parsed_operation_hint:?string}>
+     */
+    private function fileItems(User $user, UploadedFile $file, array $validated): array
+    {
+        $mapper = app(PriceColumnMapper::class);
+        $hasMapping = isset($validated['mapping']['name'], $validated['mapping']['price']);
+
+        try {
+            $table = app(PriceTableReader::class)->read($file, (int) ($validated['sheet_index'] ?? 0));
+        } catch (RuntimeException $exception) {
+            if ($hasMapping) {
+                throw $exception;
+            }
+
+            return $this->parseFileItems($file);
+        }
+
+        if ($hasMapping) {
+            $mapping = [];
+            foreach (PriceColumnMapper::FIELDS as $field) {
+                $column = $validated['mapping'][$field] ?? null;
+                $mapping[$field] = $column === null || $column === '' ? null : (int) $column;
+            }
+            $headerRow = (int) ($validated['header_row_index'] ?? 0);
+            $defaultUnit = isset($validated['default_unit']) ? trim((string) $validated['default_unit']) ?: null : null;
+        } else {
+            $suggestion = $mapper->suggest($table['rows'], (int) $user->id, $validated['organization_name'] ?? null);
+            $mapping = $suggestion['mapping'];
+            $headerRow = $suggestion['header_row_index'];
+            $defaultUnit = $suggestion['default_unit'];
+        }
+
+        $result = ($mapping['name'] ?? null) !== null && ($mapping['price'] ?? null) !== null
+            ? $mapper->toItems($table['rows'], $mapping, $headerRow, $defaultUnit)
+            : ['items' => [], 'skipped' => 0];
+
+        if ($result['items'] === []) {
+            if ($hasMapping) {
+                throw new RuntimeException('По выбранным колонкам не найдено ни одной строки с названием, ценой и единицей.');
+            }
+
+            return $this->parseFileItems($file);
+        }
+
+        if ($hasMapping && !empty($validated['organization_name'])) {
+            $mapper->rememberProfile(
+                (int) $user->id,
+                (string) $validated['organization_name'],
+                $table['rows'][$headerRow] ?? [],
+                $mapping,
+                $headerRow,
+                $table['sheets'][$table['sheet_index']] ?? null,
+                $defaultUnit,
+            );
+        }
+
+        return $result['items'];
+    }
+
+    public function bindItem(User $user, int $itemId, int $operationId, ?float $conversionFactor = null): PriceImportItem
+    {
+        return DB::transaction(function () use ($user, $itemId, $operationId, $conversionFactor) {
             $item = $this->findOwnedItem($user, $itemId);
             $operation = $this->findWritableOperation($user, $operationId);
 
-            $this->assertUnitsCompatible($item, $operation);
+            $conversion = $this->conversionFor($item, $operation, $conversionFactor);
 
-            $source = OperationPriceSource::query()->create([
-                'operation_id' => $operation->id,
-                'type' => OperationPriceSource::TYPE_IMPORT,
-                'value' => (float) $item->value,
-                'unit' => trim((string) $item->unit),
-                'source_name' => $item->name,
-                'document_ref' => null,
-                'is_active' => false,
-                'created_at' => now(),
-            ]);
+            // Previous pricing (selected import source) needs a price in the operation unit;
+            // a per-sheet price only makes sense per material, so it goes to the price base only.
+            if ($conversion['price_per_unit'] !== null) {
+                $source = OperationPriceSource::query()->create([
+                    'operation_id' => $operation->id,
+                    'type' => OperationPriceSource::TYPE_IMPORT,
+                    'value' => $conversion['price_per_unit'],
+                    'unit' => $conversion['method'] === 'identity' ? trim((string) $item->unit) : (string) $operation->unit,
+                    'source_name' => $item->name,
+                    'document_ref' => null,
+                    'is_active' => false,
+                    'created_at' => now(),
+                ]);
 
-            $source->activate();
+                $source->activate();
+            }
 
             $item->forceFill([
                 'operation_id' => $operation->id,
                 'status' => PriceImportItem::STATUS_LINKED,
             ])->save();
 
+            // The linked row also enters the operation price base (evidence: the import file / link).
+            $observation = app(OperationPriceObservationService::class)
+                ->syncFromImportItem($item, $operation, (int) $user->id, $conversion);
+            $item->forceFill(['observation_id' => $observation->id])->save();
+
             return $item->fresh(['import', 'operation']);
         });
+    }
+
+    /**
+     * Bind pending rows whose best suggestion is a previous binding (confident) and whose
+     * unit needs no factor. Rows that fail are left pending.
+     *
+     * @return array{bound: int, skipped: int}
+     */
+    public function bindSuggested(User $user, PriceImport $import): array
+    {
+        $items = $import->items()->get();
+        $suggestions = app(\App\Services\PriceImport\ImportMatchSuggester::class)->suggest($import, $items, (int) $user->id);
+        $bound = 0;
+        $skipped = 0;
+
+        foreach ($items->where('status', PriceImportItem::STATUS_PENDING) as $item) {
+            $best = $suggestions[$item->id][0] ?? null;
+            if ($best === null
+                || $best['operation_id'] === null
+                || $best['score'] < \App\Services\PriceImport\ImportMatchSuggester::CONFIDENT_SCORE
+                || $best['unit_status'] === 'factor') {
+                $skipped++;
+                continue;
+            }
+
+            try {
+                $this->bindItem($user, (int) $item->id, (int) $best['operation_id']);
+                $bound++;
+            } catch (\Throwable) {
+                $skipped++;
+            }
+        }
+
+        return ['bound' => $bound, 'skipped' => $skipped];
+    }
+
+    /**
+     * @return array{method: string, factor: ?float, price_per_unit: ?float}
+     */
+    private function conversionFor(PriceImportItem $item, Operation $operation, ?float $conversionFactor): array
+    {
+        $itemUnit = OperationPrice::normalizeUnit($item->unit);
+        $operationUnit = OperationPrice::normalizeUnit($operation->unit);
+        $price = (float) $item->value;
+
+        if ($itemUnit === $operationUnit) {
+            return ['method' => 'identity', 'factor' => 1.0, 'price_per_unit' => $price];
+        }
+
+        if (in_array($itemUnit, ['лист', 'листа', 'листов', 'sheet'], true) && $operationUnit === 'м²') {
+            return ['method' => 'sheet_area', 'factor' => null, 'price_per_unit' => null];
+        }
+
+        if ($conversionFactor !== null && $conversionFactor > 0) {
+            return ['method' => 'declared', 'factor' => $conversionFactor, 'price_per_unit' => round($price / $conversionFactor, 4)];
+        }
+
+        throw new \App\Exceptions\ImportUnitMismatchException((string) $item->unit, (string) $operation->unit);
     }
 
     public function ignoreItem(User $user, int $itemId): PriceImportItem
     {
         $item = $this->findOwnedItem($user, $itemId);
 
+        app(OperationPriceObservationService::class)->forgetImportItem($item);
+
         $item->forceFill([
             'operation_id' => null,
             'status' => PriceImportItem::STATUS_IGNORED,
+            'observation_id' => null,
         ])->save();
 
         return $item->fresh(['import', 'operation']);
@@ -251,13 +411,4 @@ class PriceImportService
         return $operation;
     }
 
-    private function assertUnitsCompatible(PriceImportItem $item, Operation $operation): void
-    {
-        $itemUnit = OperationPrice::normalizeUnit($item->unit);
-        $operationUnit = OperationPrice::normalizeUnit($operation->unit);
-
-        if ($itemUnit !== $operationUnit) {
-            throw new InvalidArgumentException('Единица импорта не совпадает с единицей операции.');
-        }
-    }
 }

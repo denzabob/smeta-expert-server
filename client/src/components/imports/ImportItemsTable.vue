@@ -25,7 +25,24 @@
       density="compact"
     />
 
-    <v-table v-else density="compact" class="import-items-table__table">
+    <div v-if="!loading && !error && confidentCount > 0" class="import-items-table__bulk">
+      <span>
+        Совпадают с прошлыми привязками: {{ confidentCount }} {{ pluralRows(confidentCount) }}
+      </span>
+      <v-btn
+        color="primary"
+        variant="tonal"
+        size="small"
+        prepend-icon="mdi-link-variant"
+        :loading="bulkBinding"
+        @click="bindConfident"
+      >
+        Привязать уверенные
+      </v-btn>
+      <span v-if="bulkMessage" class="import-items-table__bulk-message">{{ bulkMessage }}</span>
+    </div>
+
+    <v-table v-if="!loading && !error && items.length > 0" density="compact" class="import-items-table__table">
       <thead>
         <tr>
           <th>Название</th>
@@ -51,6 +68,26 @@
           <td class="import-items-table__actions">
             <template v-if="item.status === 'pending'">
               <div class="import-items-table__pending">
+                <div v-if="item.suggestions?.length" class="import-items-table__suggestions">
+                  <span class="import-items-table__suggestions-label">Похоже на:</span>
+                  <v-chip
+                    v-for="suggestion in item.suggestions"
+                    :key="`${suggestion.operation_id ?? 'c'}-${suggestion.catalog_operation_id ?? 'o'}`"
+                    size="small"
+                    :color="suggestion.score >= 90 ? 'success' : suggestion.reason === 'catalog' ? 'info' : undefined"
+                    variant="tonal"
+                    :disabled="isRowBusy(item.id)"
+                    :title="suggestionHint(suggestion)"
+                    @click="applySuggestion(item, suggestion)"
+                  >
+                    <v-icon start size="14" :icon="suggestion.reason === 'catalog' ? 'mdi-book-open-variant' : suggestion.reason.startsWith('previous') ? 'mdi-history' : 'mdi-text-search'" />
+                    {{ suggestion.name }} · {{ suggestion.unit || '—' }}
+                    <span class="import-items-table__suggestion-meta">
+                      {{ reasonLabel(suggestion) }}<template v-if="suggestion.unit_status !== 'same'"> · {{ unitStatusLabel(suggestion) }}</template>
+                    </span>
+                  </v-chip>
+                </div>
+
                 <v-select
                   :model-value="selectedOperationIds[item.id] ?? null"
                   :items="operationOptions"
@@ -90,6 +127,29 @@
                   </v-btn>
                 </div>
 
+                <div v-if="unitPrompts[item.id]" class="import-items-table__factor">
+                  <v-text-field
+                    v-model.number="unitPrompts[item.id]!.factor"
+                    type="number"
+                    min="0"
+                    step="0.0001"
+                    :label="`Сколько «${unitPrompts[item.id]!.operation_unit}» в одной «${unitPrompts[item.id]!.item_unit}»`"
+                    density="compact"
+                    variant="outlined"
+                    hide-details
+                  />
+                  <v-btn
+                    size="small"
+                    color="primary"
+                    variant="tonal"
+                    :disabled="!(Number(unitPrompts[item.id]!.factor) > 0) || isRowBusy(item.id)"
+                    :loading="isBinding(item.id)"
+                    @click="bindItem(item)"
+                  >
+                    Привязать с пересчётом
+                  </v-btn>
+                </div>
+
                 <div v-if="rowErrors[item.id]" class="import-items-table__row-error">
                   {{ rowErrors[item.id] }}
                 </div>
@@ -97,7 +157,7 @@
             </template>
 
             <div v-else-if="item.status === 'linked'" class="import-items-table__linked">
-              Привязано к операции #{{ item.operation_id }}
+              Привязано к: {{ item.operation_name || `операция #${item.operation_id}` }}
             </div>
 
             <div v-else class="import-items-table__ignored">
@@ -128,6 +188,19 @@ export type ImportItemRow = {
   unit: string
   parsed_operation_hint: string | null
   status: ImportItemStatus
+  operation_name?: string | null
+  suggestions?: ImportSuggestion[]
+}
+
+export type ImportSuggestion = {
+  operation_id: number | null
+  catalog_operation_id: number | null
+  name: string
+  unit: string | null
+  reason: 'previous_same_organization' | 'previous' | 'name' | 'catalog'
+  score: number
+  unit_status: 'same' | 'sheet' | 'factor'
+  curated?: boolean
 }
 
 type OperationApiRow = {
@@ -272,17 +345,24 @@ async function fetchOperations(): Promise<void> {
   }
 }
 
+// Units of the row and the operation differ: ask for the conversion factor.
+const unitPrompts = ref<Record<number, { item_unit: string; operation_unit: string; factor: number | null } | null>>({})
+
 async function bindItem(item: ImportItemRow): Promise<void> {
   const operationId = selectedOperationIds.value[item.id]
   if (!operationId) return
 
   rowErrors.value[item.id] = null
   rowActionState.value[item.id] = 'bind'
+  const prompt = unitPrompts.value[item.id]
+  const factor = prompt && Number(prompt.factor) > 0 ? Number(prompt.factor) : null
 
   try {
     await api.post(`/api/price-import-items/${item.id}/bind`, {
       operation_id: operationId,
+      ...(factor ? { conversion_factor: factor } : {}),
     })
+    unitPrompts.value[item.id] = null
     emit('updated', item.import_id)
   } catch (error: unknown) {
     const status =
@@ -291,8 +371,19 @@ async function bindItem(item: ImportItemRow): Promise<void> {
       typeof error === 'object' && error !== null
         ? (error as { response?: { data?: { message?: string } } }).response?.data?.message
         : undefined
+    const data =
+      typeof error === 'object' && error !== null
+        ? (error as { response?: { data?: { code?: string; item_unit?: string; operation_unit?: string } } }).response?.data
+        : undefined
 
-    if (status === 422) {
+    if (status === 422 && data?.code === 'unit_mismatch') {
+      unitPrompts.value[item.id] = {
+        item_unit: data.item_unit ?? '',
+        operation_unit: data.operation_unit ?? '',
+        factor: null,
+      }
+      rowErrors.value[item.id] = 'Единицы различаются: укажите коэффициент пересчёта'
+    } else if (status === 422) {
       rowErrors.value[item.id] = 'Единицы не совпадают с операцией'
       if (typeof message === 'string' && !message.toLowerCase().includes('единиц')) {
         rowErrors.value[item.id] = message
@@ -302,6 +393,84 @@ async function bindItem(item: ImportItemRow): Promise<void> {
     }
   } finally {
     rowActionState.value[item.id] = null
+  }
+}
+
+// Same rule as the backend bulk bind: a previous binding that needs no conversion factor.
+function isConfident(item: ImportItemRow): boolean {
+  const best = item.suggestions?.[0]
+  return item.status === 'pending' && !!best?.operation_id && best.score >= 90 && best.unit_status !== 'factor'
+}
+
+const confidentCount = computed(() => props.items.filter(isConfident).length)
+const bulkBinding = ref(false)
+const bulkMessage = ref<string | null>(null)
+
+function pluralRows(count: number): string {
+  const mod10 = count % 10
+  const mod100 = count % 100
+  if (mod10 === 1 && mod100 !== 11) return 'строка'
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'строки'
+  return 'строк'
+}
+
+function reasonLabel(suggestion: ImportSuggestion): string {
+  if (suggestion.reason === 'previous_same_organization') return 'прошлая привязка этой организации'
+  if (suggestion.reason === 'previous') return 'прошлая привязка'
+  if (suggestion.reason === 'catalog') return suggestion.curated ? 'из каталога (проверено)' : 'из каталога'
+  return `похоже по названию ${suggestion.score}%`
+}
+
+function unitStatusLabel(suggestion: ImportSuggestion): string {
+  return suggestion.unit_status === 'sheet' ? 'пересчёт листа в м²' : 'нужен коэффициент'
+}
+
+function suggestionHint(suggestion: ImportSuggestion): string {
+  const action = suggestion.reason === 'catalog' ? 'Добавить операцию из каталога и привязать' : 'Привязать к этой операции'
+  return `${action} (${reasonLabel(suggestion)})`
+}
+
+async function applySuggestion(item: ImportItemRow, suggestion: ImportSuggestion): Promise<void> {
+  rowErrors.value[item.id] = null
+  let operationId = suggestion.operation_id
+
+  if (!operationId && suggestion.catalog_operation_id) {
+    rowActionState.value[item.id] = 'bind'
+    try {
+      const response = await api.post(`/api/operation-catalog/${suggestion.catalog_operation_id}/adopt`)
+      operationId = Number(response.data?.id) || null
+      void fetchOperations()
+    } catch {
+      rowErrors.value[item.id] = 'Не удалось добавить операцию из каталога'
+    } finally {
+      rowActionState.value[item.id] = null
+    }
+  }
+
+  if (!operationId) return
+  if (!operationOptions.value.some((option) => option.value === operationId)) {
+    operationOptions.value = [...operationOptions.value, { title: `${suggestion.name} · ${suggestion.unit || '—'}`, value: operationId }]
+  }
+  selectedOperationIds.value[item.id] = operationId
+  unitPrompts.value[item.id] = null
+  await bindItem(item)
+}
+
+async function bindConfident(): Promise<void> {
+  const importId = props.items[0]?.import_id
+  if (!importId) return
+
+  bulkBinding.value = true
+  bulkMessage.value = null
+  try {
+    const response = await api.post(`/api/price-imports/${importId}/bind-suggested`)
+    const bound = Number(response.data?.bound ?? 0)
+    bulkMessage.value = `Привязано: ${bound}`
+    emit('updated', importId)
+  } catch {
+    bulkMessage.value = 'Не удалось привязать строки'
+  } finally {
+    bulkBinding.value = false
   }
 }
 
@@ -321,6 +490,53 @@ async function ignoreItem(item: ImportItemRow): Promise<void> {
 </script>
 
 <style scoped>
+.import-items-table__bulk {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ds-space-8);
+  margin-bottom: var(--ds-space-10);
+  font-size: 13px;
+  color: var(--ds-text-secondary);
+}
+
+.import-items-table__bulk-message {
+  color: var(--ds-text-primary);
+}
+
+.import-items-table__suggestions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.import-items-table__suggestions :deep(.v-chip) {
+  height: auto;
+  min-height: 24px;
+  max-width: 100%;
+  padding-block: 2px;
+  white-space: normal;
+}
+
+.import-items-table__suggestions-label {
+  font-size: 12px;
+  color: var(--ds-text-secondary);
+}
+
+.import-items-table__suggestion-meta {
+  margin-left: 6px;
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.import-items-table__factor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 .import-items-table {
   width: 100%;
   min-width: 0;

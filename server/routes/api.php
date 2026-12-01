@@ -273,6 +273,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('materials', MaterialController::class);
     Route::get('operations/search', [OperationController::class, 'search']);
     Route::get('operations/categories', [OperationController::class, 'getCategories']);
+    Route::get('operations/list-status', [OperationController::class, 'listStatus']);
     Route::get('operations/{operation}/price-links', [OperationController::class, 'priceLinks']);
     Route::get('operations/{operation}/pricing-summary', [OperationController::class, 'pricingSummary']);
     Route::get('operations/{operation}/application-rule', [OperationController::class, 'applicationRule']);
@@ -283,6 +284,19 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('price-sources/{id}/activate', [\App\Http\Controllers\Api\OperationPriceSourceController::class, 'activate']);
     Route::delete('price-sources/{id}', [\App\Http\Controllers\Api\OperationPriceSourceController::class, 'destroy']);
     Route::get('units', [\App\Http\Controllers\Api\UnitController::class, 'index']);
+    // Operation price observations (shared price base)
+    Route::get('operations/{operation}/price-observations', [\App\Http\Controllers\Api\OperationPriceObservationController::class, 'index']);
+    Route::post('operations/{operation}/price-observations', [\App\Http\Controllers\Api\OperationPriceObservationController::class, 'store']);
+    Route::patch('operation-price-observations/{observation}', [\App\Http\Controllers\Api\OperationPriceObservationController::class, 'update']);
+    Route::delete('operation-price-observations/{observation}', [\App\Http\Controllers\Api\OperationPriceObservationController::class, 'destroy']);
+
+    // Shared operation catalog
+    Route::get('operation-catalog', [\App\Http\Controllers\Api\OperationCatalogController::class, 'index']);
+    Route::post('operation-catalog/{operation}/adopt', [OperationController::class, 'adopt']);
+    Route::post('operations/{operation}/publish', [\App\Http\Controllers\Api\OperationCatalogController::class, 'publish']);
+    Route::post('operations/{operation}/unpublish', [\App\Http\Controllers\Api\OperationCatalogController::class, 'unpublish']);
+    Route::put('operations/{operation}/catalog-link', [\App\Http\Controllers\Api\OperationCatalogController::class, 'link']);
+
     Route::apiResource('operations', OperationController::class);
     Route::apiResource('detail-types', DetailTypeController::class);
     
@@ -325,6 +339,23 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('projects/{project}/positions/export', [ProjectPositionController::class, 'exportExcel']);
     Route::apiResource('projects.positions', ProjectPositionController::class);
     Route::apiResource('project-positions', ProjectPositionController::class)->only(['show','update','destroy']);
+
+    // Operation prices fixed for a project / operations excluded from it
+    Route::get('projects/{project}/operation-prices', [\App\Http\Controllers\Api\ProjectOperationPriceController::class, 'index']);
+    Route::post('projects/{project}/operation-prices/pin-current', [\App\Http\Controllers\Api\ProjectOperationPriceController::class, 'pinCurrent']);
+    Route::put('projects/{project}/operation-prices/{operation}', [\App\Http\Controllers\Api\ProjectOperationPriceController::class, 'update'])->whereNumber('operation');
+    Route::delete('projects/{project}/operation-prices/{operation}', [\App\Http\Controllers\Api\ProjectOperationPriceController::class, 'destroy'])->whereNumber('operation');
+    Route::put('projects/{project}/operation-exclusions/{operation}', [\App\Http\Controllers\Api\ProjectOperationPriceController::class, 'exclude'])->whereNumber('operation');
+    Route::delete('projects/{project}/operation-exclusions/{operation}', [\App\Http\Controllers\Api\ProjectOperationPriceController::class, 'include'])->whereNumber('operation');
+
+    Route::prefix('projects/{project}/material-prices')->controller(\App\Http\Controllers\Api\ProjectMaterialPriceController::class)->group(function () {
+        Route::get('/', 'index');
+        Route::post('pin-current', 'pinCurrent');
+        Route::get('{role}/{materialId}/candidates', 'candidates')->whereIn('role', ['plate', 'edge'])->whereNumber('materialId');
+        Route::get('{role}/{materialId}/sources', 'sources')->whereIn('role', ['plate', 'edge'])->whereNumber('materialId');
+        Route::put('{role}/{materialId}', 'update')->whereIn('role', ['plate', 'edge'])->whereNumber('materialId');
+        Route::delete('{role}/{materialId}', 'destroy')->whereIn('role', ['plate', 'edge'])->whereNumber('materialId');
+    });
 
     // Facade materials API (legacy — kept for backward compat)
     Route::get('facade-materials/spec-constants', [FacadeMaterialController::class, 'specConstants']);
@@ -382,7 +413,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // ========== Material Catalog (Block 1) — ID-based routes ==========
     Route::post('materials/{id}/refresh', [MaterialCatalogController::class, 'refresh']);
     Route::get('materials/{id}/price-observations', [MaterialCatalogController::class, 'priceObservations']);
-    Route::post('materials/{id}/price-observations', [MaterialCatalogController::class, 'addPriceObservation']);
+    Route::post('materials/{id}/price-observations', [MaterialCatalogController::class, 'addPriceObservation'])->whereNumber('id');
     Route::post('materials/{id}/library', [MaterialCatalogController::class, 'addToLibrary']);
     Route::delete('materials/{id}/library', [MaterialCatalogController::class, 'removeFromLibrary']);
     Route::patch('materials/{id}/library', [MaterialCatalogController::class, 'updateLibraryEntry']);
@@ -624,6 +655,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('notifications/{id}/click', [UserNotificationController::class, 'click']);
     
     Route::prefix('admin')->middleware(EnsureServiceConsoleAccess::class)->group(function () {
+        // ========== Admin Operation Catalog ==========
+        Route::post('operation-catalog/{operation}/curate', [\App\Http\Controllers\Api\OperationCatalogController::class, 'curate']);
+        Route::post('operation-catalog/{operation}/merge', [\App\Http\Controllers\Api\OperationCatalogController::class, 'merge']);
+
         // ========== Admin LLM Settings API ==========
         Route::get('llm-providers', [AdminLLMController::class, 'providers']);
         Route::get('llm-provider-states', [AdminLLMController::class, 'providerStates']);
@@ -775,26 +810,32 @@ Route::middleware('auth:sanctum')->group(function () {
     
     // ========== Price Import API ==========
     Route::get('price-imports', [\App\Http\Controllers\Api\PriceImportController::class, 'index']);
+    Route::post('price-imports/preview', [\App\Http\Controllers\Api\PriceImportController::class, 'preview']);
     Route::post('price-imports', [\App\Http\Controllers\Api\PriceImportController::class, 'store']);
     Route::get('price-imports/{id}/file', [\App\Http\Controllers\Api\PriceImportController::class, 'downloadFoundationFile'])->whereNumber('id');
     Route::get('price-imports/{id}/items', [\App\Http\Controllers\Api\PriceImportController::class, 'items'])->whereNumber('id');
+    Route::post('price-imports/{id}/bind-suggested', [\App\Http\Controllers\Api\PriceImportController::class, 'bindSuggested'])->whereNumber('id');
     Route::post('price-import-items/{id}/bind', [\App\Http\Controllers\Api\PriceImportController::class, 'bindItem']);
     Route::post('price-import-items/{id}/ignore', [\App\Http\Controllers\Api\PriceImportController::class, 'ignoreItem']);
     
     Route::get('operations/exclusion-groups', [\App\Http\Controllers\Api\OperationController::class, 'getExclusionGroups']);
     
-    // ========== Operation Groups API (multi-supplier) ==========
-    Route::apiResource('operation-groups', \App\Http\Controllers\Api\OperationGroupController::class);
-    Route::post('operation-groups/{operationGroup}/add-operations', [\App\Http\Controllers\Api\OperationGroupController::class, 'addOperations']);
-    Route::post('operation-groups/{operationGroup}/remove-operations', [\App\Http\Controllers\Api\OperationGroupController::class, 'removeOperations']);
-    Route::get('operation-groups/{operationGroup}/median', [\App\Http\Controllers\Api\OperationGroupController::class, 'median']);
-    
-    // ========== Supplier Operations API ==========
-    Route::get('supplier-operations', [\App\Http\Controllers\Api\SupplierOperationController::class, 'index']);
-    Route::get('supplier-operations/search', [\App\Http\Controllers\Api\SupplierOperationController::class, 'search']);
-    Route::get('supplier-operations/categories', [\App\Http\Controllers\Api\SupplierOperationController::class, 'categories']);
-    Route::get('supplier-operations/units', [\App\Http\Controllers\Api\SupplierOperationController::class, 'units']);
-    Route::get('supplier-operations/{supplierOperation}', [\App\Http\Controllers\Api\SupplierOperationController::class, 'show']);
+    // ========== DEPRECATED: Operation Groups / Supplier Operations ==========
+    // Parallel legacy price model; the web client does not call these routes and
+    // operation prices are resolved from operation_prices. Calls are logged
+    // (deprecated_api.called) so the routes can be removed once unused.
+    Route::middleware(\App\Http\Middleware\LogDeprecatedApiUsage::class)->group(function () {
+        Route::apiResource('operation-groups', \App\Http\Controllers\Api\OperationGroupController::class);
+        Route::post('operation-groups/{operationGroup}/add-operations', [\App\Http\Controllers\Api\OperationGroupController::class, 'addOperations']);
+        Route::post('operation-groups/{operationGroup}/remove-operations', [\App\Http\Controllers\Api\OperationGroupController::class, 'removeOperations']);
+        Route::get('operation-groups/{operationGroup}/median', [\App\Http\Controllers\Api\OperationGroupController::class, 'median']);
+
+        Route::get('supplier-operations', [\App\Http\Controllers\Api\SupplierOperationController::class, 'index']);
+        Route::get('supplier-operations/search', [\App\Http\Controllers\Api\SupplierOperationController::class, 'search']);
+        Route::get('supplier-operations/categories', [\App\Http\Controllers\Api\SupplierOperationController::class, 'categories']);
+        Route::get('supplier-operations/units', [\App\Http\Controllers\Api\SupplierOperationController::class, 'units']);
+        Route::get('supplier-operations/{supplierOperation}', [\App\Http\Controllers\Api\SupplierOperationController::class, 'show']);
+    });
 
     // ========== Support Chat (User) ==========
     Route::prefix('support-chat')->group(function () {

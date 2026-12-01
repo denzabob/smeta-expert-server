@@ -6,6 +6,7 @@ use App\Models\ChromeExtLog;
 use App\Models\Material;
 use App\Models\MaterialPriceHistory;
 use App\Models\ParserSupplierCollectProfile;
+use App\Models\User;
 use App\Models\UserMaterialLibrary;
 use App\Services\Material\EdgeMaterialNormalizer;
 use App\Services\MaterialTypes\MaterialTypeDetectionService;
@@ -541,28 +542,29 @@ class ChromeExtractService
         $dedupService = new MaterialDeduplicationService();
         $normalizedUrl = MaterialDeduplicationService::normalizeUrl($url);
         $cleanedUrl = self::cleanUrl($url);
-        $candidates = $dedupService->findDuplicates($url, $article, $title, $unit, $materialType);
-
-        $isNew = true;
-        $dedupMatch = null;
-        $material = null;
+        $actor = User::findOrFail($userId);
+        $candidates = $dedupService->findDuplicates($url, $article, $title, $unit, $materialType, $actor);
 
         return DB::transaction(function () use (
             $userId, $url, $normalizedUrl, $cleanedUrl, $domain, $title, $article, $unit, $price, $currency,
             $thicknessMm, $lengthMm, $widthMm, $thicknessDecimal, $materialType,
             $regionId, $templateId, $trustInfo, $extractedFields, $errors, $dataSources,
-            $candidates, $typeResolution, &$isNew, &$dedupMatch
+            $candidates, $typeResolution, $actor
         ) {
             // Check for high-confidence match
-            $highMatch = $candidates->where('confidence', 'high')->first();
+            $matches = $candidates->where('confidence', 'high');
+            $highMatch = $matches->first(fn ($candidate) => $actor->can('updatePrice', $candidate['material'])) ?? $matches->first();
+            $material = $highMatch ? Material::query()->lockForUpdate()->find($highMatch['material']->id) : null;
+            if ($material && !$actor->canAny(['updatePrice', 'view'], $material)) {
+                $material = null;
+            }
+
+            $isNew = $material === null;
+            $dedupMatch = $material ? $highMatch['reason'] : null;
+            $privateObservation = $material && !$actor->can('updatePrice', $material);
             $effectiveTypeResolution = $typeResolution;
 
-            if ($highMatch) {
-                // Update existing material
-                $material = $highMatch['material'];
-                $isNew = false;
-                $dedupMatch = $highMatch['reason'];
-
+            if ($material && !$privateObservation) {
                 $existingType = trim((string) ($material->type ?? ''));
                 $resolvedTypeForRecord = $materialType;
                 $resolvedUnitForRecord = $unit;
@@ -622,7 +624,7 @@ class ChromeExtractService
                 $material->metadata = $meta;
 
                 $material->save();
-            } else {
+            } elseif ($isNew) {
                 $meta = [];
                 if (!empty($dataSources)) {
                     $meta['field_sources'] = $dataSources;
@@ -658,11 +660,18 @@ class ChromeExtractService
             }
 
             // Create observation (price history entry)
+            $sourceUnit = $unit ?: $material->unit;
+            $unitConversion = app(PriceUnitConversionService::class)->convert($material, $price, $sourceUnit);
             $observation = MaterialPriceHistory::create([
                 'material_id' => $material->id,
+                'observed_by_user_id' => $userId,
+                'visibility' => $privateObservation ? MaterialPriceHistory::VISIBILITY_PRIVATE : MaterialPriceHistory::VISIBILITY_SHARED,
                 'version' => $material->version ?? 1,
                 'valid_from' => now()->toDateString(),
-                'price_per_unit' => $price,
+                'price_per_unit' => $unitConversion['ok'] ? $unitConversion['price_per_calc_unit'] : $price,
+                'source_price' => $price,
+                'source_unit' => $sourceUnit,
+                'conversion_factor' => $unitConversion['ok'] ? $unitConversion['conversion_factor'] : null,
                 'source_url' => $cleanedUrl ?: $url,
                 'raw_source_url' => $url,
                 'normalized_source_url' => $cleanedUrl ?: $normalizedUrl ?: $url,

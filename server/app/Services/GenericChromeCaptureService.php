@@ -14,6 +14,7 @@ use App\Models\EstimateEvidenceRun;
 use App\Models\EvidenceLink;
 use App\Models\EvidenceRecord;
 use App\Models\GenericEvidenceAsset;
+use App\Models\MaterialPriceHistory;
 use App\Services\Storage\ObjectStorage;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -36,13 +37,13 @@ class GenericChromeCaptureService
      *     has a screenshot asset → reuse (fresh_reuse=true)
      *  3. Otherwise: create a new record + screenshot
      */
-    public function captureObservation(array $payload, int $userId, ?UploadedFile $screenshot = null, ?\App\Services\Storage\PreparedStorageUpload $upload = null): array
+    public function captureObservation(array $payload, int $userId, ?UploadedFile $screenshot = null, ?\App\Services\Storage\PreparedStorageUpload $upload = null, bool $privateMaterialObservation = false): array
     {
         $normalized = $this->urlNormalizer->normalize($payload['source_url'] ?? null);
         $domain = $normalized ? (parse_url($normalized, PHP_URL_HOST) ?: null) : null;
 
         // 1. Rapid 60-second duplicate (unchanged)
-        $duplicate = $this->findDuplicate($payload, $userId);
+        $duplicate = $this->findDuplicate($payload, $userId, $privateMaterialObservation);
         if ($duplicate) {
             return [
                 'record'      => $duplicate,
@@ -53,7 +54,7 @@ class GenericChromeCaptureService
         }
 
         // 2. Fresh equivalent proof — same URL, component, price (±1%), with screenshot
-        $freshEquivalent = $this->confirmationService->getFreshEquivalentRecord(
+        $freshEquivalent = $privateMaterialObservation ? null : $this->confirmationService->getFreshEquivalentRecord(
             $payload['source_url'] ?? null,
             $payload['cost_component'],
             $payload['observed_price'] ?? null,
@@ -70,7 +71,12 @@ class GenericChromeCaptureService
         if ($screenshot && $upload === null) {
             $accountFiles = app(\App\Services\Storage\AccountFileStorage::class);
             $prepared = $accountFiles->prepareUploaded('screenshots/chrome/generic', $screenshot, $userId);
-            return $accountFiles->commit([$prepared], fn () => $this->captureObservation($payload, $userId, $screenshot, $prepared));
+            return $accountFiles->commit([$prepared], fn () => $this->captureObservation($payload, $userId, $screenshot, $prepared, $privateMaterialObservation));
+        }
+
+        $metadata = $this->buildMetadataJson($payload);
+        if ($privateMaterialObservation) {
+            $metadata['material_observation_visibility'] = MaterialPriceHistory::VISIBILITY_PRIVATE;
         }
 
         // 3. Create new record
@@ -87,7 +93,7 @@ class GenericChromeCaptureService
             'observed_at'         => now(),
             'extracted_name'      => $payload['extracted_name'] ?? null,
             'extracted_article'   => $payload['extracted_article'] ?? null,
-            'metadata_json'       => $this->buildMetadataJson($payload),
+            'metadata_json'       => $metadata,
             'confidence_score'    => $payload['confidence_score'] ?? null,
             'trust_score'         => 60,
             'created_by'          => $userId,
@@ -177,7 +183,7 @@ class GenericChromeCaptureService
     /**
      * Find a duplicate record: same source_url + cost_component created within 60 seconds.
      */
-    public function findDuplicate(array $payload, int $userId): ?EvidenceRecord
+    public function findDuplicate(array $payload, int $userId, bool $privateMaterialObservation = false): ?EvidenceRecord
     {
         $normalized = $this->urlNormalizer->normalize($payload['source_url'] ?? null);
         if (!$normalized) {
@@ -188,6 +194,10 @@ class GenericChromeCaptureService
             ->where('cost_component', $payload['cost_component'])
             ->where('capture_method', CaptureMethod::CHROME_EXTENSION)
             ->where('created_by', $userId)
+            ->when($privateMaterialObservation,
+                fn ($query) => $query->where('metadata_json->material_observation_visibility', MaterialPriceHistory::VISIBILITY_PRIVATE)
+                    ->where('observed_price', $payload['observed_price'] ?? null),
+                fn ($query) => $query->visibleForMaterialPricing())
             ->where('created_at', '>=', now()->subSeconds(60))
             ->first();
     }

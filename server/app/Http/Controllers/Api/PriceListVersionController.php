@@ -595,6 +595,7 @@ class PriceListVersionController extends Controller
         $this->authorizeVersion($request, $version);
 
         $links = $version->evidenceLinks()
+            ->whereHas('evidenceRecord', fn ($query) => $query->visibleForMaterialPricing($request->user()->id))
             ->with(['evidenceRecord.assets'])
             ->get();
 
@@ -617,6 +618,7 @@ class PriceListVersionController extends Controller
         }
 
         $links = $operationPrice->evidenceLinks()
+            ->whereHas('evidenceRecord', fn ($query) => $query->visibleForMaterialPricing($request->user()->id))
             ->with(['evidenceRecord.assets'])
             ->get();
 
@@ -685,10 +687,11 @@ class PriceListVersionController extends Controller
         $this->authorizeVersion($request, $version);
 
         $validated = $request->validate([
-            'evidence_record_id' => 'required|integer|exists:evidence_records,id',
+            'evidence_record_id' => 'required|integer',
         ]);
 
         $recordId = (int) $validated['evidence_record_id'];
+        EvidenceRecord::visibleForMaterialPricing($request->user()->id)->findOrFail($recordId);
 
         // Guard against duplicate: same record already attached to this version
         $existing = EvidenceLink::where('evidence_record_id', $recordId)
@@ -736,10 +739,11 @@ class PriceListVersionController extends Controller
         }
 
         $validated = $request->validate([
-            'evidence_record_id' => 'required|integer|exists:evidence_records,id',
+            'evidence_record_id' => 'required|integer',
         ]);
 
         $recordId = (int) $validated['evidence_record_id'];
+        EvidenceRecord::visibleForMaterialPricing($request->user()->id)->findOrFail($recordId);
 
         // Guard against duplicate: same record already attached to this operation price
         $existing = EvidenceLink::where('evidence_record_id', $recordId)

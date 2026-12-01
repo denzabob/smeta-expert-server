@@ -779,6 +779,15 @@
       // Final totals (after all tables) — compact when the document is content-heavy
       $totalsCompact  = !empty($report['compact_totals'])  || ($rowCount > 35);
       $totalIsValid = ($report['totals']['total_is_valid'] ?? true) === true;
+      $pricingIssuesCount = $report['totals']['pricing_issues_count'] ?? 0;
+      $pricingIssueLabels = [
+        'missing_price' => 'Цена не указана',
+        'missing_sheet_dimensions' => 'Не указаны размеры листа',
+        'zero_sheet_area' => 'Проверьте размеры листа',
+        'price_not_pinned' => 'Цена взята из каталога',
+        'unit_conversion_missing' => 'Не хватает параметров пересчёта цены',
+        'insufficient_sources' => 'Недостаточно источников для выбранного метода',
+      ];
     @endphp
 
     <!-- === 1A. СВОДНАЯ ТАБЛИЦА ИТОГОВ === -->
@@ -791,6 +800,12 @@
             <td class="label">{{ $label('estimate_report.materials_summary_label', 'Материалы (плиты + кромки)') }}</td>
             <td class="value">{{ number_format($report['totals']['materials_cost'] ?? 0, 2, ',', ' ') }}</td>
           </tr>
+          @if($pricingIssuesCount > 0)
+            <tr>
+              <td class="label">Материалы с замечаниями к цене или размерам</td>
+              <td class="value">{{ $pricingIssuesCount }}</td>
+            </tr>
+          @endif
           <tr>
             <td class="label">{{ $label('estimate_report.operations_summary_label', 'Операции') }}</td>
             <td class="value">{{ number_format($report['totals']['operations_cost'] ?? 0, 2, ',', ' ') }}</td>
@@ -910,7 +925,15 @@
               $plateName = $plate['name'] ?? 'Материал не указан';
             @endphp
             <tr>
-              <td style="max-width: 200px;">{{ $plateName }}</td>
+              <td style="max-width: 200px;">
+                {{ $plateName }}
+                @foreach($plate['pricing_issues'] ?? [] as $issue)
+                  <br><small>{{ $pricingIssueLabels[$issue] ?? $issue }}</small>
+                @endforeach
+                @if(isset($plate['price_pin']))
+                  @include('reports.partials.material_price_pin', ['pin' => $plate['price_pin']])
+                @endif
+              </td>
               <td class="text-right mono">{{ number_format($plate['area_details'] ?? 0, 2) }}</td>
               <td class="text-right mono">{{ $waste }}%</td>
               <td class="text-right mono">{{ number_format($plate['area_with_waste'] ?? 0, 2) }}</td>
@@ -957,7 +980,15 @@
               $edgeName = $edge['name'] ?? 'Материал не указан';
             @endphp
             <tr>
-              <td style="max-width: 200px;">{{ $edgeName }}</td>
+              <td style="max-width: 200px;">
+                {{ $edgeName }}
+                @foreach($edge['pricing_issues'] ?? [] as $issue)
+                  <br><small>{{ $pricingIssueLabels[$issue] ?? $issue }}</small>
+                @endforeach
+                @if(isset($edge['price_pin']))
+                  @include('reports.partials.material_price_pin', ['pin' => $edge['price_pin']])
+                @endif
+              </td>
               <td class="text-right mono">{{ number_format($edge['length_linear'] ?? 0, 2) }}</td>
               <td class="text-right mono">{{ $waste }}%</td>
               <td class="text-right mono">{{ number_format($edge['length_with_waste'] ?? 0, 2) }}</td>
@@ -1470,6 +1501,9 @@
                     Несовпадение единицы тарифа и расчёта
                   </div>
                 @endif
+                @if(is_array($op['pricing'] ?? null))
+                  @include('reports.partials.operation_price_basis', ['pricing' => $op['pricing']])
+                @endif
               </td>
               <td class="text-right bold mono">{{ $op['quantity'] ?? 0 }}</td>
               <td class="text-center">{{ $opUnit }}</td>
@@ -1500,6 +1534,28 @@
             </td>
           </tr>
         </tfoot>
+      </table>
+    @endif
+
+    @if(!empty($report['operation_exclusions']))
+      <div class="section-title keep-with-next">Операции, не учтённые в проекте</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 40%;">Операция</th>
+            <th>Причина</th>
+            <th class="text-center" style="width: 14%;">Дата</th>
+          </tr>
+        </thead>
+        <tbody>
+          @foreach($report['operation_exclusions'] as $exclusion)
+            <tr>
+              <td>{{ $exclusion['operation_name'] ?? ('Операция #' . ($exclusion['operation_id'] ?? '')) }}</td>
+              <td>{{ $exclusion['note'] ?? '' }}</td>
+              <td class="text-center nowrap">{{ !empty($exclusion['excluded_at']) ? implode('.', array_reverse(explode('-', $exclusion['excluded_at']))) : '' }}</td>
+            </tr>
+          @endforeach
+        </tbody>
       </table>
     @endif
 

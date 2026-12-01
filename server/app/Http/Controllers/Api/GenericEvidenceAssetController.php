@@ -16,6 +16,10 @@ class GenericEvidenceAssetController extends Controller
         $userId = (int) $request->user()->id;
         $record = $asset->evidenceRecord;
 
+        if ($record?->isPrivateMaterialObservation()) {
+            abort_unless((int) $record->created_by === $userId, 404);
+        }
+
         $ownedLaborSource = DB::table('labor_evidence_sources')
             ->where('evidence_record_id', $asset->evidence_record_id)
             ->where('user_id', $userId)
@@ -60,8 +64,21 @@ class GenericEvidenceAssetController extends Controller
             })
             ->exists();
 
+        // Evidence of a shared operation price observation is part of the shared price base.
+        $sharedOperationObservation = DB::table('evidence_links as el')
+            ->join('operation_price_observations as opo', function ($join) {
+                $join->on('opo.id', '=', 'el.linkable_id')
+                    ->where('el.linkable_type', '=', \App\Services\OperationPriceObservationService::LINK_TYPE);
+            })
+            ->where('el.evidence_record_id', $asset->evidence_record_id)
+            ->where('opo.visibility', \App\Models\OperationPriceObservation::VISIBILITY_SHARED)
+            ->exists()
+            // A whole imported price list stays with its owner even when its prices are shared.
+            && !($asset->metadata_json['price_import_file'] ?? false);
+
         abort_unless(
-            ($record && (int) $record->created_by === $userId)
+            $sharedOperationObservation
+            || ($record && (int) $record->created_by === $userId)
                 || (int) $asset->uploaded_by === $userId
                 || $ownedLaborSource
                 || $ownedFinishedProductSource

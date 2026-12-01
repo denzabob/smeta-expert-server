@@ -12,6 +12,12 @@ return [
 
     'calculation_engine_version' => env('CALCULATION_ENGINE_VERSION', '1.0.0'),
 
+    'pricing' => [
+        'strict_issues' => env('SMETA_PRICING_STRICT_ISSUES', false),
+        'project_pins_enabled' => env('SMETA_PRICING_PROJECT_PINS_ENABLED', false),
+        'project_pins_engine_version' => env('SMETA_PRICING_PROJECT_PINS_ENGINE_VERSION', '1.1.0'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Applicability Pilots

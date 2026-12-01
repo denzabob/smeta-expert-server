@@ -339,7 +339,7 @@ class EvidencePipelineService
 
         // Check for existing recent observation (same logic as legacy — avoid duplicate screenshots)
         $normalizedUrl = $this->urlNormalizer->normalize($rawUrl);
-        $existing = MaterialPriceHistory::where('normalized_source_url', $normalizedUrl)
+        $existing = MaterialPriceHistory::shared()->where('normalized_source_url', $normalizedUrl)
             ->where('price_per_unit', $price)
             ->where('currency', 'RUB')
             ->where('region_id', $regionId)
@@ -499,7 +499,7 @@ class EvidencePipelineService
 
         $reusedId = $captureResult['reusedHistoryId'] ?? null;
         if ($reusedId) {
-            $history = MaterialPriceHistory::find($reusedId);
+            $history = MaterialPriceHistory::shared()->find($reusedId);
             if ($history) {
                 // Link artifact to existing history if not yet linked
                 if (!$history->evidence_artifact_id) {

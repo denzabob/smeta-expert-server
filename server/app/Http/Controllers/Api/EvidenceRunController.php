@@ -239,13 +239,12 @@ class EvidenceRunController extends Controller
         }
 
         $request->validate([
-            'evidence_record_id' => 'required|integer|exists:evidence_records,id',
+            'evidence_record_id' => 'required|integer',
             'resolution_type'    => 'nullable|string|in:manual,auto',
         ]);
 
-        $record = EvidenceRecord::findOrFail($request->input('evidence_record_id'));
-
         $userId = (int) $request->user()->id;
+        $record = EvidenceRecord::visibleForMaterialPricing($userId)->findOrFail($request->input('evidence_record_id'));
         $facadeSpecificationId = $this->getFacadeSpecificationIdForItem($item);
         $isValidCandidate = $facadeSpecificationId !== null
             ? $this->isValidFacadeCandidate($record, $facadeSpecificationId, $userId)
@@ -390,7 +389,7 @@ class EvidenceRunController extends Controller
      */
     public function uploadAsset(Request $request, int $id, ObjectStorage $storage): JsonResponse
     {
-        $record = EvidenceRecord::findOrFail($id);
+        $record = EvidenceRecord::visibleForMaterialPricing((int) $request->user()->id)->findOrFail($id);
 
         if ($record->created_by !== auth()->id()) {
             abort(403, 'Access denied.');
@@ -645,7 +644,7 @@ class EvidenceRunController extends Controller
 
         $userId = $request->user()->id;
 
-        $query = EvidenceRecord::query()
+        $query = EvidenceRecord::visibleForMaterialPricing((int) $userId)
             ->where(function ($q) use ($userId) {
                 // Records accessible via an operation_price link owned by the user
                 $q->whereExists(function ($sub) use ($userId) {

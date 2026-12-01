@@ -371,6 +371,8 @@
     <PriceObservationDialog
       v-model="showPriceDialog"
       :material-id="selectedMaterialId"
+      :material-type="selectedMaterialType"
+      :default-source-unit="selectedMaterialUnit"
       :default-region-id="effectiveRegionId"
       :regions="regions"
       @saved="onPriceAdded"
@@ -430,6 +432,7 @@ import type {
   CatalogMode,
   MaterialDetail,
   MaterialType,
+  MaterialUnit,
   MaterialVisibility,
   TrustLevel,
 } from '@/api/materialCatalog'
@@ -463,6 +466,8 @@ const activeProjectId = computed(() => {
 })
 const selectedMaterialId = ref<number | null>(null)
 const selectedMaterialName = ref('')
+const selectedMaterialType = ref<MaterialType>('plate')
+const selectedMaterialUnit = ref<MaterialUnit>('м²')
 const editMaterial = ref<MaterialDetail | null>(null)
 
 
@@ -637,6 +642,8 @@ function openHistory(item: CatalogMaterial) {
 
 function openAddPrice(item: CatalogMaterial) {
   selectedMaterialId.value = item.id
+  selectedMaterialType.value = item.type
+  selectedMaterialUnit.value = item.unit
   showPriceDialog.value = true
 }
 
@@ -716,8 +723,8 @@ function onUseExisting(material: CatalogMaterial) {
   toggleLibrary(material)
 }
 
-function onPriceAdded() {
-  showSnack('Наблюдение цены добавлено')
+function onPriceAdded(observation: { visibility?: 'private' | 'shared' }) {
+  showSnack(observation.visibility === 'private' ? 'Личное наблюдение сохранено' : 'Наблюдение цены добавлено')
 }
 
 function openDetail(item: CatalogMaterial) {

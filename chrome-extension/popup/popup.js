@@ -2199,7 +2199,9 @@
       if (result.success) {
         const resultHtml = buildOneClickResultHtml(result, !screenshotBlob);
         showRichResult(captureResult, resultHtml, 'success');
-        setSimpleStatus('Материал сохранен. Можно переходить к следующей карточке.', 'success');
+        setSimpleStatus(result.material_status === 'private_observation'
+          ? 'Личное наблюдение сохранено.'
+          : 'Материал сохранен. Можно переходить к следующей карточке.', 'success');
         await bumpSuccessCounterForDomain();
       } else {
         showResult(captureResult, result.message || 'Не удалось добавить материал.', 'error');
@@ -2226,6 +2228,8 @@
       parts.push('<span class="result-detail result-material">✓ Материал добавлен</span>');
     } else if (result.material_status === 'updated') {
       parts.push('<span class="result-detail result-material">✓ Материал обновлён</span>');
+    } else if (result.material_status === 'private_observation') {
+      parts.push('<span class="result-detail result-material">✓ Личное наблюдение сохранено</span>');
     }
 
     // Evidence axis

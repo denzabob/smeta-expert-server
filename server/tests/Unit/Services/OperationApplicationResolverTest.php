@@ -263,6 +263,175 @@ class OperationApplicationResolverTest extends TestCase
         $this->assertTrue($operations[0]->toArray()['unit_mismatch']);
     }
 
+    public function test_user_rule_replaces_system_rule_of_same_operation(): void
+    {
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+        $project = $this->createProject($user);
+
+        $operation = $this->createSystemOperation('Shared Other Op', 'other', null, 'шт.');
+        $systemRule = $this->createMaterialTypeRule(
+            $operation,
+            100,
+            null,
+            OperationApplicationRule::QUANTITY_SOURCE_POSITION_QUANTITY,
+        );
+        $userRule = $this->createMaterialTypeRule(
+            $operation,
+            1,
+            $user->id,
+            OperationApplicationRule::QUANTITY_SOURCE_POSITION_QUANTITY,
+        );
+        // Another user's override must not hide the system rule for this project owner.
+        $this->createMaterialTypeRule(
+            $operation,
+            1,
+            $otherUser->id,
+            OperationApplicationRule::QUANTITY_SOURCE_POSITION_QUANTITY,
+        );
+
+        $ruleIds = (new OperationApplicationResolver())->loadRulesForProject($project)->pluck('id')->all();
+        $this->assertContains($userRule->id, $ruleIds);
+        $this->assertNotContains($systemRule->id, $ruleIds);
+
+        $otherProject = $this->createProject($otherUser);
+        $thirdUserProject = $this->createProject(User::factory()->create());
+        $this->assertNotContains(
+            $systemRule->id,
+            (new OperationApplicationResolver())->loadRulesForProject($otherProject)->pluck('id')->all(),
+        );
+        $this->assertContains(
+            $systemRule->id,
+            (new OperationApplicationResolver())->loadRulesForProject($thirdUserProject)->pluck('id')->all(),
+        );
+    }
+
+    public function test_disabled_user_rule_turns_off_system_rule_of_same_operation(): void
+    {
+        $user = User::factory()->create();
+        $project = $this->createProject($user);
+
+        $operation = $this->createSystemOperation('System Cutting Off', 'cutting', 'cutting');
+        $systemRule = $this->createMaterialTypeRule($operation, 100);
+        $userRule = $this->createMaterialTypeRule($operation, 1, $user->id);
+        $userRule->update(['is_enabled' => false]);
+
+        $ruleIds = (new OperationApplicationResolver())->loadRulesForProject($project)->pluck('id')->all();
+
+        $this->assertNotContains($systemRule->id, $ruleIds);
+        $this->assertNotContains($userRule->id, $ruleIds);
+    }
+
+    public function test_legacy_tariff_binding_is_priced_by_rule_operation(): void
+    {
+        $user = User::factory()->create();
+        $project = $this->createProject($user);
+        $material = $this->createPlateMaterial($user);
+
+        $position = ProjectPosition::create([
+            'project_id' => $project->id,
+            'kind' => ProjectPosition::KIND_PANEL,
+            'material_id' => $material->id,
+            'quantity' => 1,
+            'width' => 1000,
+            'length' => 1000,
+        ]);
+
+        $operation = $this->createSystemOperation('Legacy Binding Cutting', 'cutting', 'cutting');
+        $foreignOperation = $this->createSystemOperation('Foreign Tariff', 'cutting', 'cutting');
+        $rule = $this->createMaterialTypeRule($operation, 10);
+        $rule->forceFill([
+            'tariff_binding_type' => null,
+            'tariff_operation_id' => $foreignOperation->id,
+        ])->save();
+
+        $rows = (new OperationApplicationResolver())->resolve(
+            $project,
+            collect([$position->load('material')]),
+            OperationApplicationRule::with('operation')->whereKey($rule->id)->get(),
+        );
+
+        $this->assertCount(1, $rows);
+        $this->assertSame($operation->id, $rows[0]['tariff_operation_id']);
+        $this->assertSame($operation->id, $rows[0]['context']['tariff_operation_id']);
+    }
+
+    public function test_detail_type_operation_is_skipped_when_rule_of_same_group_applied_to_position(): void
+    {
+        config(['smeta.cutting_pilot_enabled' => false]);
+
+        $user = User::factory()->create();
+        $project = $this->createProject($user);
+        $material = $this->createPlateMaterial($user);
+
+        $ruleCutting = $this->createSystemOperation('Rule Cutting DT', 'cutting', 'cutting');
+        $detailCutting = $this->createSystemOperation('Detail Cutting DT', 'cutting', 'cutting');
+        $detailOther = $this->createSystemOperation('Detail Polish DT', 'other', null, 'шт.');
+        $this->createMaterialTypeRule($ruleCutting, 10);
+
+        $detailType = \App\Models\DetailType::create([
+            'name' => 'Полка ' . uniqid(),
+            'user_id' => $user->id,
+            'origin' => 'user',
+        ]);
+        \App\Models\DetailTypeOperation::create([
+            'detail_type_id' => $detailType->id,
+            'operation_id' => $detailCutting->id,
+            'quantity_formula' => 'area_m2',
+        ]);
+        \App\Models\DetailTypeOperation::create([
+            'detail_type_id' => $detailType->id,
+            'operation_id' => $detailOther->id,
+            'quantity_formula' => '1',
+        ]);
+
+        // Position covered by the cutting rule (plate material).
+        ProjectPosition::create([
+            'project_id' => $project->id,
+            'kind' => ProjectPosition::KIND_PANEL,
+            'material_id' => $material->id,
+            'detail_type_id' => $detailType->id,
+            'quantity' => 2,
+            'width' => 1000,
+            'length' => 500,
+        ]);
+        // Position without material: no rule applies, detail-type cutting still counts.
+        ProjectPosition::create([
+            'project_id' => $project->id,
+            'kind' => ProjectPosition::KIND_PANEL,
+            'detail_type_id' => $detailType->id,
+            'quantity' => 1,
+            'width' => 1000,
+            'length' => 1000,
+        ]);
+
+        $calculator = new SmetaCalculator(
+            operationPricingSummaryService: $this->mockPricingSummaryService(100.0, 'м²'),
+            operationApplicationResolver: new OperationApplicationResolver(),
+        );
+
+        $operations = collect($calculator->calculateOperationData($project));
+
+        $this->assertSame(1.0, $operations->firstWhere('id', $ruleCutting->id)->quantity);
+        // Only the uncovered position contributes detail-type cutting (1 m² × 1).
+        $this->assertSame(1.0, (float) $operations->firstWhere('id', $detailCutting->id)->quantity);
+        // Operations without an exclusion group are not affected: 2 + 1 pieces.
+        $this->assertSame(3.0, (float) $operations->firstWhere('id', $detailOther->id)->quantity);
+    }
+
+    public function test_default_automatic_rule_takes_thickness_from_operation(): void
+    {
+        $operation = $this->createSystemOperation('Thick Cutting', 'cutting', 'cutting');
+        $operation->forceFill(['min_thickness' => 16, 'max_thickness' => 25])->save();
+
+        $attributes = OperationApplicationRule::defaultAutomaticRuleAttributesForOperation($operation->fresh());
+
+        $this->assertSame(['thickness' => ['min' => 16.0, 'max' => 25.0]], $attributes['conditions_json']);
+
+        $plain = $this->createSystemOperation('Plain Cutting', 'cutting', 'cutting');
+        $this->assertNull(OperationApplicationRule::defaultAutomaticRuleAttributesForOperation($plain)['conditions_json']);
+    }
+
     private function createProject(User $user): Project
     {
         return Project::create([
@@ -293,7 +462,7 @@ class OperationApplicationResolverTest extends TestCase
     private function createSystemOperation(
         string $name,
         string $category,
-        string $exclusionGroup,
+        ?string $exclusionGroup,
         string $unit = 'м²'
     ): Operation
     {

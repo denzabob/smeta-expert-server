@@ -101,7 +101,7 @@ class EvidenceRunItemCollector
                     $desc['cost_component'],
                     $freshnessDays,
                     $materialId,
-                    $userId,
+                    (int) $project->user_id,
                 );
                 if ($freshEvidence) {
                     $freshRecord = $freshEvidence['record'];
@@ -175,7 +175,7 @@ class EvidenceRunItemCollector
                 $item->cost_component,
                 $freshnessDays,
                 $materialId,
-                $run->initiated_by ? (int) $run->initiated_by : null,
+                (int) $project->user_id,
             );
 
             if ($freshEvidence) {
@@ -456,6 +456,7 @@ class EvidenceRunItemCollector
                 $sourceUrl,
                 $costComponent,
                 $freshnessDays,
+                $userId,
             );
 
             if ($record) {
@@ -473,6 +474,7 @@ class EvidenceRunItemCollector
         $since = now()->subDays($freshnessDays);
 
         $history = MaterialPriceHistory::query()
+            ->visibleTo($userId)
             ->where('material_id', $materialId)
             ->whereNotNull('evidence_record_id')
             ->where(function ($query) use ($since) {
@@ -483,7 +485,8 @@ class EvidenceRunItemCollector
                     });
             })
             ->whereHas('evidenceRecord', function ($query) use ($costComponent, $userId) {
-                $query->where('cost_component', $costComponent)
+                $query->visibleForMaterialPricing($userId)
+                    ->where('cost_component', $costComponent)
                     ->where('verification_status', '!=', VerificationStatus::REJECTED)
                     ->whereHas('assets', function ($assets) {
                         $assets->whereIn('asset_type', ['screenshot', 'document']);

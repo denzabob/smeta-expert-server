@@ -17,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 use Throwable;
 
 class ProjectController extends Controller
@@ -97,6 +98,9 @@ class ProjectController extends Controller
             'normohour_method' => 'nullable|in:market_vacancies,commercial_proposals,contractor_estimate,other',
             'normohour_justification' => 'nullable|string|max:5000',
             'price_confirmation_freshness_days' => 'nullable|integer|min:1|max:365',
+            'valuation_date' => 'nullable|date_format:Y-m-d',
+            ...$this->materialPricePolicyValidationRules(),
+            ...$this->operationPricePolicyValidationRules(),
         ], $this->projectValidationMessages());
 
         // Получить пользовательские настройки (или создать если нет)
@@ -305,6 +309,9 @@ class ProjectController extends Controller
             'normohour_method' => 'nullable|in:market_vacancies,commercial_proposals,contractor_estimate,other',
             'normohour_justification' => 'nullable|string|max:5000',
             'price_confirmation_freshness_days' => 'nullable|integer|min:1|max:365',
+            'valuation_date' => 'nullable|date_format:Y-m-d',
+            ...$this->materialPricePolicyValidationRules(),
+            ...$this->operationPricePolicyValidationRules(),
         ], $this->projectValidationMessages());
 
         if (array_key_exists('report_settings', $validated)) {
@@ -338,6 +345,37 @@ class ProjectController extends Controller
         }
 
         return null;
+    }
+
+    private function operationPricePolicyValidationRules(): array
+    {
+        return [
+            'operation_price_policy' => 'nullable|array:enabled,sources,max_observation_age_days,region_strict,aggregation,min_sources,allow_unverified,max_variation',
+            'operation_price_policy.enabled' => 'sometimes|required|boolean',
+            'operation_price_policy.sources' => 'sometimes|required|array|min:1|max:3',
+            'operation_price_policy.sources.*' => ['required', 'string', 'distinct', Rule::in(\App\Services\OperationPolicyPriceResolver::SOURCES)],
+            'operation_price_policy.max_observation_age_days' => 'sometimes|required|integer|min:1|max:3650',
+            'operation_price_policy.region_strict' => 'sometimes|required|boolean',
+            'operation_price_policy.aggregation' => ['sometimes', 'required', Rule::in(['single', 'median', 'min', 'mean'])],
+            'operation_price_policy.min_sources' => ['sometimes', 'required', 'integer', 'min:1', 'max:20'],
+            'operation_price_policy.allow_unverified' => 'sometimes|required|boolean',
+            'operation_price_policy.max_variation' => 'sometimes|required|numeric|min:0.01|max:5',
+        ];
+    }
+
+    private function materialPricePolicyValidationRules(): array
+    {
+        return [
+            'price_policy' => 'nullable|array:sources,max_observation_age_days,region_strict,aggregation,min_sources',
+            'price_policy.sources' => 'required_with:price_policy|array|min:1|max:5',
+            'price_policy.sources.*' => ['required', 'string', 'distinct', Rule::in([
+                'pinned', 'project_price_lists', 'own_observations', 'shared_observations', 'catalog_reference',
+            ])],
+            'price_policy.max_observation_age_days' => 'sometimes|required|integer|min:1|max:3650',
+            'price_policy.region_strict' => 'sometimes|required|boolean',
+            'price_policy.aggregation' => ['sometimes', 'required', Rule::in(['single', 'median', 'min', 'mean'])],
+            'price_policy.min_sources' => ['sometimes', 'required', 'integer', 'min:1'],
+        ];
     }
 
     private function buildSummaryTotals(?array $snapshot): array

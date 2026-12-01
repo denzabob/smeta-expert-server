@@ -31,6 +31,7 @@ class TrustScoreService
         $score = 0;
 
         $observations = MaterialPriceHistory::where('material_id', $material->id)
+            ->shared()
             ->orderByDesc('observed_at')
             ->get();
 

@@ -236,11 +236,29 @@ const demoImportItems = [
     unit: 'п.м.',
     parsed_operation_hint: 'Распил',
     status: 'pending',
+    suggestions: [
+      { operation_id: 11, catalog_operation_id: null, name: 'Раскрой ЛДСП', unit: 'п.м.', reason: 'previous_same_organization', score: 100, unit_status: 'same' },
+      { operation_id: 14, catalog_operation_id: null, name: 'Распил МДФ', unit: 'м²', reason: 'name', score: 67, unit_status: 'factor' },
+    ],
+  },
+  {
+    id: 504,
+    import_id: 31,
+    operation_id: null,
+    name: 'Присадка под петлю',
+    value: 45,
+    unit: 'шт.',
+    parsed_operation_hint: null,
+    status: 'pending',
+    suggestions: [
+      { operation_id: null, catalog_operation_id: 77, name: 'Присадка под петлю Ø35', unit: 'шт.', reason: 'catalog', score: 86, unit_status: 'same', curated: true },
+    ],
   },
   {
     id: 502,
     import_id: 31,
     operation_id: 12,
+    operation_name: 'Кромление ПВХ',
     name: 'Кромление ПВХ 2 мм',
     value: 95,
     unit: 'п.м.',
@@ -260,9 +278,59 @@ const demoImportItems = [
 ]
 
 const demoOperations = [
-  { id: 11, name: 'Распил прямолинейный', category: 'Раскрой', unit: 'п.м.', operation_kind: 'cutting', origin: 'system', linked_prices_count: 2 },
-  { id: 12, name: 'Кромление ПВХ', category: 'Кромка', unit: 'п.м.', operation_kind: 'edging', origin: 'system', linked_prices_count: 1 },
-  { id: 13, name: 'Сверление отверстий', category: 'Присадка', unit: 'шт.', operation_kind: 'drilling', origin: 'user', linked_prices_count: 0 },
+  { id: 11, name: 'Распил прямолинейный', category: 'Раскрой', unit: 'п.м.', operation_kind: 'cutting', origin: 'system', user_id: null, visibility: 'curated', catalog_operation_id: null, catalog_operation: null, linked_prices_count: 2 },
+  { id: 12, name: 'Кромление ПВХ', category: 'Кромка', unit: 'п.м.', operation_kind: 'edging', origin: 'system', user_id: null, visibility: 'curated', catalog_operation_id: null, catalog_operation: null, linked_prices_count: 1 },
+  { id: 13, name: 'Сверление отверстий', category: 'Присадка', unit: 'шт.', operation_kind: 'drilling', origin: 'user', user_id: 1, visibility: 'private', catalog_operation_id: null, catalog_operation: null, linked_prices_count: 0 },
+  { id: 14, name: 'Раскрой ЛДСП (мой)', category: 'Раскрой', unit: 'м²', operation_kind: 'cutting', origin: 'user', user_id: 1, visibility: 'private', catalog_operation_id: 21, catalog_operation: { id: 21, name: 'Раскрой ЛДСП', unit: 'м²', operation_kind: 'cutting', visibility: 'curated' }, linked_prices_count: 0 },
+  { id: 15, name: 'Пазование под ХДФ', category: 'Фрезеровка', unit: 'м.п.', operation_kind: 'other', origin: 'user', user_id: 1, visibility: 'public', catalog_operation_id: null, catalog_operation: null, linked_prices_count: 0 },
+]
+
+const demoRule = (extra: Record<string, unknown>) => ({
+  applies_to: 'material_type', material_type: 'plate', material_names: [], materials_count: 0,
+  thickness_min: null, thickness_max: null, quantity_source: 'position_area_m2', pricing_unit: 'м²', ...extra,
+})
+
+const demoOperationListStatus = [
+  { operation_id: 11, price: 180, unit: 'м.п.', price_origin: 'selected', price_source_name: 'Ручная цена', sources_count: 2, base_prices_count: 0, rule_state: 'automatic', rules: [demoRule({ thickness_min: 16, thickness_max: 18 })], issues: [{ code: 'unit_mismatch', expected: 'м²', actual: 'м.п.' }] },
+  { operation_id: 12, price: 95, unit: 'м.п.', price_origin: 'fallback', price_source_name: 'Медианная цена ваших поставщиков', sources_count: 0, base_prices_count: 4, rule_state: 'automatic', rules: [demoRule({ quantity_source: 'edge_length', pricing_unit: 'м.п.', thickness_min: 0.4, thickness_max: 2 })], issues: [] },
+  { operation_id: 13, price: null, unit: null, price_origin: null, price_source_name: null, sources_count: 0, base_prices_count: 0, rule_state: 'automatic', rules: [demoRule({ applies_to: 'material_id', material_names: ['ЛДСП Egger W980 ST2 16 мм', 'МДФ Kronospan 19 мм'], materials_count: 5, quantity_source: 'holes_count', pricing_unit: 'шт.' })], issues: [] },
+  { operation_id: 14, price: null, unit: null, price_origin: null, price_source_name: null, sources_count: 0, base_prices_count: 3, rule_state: 'disabled', rules: [], issues: [] },
+  { operation_id: 15, price: 60, unit: 'м.п.', price_origin: 'selected', price_source_name: 'Прайс цеха', sources_count: 1, base_prices_count: 0, rule_state: 'manual', rules: [], issues: [] },
+]
+
+const demoOperationObservations = [
+  {
+    id: 501, operation_id: 14, organization_name: 'ООО «Раскрой-Урал»', origin: 'price_list', visibility: 'private', is_own: true,
+    source_price: 140, source_unit: 'м²', currency: 'RUB', conversion_method: 'identity', conversion_factor: 1, price_per_unit: 140,
+    region: { id: 1, name: 'Свердловская область' }, observed_at: '2026-11-02', age_days: 27, source_url: null, is_documented: true, note: null,
+    evidence_assets: [],
+  },
+  {
+    id: 502, operation_id: 14, organization_name: 'ИП Листов', origin: 'manual', visibility: 'shared', is_own: true,
+    source_price: 600, source_unit: 'лист', currency: 'RUB', conversion_method: 'sheet_area', conversion_factor: null, price_per_unit: null,
+    region: { id: 1, name: 'Свердловская область' }, observed_at: '2026-11-20', age_days: 9, source_url: 'https://example.test/price', is_documented: true, note: null,
+    evidence_assets: [{ id: 9001, name: 'прайс-ноябрь.png', mime_type: 'image/png', url: '#' }],
+  },
+  {
+    id: 503, operation_id: 21, organization_name: 'Мебельный цех «Кедр»', origin: 'manual', visibility: 'shared', is_own: false,
+    source_price: 165, source_unit: 'м²', currency: 'RUB', conversion_method: 'identity', conversion_factor: 1, price_per_unit: 165,
+    region: { id: 2, name: 'Тюменская область' }, observed_at: '2026-10-15', age_days: 45, source_url: 'https://example.test/kedr', is_documented: true, note: null,
+    evidence_assets: [],
+  },
+  {
+    id: 504, operation_id: 14, organization_name: 'Ручная цена', origin: 'legacy_source', visibility: 'private', is_own: true,
+    source_price: 180, source_unit: 'м²', currency: 'RUB', conversion_method: 'identity', conversion_factor: 1, price_per_unit: 180,
+    region: null, observed_at: '2026-04-01', age_days: 242, source_url: null, is_documented: false, note: null,
+    evidence_assets: [],
+  },
+]
+
+const demoOperationCatalog = [
+  { id: 21, name: 'Раскрой ЛДСП', category: 'Раскрой', unit: 'м²', operation_kind: 'cutting', description: null, visibility: 'curated', linked_count: 14, is_own: false, my_operation_id: 14 },
+  { id: 22, name: 'Раскрой листа ЛДСП 2800×2070', category: 'Раскрой', unit: 'лист', operation_kind: 'cutting', description: null, visibility: 'public', linked_count: 3, is_own: false, my_operation_id: null },
+  { id: 23, name: 'Кромление ПВХ 0,4 мм', category: 'Кромка', unit: 'м.п.', operation_kind: 'edging', description: null, visibility: 'curated', linked_count: 9, is_own: false, my_operation_id: null },
+  { id: 24, name: 'Присадка под конфирмат', category: 'Присадка', unit: 'шт.', operation_kind: 'drilling', description: null, visibility: 'public', linked_count: 2, is_own: false, my_operation_id: null },
+  { id: 15, name: 'Пазование под ХДФ', category: 'Фрезеровка', unit: 'м.п.', operation_kind: 'other', description: null, visibility: 'public', linked_count: 0, is_own: true, my_operation_id: null },
 ]
 
 const demoMaterials = [
@@ -1269,6 +1337,53 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
         },
       }
     }
+    if (methodName === 'post' && /^\/api\/price-imports\/\d+\/bind-suggested$/.test(path)) {
+      return { bound: 1, skipped: 1 }
+    }
+    if (methodName === 'post' && path === '/api/price-imports/preview') {
+      return {
+        sheets: ['Прайс', 'Справочник'],
+        sheet_index: 0,
+        total_rows: 6,
+        rows: [
+          ['Прайс-лист на услуги раскроя', '', '', ''],
+          ['Код', 'Наименование услуги', 'Ед. изм.', 'Цена, руб.'],
+          ['R-1', 'Раскрой ЛДСП 16 мм', 'м²', '140,00'],
+          ['R-2', 'Раскрой листа 2800×2070', 'лист', '1 159,20'],
+          ['E-1', 'Кромление ПВХ 0,4', 'м.п.', '35,50'],
+          ['', 'Итого', '', ''],
+        ],
+        mapping: { name: 1, price: 3, unit: 2, note: 0 },
+        header_row_index: 1,
+        default_unit: null,
+        source: 'headers',
+        profile: null,
+      }
+    }
+    if (methodName === 'post' && /^\/api\/operations\/\d+\/price-observations$/.test(path)) {
+      return { ...demoOperationObservations[1], id: 599, organization_name: 'Новая организация' }
+    }
+    if (methodName === 'patch' && /^\/api\/operation-price-observations\/\d+$/.test(path)) {
+      const id = Number(path.match(/(\d+)$/)?.[1] ?? 0)
+      const current = demoOperationObservations.find((item) => item.id === id)
+      if (!current) return {}
+      return { ...current, visibility: current.visibility === 'shared' ? 'private' : 'shared' }
+    }
+    if (methodName === 'delete' && /^\/api\/operation-price-observations\/\d+$/.test(path)) return {}
+    if (methodName === 'post' && /^\/api\/operation-catalog\/\d+\/adopt$/.test(path)) {
+      const id = Number(path.match(/^\/api\/operation-catalog\/(\d+)\/adopt$/)?.[1] ?? 0)
+      return { id: 900 + id, catalog_operation_id: id }
+    }
+    if (methodName === 'post' && /^\/api\/operations\/\d+\/(publish|unpublish)$/.test(path)) {
+      const [, id, action] = path.match(/^\/api\/operations\/(\d+)\/(publish|unpublish)$/) ?? []
+      return { id: Number(id), visibility: action === 'publish' ? 'public' : 'private' }
+    }
+    if (methodName === 'put' && /^\/api\/operations\/\d+\/catalog-link$/.test(path)) {
+      const id = Number(path.match(/^\/api\/operations\/(\d+)\/catalog-link$/)?.[1] ?? 0)
+      const catalogId = (requestData as { catalog_operation_id?: number | null } | undefined)?.catalog_operation_id ?? null
+      const target = demoOperationCatalog.find((item) => item.id === catalogId) ?? null
+      return { id, catalog_operation_id: catalogId, catalog_operation: target }
+    }
     return undefined
   }
 
@@ -1336,6 +1451,38 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
   if (/^\/api\/admin\/chat\/conversations\/\d+\/messages$/.test(path)) return { messages: [] }
   if (/^\/api\/admin\/chat\/conversations\/\d+\/typing-status$/.test(path)) return { user_typing: false }
   if (path === '/api/projects') return demoProjects
+  if (/^\/api\/projects\/(101|visual-101)$/.test(path)) {
+    return {
+      ...demoProjects[0],
+      public_id: 'visual-101',
+      user_id: 1,
+      waste_coefficient: 1,
+      repair_coefficient: 1,
+      apply_waste_to_plate: true,
+      apply_waste_to_edge: true,
+      apply_waste_to_operations: false,
+      use_area_calc_mode: false,
+      text_blocks: [],
+      price_policy: { sources: ['pinned', 'catalog_reference'], max_observation_age_days: 90, region_strict: false, aggregation: 'single', min_sources: 1 },
+      operation_price_policy: {
+        enabled: true,
+        sources: ['project_price_lists', 'own_observations', 'shared_observations'],
+        max_observation_age_days: 90,
+        region_strict: false,
+        aggregation: 'mean',
+        min_sources: 2,
+        allow_unverified: false,
+        max_variation: 0.33,
+      },
+    }
+  }
+  if (/^\/api\/projects\/(101|visual-101)\/(positions|fittings|expenses|revisions|normohour-sources)$/.test(path)) return []
+  if (/^\/api\/projects\/(101|visual-101)\/operation-prices$/.test(path)) {
+    return {
+      pins: [{ id: 1, operation_id: 11, operation_name: 'Распил прямолинейный', material_id: 1, status: 'pinned', price: 175, unit: 'п.м.', source_mode: 'policy', note: null, pinned_at: '2026-11-25 10:00:00' }],
+      exclusions: [{ id: 2, operation_id: 13, operation_name: 'Сверление отверстий', material_id: null, status: 'excluded', price: null, unit: null, source_mode: null, note: 'Присадку выполнял заказчик', pinned_at: '2026-11-26 09:00:00' }],
+    }
+  }
   if (/^\/api\/projects\/\d+$/.test(path)) return demoProjectDetails
   if (/^\/api\/projects\/\d+\/positions$/.test(path)) return demoProjectPositions.map(position => ({ ...position }))
   if (/^\/api\/projects\/\d+\/fittings$/.test(path)) return demoProjectFittings
@@ -1483,6 +1630,8 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
     const filtered = status === 'resolved' ? [] : demoMaterialDimensionFailures
     return { data: filtered, meta: { current_page: 1, last_page: 1, per_page: 5, total: filtered.length } }
   }
+  // Operation 12 is priced from supplier price lists: it has no price source of its own.
+  if (path === '/api/operations/12/price-sources') return []
   if (/^\/api\/operations\/\d+\/price-sources$/.test(path)) return demoOperationPriceSources
   if (/^\/api\/operations\/\d+\/pricing-summary$/.test(path)) {
     const id = Number(path.match(/^\/api\/operations\/(\d+)\/pricing-summary$/)?.[1] ?? 0)
@@ -1490,7 +1639,7 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
     return {
       operation_id: id,
       effective_source: price
-        ? { key: `manual:${id}`, type: 'manual', id: String(id), name: 'Демо-прайс цеха', price, unit: id === 13 ? 'шт.' : 'п.м.', mode: 'selected' }
+        ? { key: `manual:${id}`, type: 'manual', id: String(id), name: id === 12 ? 'Медианная цена ваших поставщиков' : 'Демо-прайс цеха', price, unit: id === 13 ? 'шт.' : 'п.м.', mode: id === 12 ? 'fallback' : 'selected' }
         : null,
       effective_price: price,
     }
@@ -1519,8 +1668,27 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
   }
   if (/^\/api\/projects\/\d+\/operations$/.test(path)) {
     return [
-      { operation_id: 11, quantity: 14.5, unit: 'п.м.', amount: 2610, total_cost: 2610, is_valid: true },
-      { operation_id: 12, quantity: 22, unit: 'п.м.', amount: 2090, total_cost: 2090, is_valid: true },
+      {
+        operation_id: 11, quantity: 14.5, unit: 'п.м.', amount: 2610, total_cost: 2610, is_valid: true,
+        tariff_operation_id: 11,
+        pricing: {
+          mode: 'pinned', method: 'mean', issues: ['pinned_differs'],
+          parts: [{
+            material_id: 1, material_name: 'ЛДСП Egger W980 ST2 16 мм', quantity: 14.5, price: 175, unit: 'п.м.', method: 'mean', legacy: false,
+            pinned: true, pin_source: 'policy', pinned_at: '2026-11-25 10:00:00', note: null, current_price: 210, drift: 0.2,
+            min: 140, max: 220, variation: 0.36,
+            used: [
+              { organization_name: 'ООО «Раскрой-Урал»', source_price: 140, source_unit: 'п.м.', price: 140, observed_at: '2026-11-02' },
+              { organization_name: 'ИП Листов', source_price: 220, source_unit: 'п.м.', price: 220, observed_at: '2026-11-20' },
+            ],
+            rejected: [{}],
+          }],
+        },
+      },
+      {
+        operation_id: 12, quantity: 22, unit: 'п.м.', amount: 2090, total_cost: 2090, is_valid: true,
+        pricing: { mode: 'legacy_fallback', method: 'mean', issues: ['not_backed_by_price_base'], parts: [{ material_id: null, quantity: 22, price: 95, unit: 'п.м.', legacy: true }] },
+      },
     ]
   }
   if (path === '/api/pricing/labor/sources') {
@@ -1533,6 +1701,27 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
     return { current_page: 1, data: demoLaborProfiles, per_page: 100, total: demoLaborProfiles.length, last_page: 1 }
   }
   if (path === '/api/operations') return demoOperations
+  if (path === '/api/operations/list-status') return { operations: demoOperationListStatus }
+  if (/^\/api\/operations\/\d+\/price-observations$/.test(path)) {
+    const id = Number(path.match(/^\/api\/operations\/(\d+)\/price-observations$/)?.[1] ?? 0)
+    return {
+      operation_id: id,
+      unit: id === 14 ? 'м²' : 'шт.',
+      observations: id === 14 ? demoOperationObservations : [],
+      market_hint: id === 14
+        ? { unit: 'м²', accounts: 5, sources: 7, min: 120, max: 190, mean: 152.4, median: 150 }
+        : null,
+    }
+  }
+  if (path === '/api/operation-catalog') {
+    const params = new URL(url, window.location.origin).searchParams
+    const search = (params.get('search') ?? '').toLowerCase()
+    const kind = params.get('kind')
+    return demoOperationCatalog.filter((item) => (
+      (!search || item.name.toLowerCase().includes(search))
+      && (!kind || item.operation_kind === kind)
+    ))
+  }
   if (path === '/api/materials') return demoMaterials
   if (path === '/api/units') return ['шт.', 'м²', 'м.п.', 'п.м.', 'компл.']
   if (path === '/api/regions') {

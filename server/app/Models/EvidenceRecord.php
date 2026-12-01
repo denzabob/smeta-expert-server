@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -43,6 +44,22 @@ class EvidenceRecord extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function isPrivateMaterialObservation(): bool
+    {
+        return ($this->metadata_json['material_observation_visibility'] ?? null) === MaterialPriceHistory::VISIBILITY_PRIVATE;
+    }
+
+    public function scopeVisibleForMaterialPricing(Builder $query, ?int $userId = null): Builder
+    {
+        return $query->where(function (Builder $visible) use ($userId) {
+            $visible->whereNull('metadata_json->material_observation_visibility')
+                ->orWhere('metadata_json->material_observation_visibility', '!=', MaterialPriceHistory::VISIBILITY_PRIVATE);
+            if ($userId !== null) {
+                $visible->orWhere('created_by', $userId);
+            }
+        });
     }
 
     public function assets(): HasMany

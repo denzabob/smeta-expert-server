@@ -114,7 +114,145 @@
             {{ createDialog.error }}
           </v-alert>
 
-          <div class="price-imports-view__rows md3-section-stack">
+          <AppFormSection title="Источник цен" compact>
+            <div class="price-imports-view__source">
+              <v-text-field
+                v-model="createDialog.source.organization_name"
+                label="Организация"
+                @blur="selectedFile() && loadFilePreview(false)"
+                placeholder="Например: ООО «Раскрой-Урал»"
+                variant="outlined"
+                density="comfortable"
+                :error-messages="createDialog.attempted && !createDialog.source.organization_name.trim() ? ['Укажите организацию — источник цен'] : []"
+              />
+              <v-text-field
+                v-model="createDialog.source.price_date"
+                type="date"
+                label="Дата прайса"
+                variant="outlined"
+                density="comfortable"
+              />
+              <v-text-field
+                v-model="createDialog.source.source_url"
+                label="Ссылка на прайс или страницу"
+                placeholder="https://"
+                variant="outlined"
+                density="comfortable"
+                class="price-imports-view__source-wide"
+                :error-messages="createDialog.attempted && sourceUrlError ? [sourceUrlError] : []"
+                :hint="createDialog.source.source_url.trim() ? '' : 'Без ссылки цены попадут в базу как «без подтверждения» и не войдут в расчёт новых смет'"
+                persistent-hint
+              />
+              <v-switch
+                v-model="createDialog.source.shared"
+                color="primary"
+                density="compact"
+                hide-details
+                class="price-imports-view__source-wide"
+                label="Общие цены — видны другим пользователям в базе цен (файл прайса остаётся только у вас)"
+              />
+            </div>
+          </AppFormSection>
+
+          <v-btn-toggle
+            v-model="createDialog.mode"
+            mandatory
+            density="comfortable"
+            color="primary"
+            variant="outlined"
+            divided
+          >
+            <v-btn value="file" prepend-icon="mdi-file-excel-outline">Из файла</v-btn>
+            <v-btn value="manual" prepend-icon="mdi-format-list-bulleted">Вручную</v-btn>
+          </v-btn-toggle>
+
+          <AppFormSection v-if="createDialog.mode === 'file'" title="Файл прайса" compact>
+            <div class="md3-form-stack">
+              <v-file-input
+                v-model="fileImport.file"
+                label="Excel (xlsx, xls), ODS или CSV"
+                accept=".xlsx,.xls,.ods,.csv,.txt"
+                variant="outlined"
+                density="comfortable"
+                prepend-icon=""
+                prepend-inner-icon="mdi-paperclip"
+                :loading="fileImport.loading"
+                :error-messages="fileImport.error ? [fileImport.error] : []"
+                @update:model-value="loadFilePreview()"
+              />
+
+              <template v-if="fileImport.preview">
+                <v-alert v-if="fileImport.preview.source === 'profile'" type="success" variant="tonal" density="compact">
+                  Колонки взяты из прошлого импорта «{{ fileImport.preview.profile?.organization_name }}». Проверьте и сохраните.
+                </v-alert>
+                <v-alert v-else-if="fileImport.preview.source === 'headers'" type="info" variant="tonal" density="compact">
+                  Колонки определены по заголовкам. Проверьте выбор — для этой организации он запомнится.
+                </v-alert>
+                <v-alert v-else type="warning" variant="tonal" density="compact">
+                  Не удалось определить колонки автоматически — выберите их вручную.
+                </v-alert>
+
+                <div class="price-imports-view__mapping">
+                  <v-select
+                    v-if="fileImport.preview.sheets.length > 1"
+                    v-model="fileImport.sheetIndex"
+                    :items="fileImport.preview.sheets.map((title, value) => ({ title, value }))"
+                    label="Лист"
+                    variant="outlined"
+                    density="compact"
+                    @update:model-value="loadFilePreview(false)"
+                  />
+                  <v-select
+                    v-model="fileImport.headerRowIndex"
+                    :items="headerRowOptions"
+                    label="Строка заголовков"
+                    variant="outlined"
+                    density="compact"
+                  />
+                  <v-select
+                    v-for="field in mappingFields"
+                    :key="field.key"
+                    v-model="fileImport.mapping[field.key]"
+                    :items="columnOptions"
+                    :label="field.label"
+                    variant="outlined"
+                    density="compact"
+                    :clearable="!field.required"
+                    :error-messages="createDialog.attempted && field.required && fileImport.mapping[field.key] === null ? ['Выберите колонку'] : []"
+                  />
+                  <v-text-field
+                    v-if="fileImport.mapping.unit === null"
+                    v-model="fileImport.defaultUnit"
+                    label="Единица для всех строк"
+                    placeholder="м², м.п., шт., лист"
+                    variant="outlined"
+                    density="compact"
+                    :error-messages="createDialog.attempted && !fileImport.defaultUnit.trim() ? ['Укажите единицу или колонку с единицей'] : []"
+                  />
+                </div>
+
+                <div class="price-imports-view__parsed">
+                  <div class="text-caption text-medium-emphasis mb-1">
+                    Будет загружено строк: {{ parsedFileRows.count }}<template v-if="parsedFileRows.skipped">, пропущено без названия, цены или единицы: {{ parsedFileRows.skipped }}</template>
+                  </div>
+                  <v-table density="compact">
+                    <thead>
+                      <tr><th>Название</th><th class="text-right">Цена</th><th>Ед.</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(row, index) in parsedFileRows.sample" :key="index">
+                        <td>{{ row.name }}</td>
+                        <td class="text-right">{{ row.price }}</td>
+                        <td>{{ row.unit }}</td>
+                      </tr>
+                    </tbody>
+                  </v-table>
+                </div>
+              </template>
+            </div>
+          </AppFormSection>
+
+          <div v-if="createDialog.mode === 'manual'" class="price-imports-view__rows md3-section-stack">
             <AppFormSection
               v-for="(row, index) in createDialog.rows"
               :key="row.id"
@@ -164,6 +302,7 @@
           </div>
 
           <v-btn
+            v-if="createDialog.mode === 'manual'"
             variant="text"
             color="primary"
             prepend-icon="mdi-plus"
@@ -245,12 +384,183 @@ const drawer = ref({
   error: null as string | null,
 })
 
+function createEmptySource() {
+  return {
+    organization_name: '',
+    price_date: new Date().toISOString().slice(0, 10),
+    source_url: '',
+    shared: true,
+  }
+}
+
 const createDialog = ref({
+  mode: 'file' as 'file' | 'manual',
   open: false,
   submitting: false,
   error: null as string | null,
   attempted: false,
   rows: [createEmptyDraftRow()] as DraftImportRow[],
+  source: createEmptySource(),
+})
+
+// ── Import from a file: preview, column mapping, parsed sample ──────────────
+type MappingKey = 'name' | 'price' | 'unit' | 'note'
+
+interface FilePreview {
+  sheets: string[]
+  sheet_index: number
+  rows: string[][]
+  total_rows: number
+  mapping: Record<MappingKey, number | null>
+  header_row_index: number
+  default_unit: string | null
+  source: 'profile' | 'headers' | null
+  profile: { organization_name: string; last_used_at: string | null } | null
+}
+
+const mappingFields: Array<{ key: MappingKey; label: string; required: boolean }> = [
+  { key: 'name', label: 'Колонка с названием', required: true },
+  { key: 'price', label: 'Колонка с ценой', required: true },
+  { key: 'unit', label: 'Колонка с единицей', required: false },
+  { key: 'note', label: 'Колонка с кодом / примечанием', required: false },
+]
+
+function emptyMapping(): Record<MappingKey, number | null> {
+  return { name: null, price: null, unit: null, note: null }
+}
+
+const fileImport = ref({
+  file: null as File | File[] | null,
+  loading: false,
+  error: null as string | null,
+  preview: null as FilePreview | null,
+  sheetIndex: 0,
+  headerRowIndex: 0,
+  mapping: emptyMapping(),
+  defaultUnit: '',
+})
+
+function resetFileImport(): void {
+  fileImport.value = {
+    file: null,
+    loading: false,
+    error: null,
+    preview: null,
+    sheetIndex: 0,
+    headerRowIndex: 0,
+    mapping: emptyMapping(),
+    defaultUnit: '',
+  }
+}
+
+function selectedFile(): File | null {
+  const value = fileImport.value.file
+  if (Array.isArray(value)) return value[0] ?? null
+  return value ?? null
+}
+
+async function loadFilePreview(resetSheet = true): Promise<void> {
+  const file = selectedFile()
+  fileImport.value.error = null
+  if (!file) {
+    fileImport.value.preview = null
+    return
+  }
+  if (resetSheet) fileImport.value.sheetIndex = 0
+
+  fileImport.value.loading = true
+  try {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('sheet_index', String(fileImport.value.sheetIndex))
+    const organization = createDialog.value.source.organization_name.trim()
+    if (organization) form.append('organization_name', organization)
+
+    const { data } = await api.post('/api/price-imports/preview', form)
+    const preview = data as FilePreview
+    fileImport.value.preview = preview
+    fileImport.value.sheetIndex = preview.sheet_index
+    fileImport.value.headerRowIndex = preview.header_row_index
+    fileImport.value.mapping = { ...emptyMapping(), ...preview.mapping }
+    fileImport.value.defaultUnit = preview.default_unit ?? ''
+  } catch (error: any) {
+    fileImport.value.preview = null
+    fileImport.value.error = error?.response?.data?.errors?.file?.[0]
+      ?? error?.response?.data?.message
+      ?? 'Не удалось прочитать файл'
+  } finally {
+    fileImport.value.loading = false
+  }
+}
+
+const headerRowOptions = computed(() => {
+  const rows = fileImport.value.preview?.rows ?? []
+  return rows.slice(0, 15).map((row, index) => ({
+    title: `Строка ${index + 1}: ${row.filter(Boolean).slice(0, 3).join(' · ').slice(0, 60) || '—'}`,
+    value: index,
+  }))
+})
+
+const columnOptions = computed(() => {
+  const rows = fileImport.value.preview?.rows ?? []
+  const header = rows[fileImport.value.headerRowIndex] ?? []
+  const width = Math.max(0, ...rows.map((row) => row.length))
+  return Array.from({ length: width }, (_, index) => ({
+    title: `Колонка ${index + 1}${header[index] ? `: ${String(header[index]).slice(0, 40)}` : ''}`,
+    value: index,
+  }))
+})
+
+function parsePreviewPrice(value: string | undefined): number | null {
+  if (!value) return null
+  const match = String(value).match(/\d[\d\s\u00a0.,]*/)
+  if (!match) return null
+  let number = match[0].replace(/[\s\u00a0]/g, '').replace(/[.,]$/, '')
+  const lastComma = number.lastIndexOf(',')
+  const lastDot = number.lastIndexOf('.')
+  if (lastComma >= 0 && lastDot >= 0) {
+    number = lastComma > lastDot ? number.replace(/\./g, '').replace(',', '.') : number.replace(/,/g, '')
+  } else if (lastComma >= 0) {
+    number = /^\d{1,3}(,\d{3})+$/.test(number) ? number.replace(/,/g, '') : number.replace(',', '.')
+  }
+  const parsed = Number(number)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
+}
+
+const parsedFileRows = computed(() => {
+  const preview = fileImport.value.preview
+  const mapping = fileImport.value.mapping
+  if (!preview || mapping.name === null || mapping.price === null) return { count: 0, skipped: 0, sample: [] as Array<{ name: string; price: number; unit: string }> }
+
+  const rows = preview.rows.slice(fileImport.value.headerRowIndex + 1)
+  const parsed: Array<{ name: string; price: number; unit: string }> = []
+  let skipped = 0
+  for (const row of rows) {
+    const name = String(row[mapping.name] ?? '').trim()
+    const price = parsePreviewPrice(row[mapping.price])
+    const unit = (mapping.unit !== null ? String(row[mapping.unit] ?? '').trim() : '') || fileImport.value.defaultUnit.trim()
+    if (!name || price === null || !unit) {
+      skipped++
+      continue
+    }
+    parsed.push({ name, price, unit })
+  }
+  // The preview holds only the first rows; the server parses the whole file.
+  return { count: parsed.length, skipped, sample: parsed.slice(0, 8) }
+})
+
+const fileImportValid = computed(() => (
+  !!selectedFile()
+  && !!fileImport.value.preview
+  && fileImport.value.mapping.name !== null
+  && fileImport.value.mapping.price !== null
+  && (fileImport.value.mapping.unit !== null || !!fileImport.value.defaultUnit.trim())
+))
+
+const sourceUrlError = computed<string | null>(() => {
+  const url = createDialog.value.source.source_url.trim()
+  if (!url) return null
+  return /^https?:\/\/\S+\.\S+/i.test(url) ? null : 'Введите корректную ссылку (https://…)'
 })
 
 const rowErrors = computed<DraftRowErrors[]>(() =>
@@ -372,12 +682,15 @@ function validateDraftRow(row: DraftImportRow): DraftRowErrors {
 }
 
 function resetCreateDialog(): void {
+  resetFileImport()
   createDialog.value = {
+    mode: 'file',
     open: false,
     submitting: false,
     error: null,
     attempted: false,
     rows: [createEmptyDraftRow()],
+    source: createEmptySource(),
   }
 }
 
@@ -414,18 +727,25 @@ async function submitCreateImport(): Promise<void> {
   createDialog.value.attempted = true
   createDialog.value.error = null
 
-  const hasErrors = rowErrors.value.some(
-    (errors) => errors.name.length > 0 || errors.value.length > 0 || errors.unit.length > 0
-  )
+  const hasErrors = createDialog.value.mode === 'file'
+    ? !fileImportValid.value
+    : rowErrors.value.some(
+      (errors) => errors.name.length > 0 || errors.value.length > 0 || errors.unit.length > 0
+    )
 
-  if (hasErrors) {
+  if (hasErrors || !createDialog.value.source.organization_name.trim() || sourceUrlError.value) {
     return
   }
 
   createDialog.value.submitting = true
 
   try {
+    const source = createDialog.value.source
     const payload = {
+      organization_name: source.organization_name.trim(),
+      price_date: source.price_date || null,
+      source_url: source.source_url.trim() || null,
+      visibility: source.shared ? 'shared' : 'private',
       items: createDialog.value.rows.map((row) => ({
         name: row.name.trim(),
         value: Number.parseFloat(row.value.replace(',', '.')),
@@ -433,7 +753,25 @@ async function submitCreateImport(): Promise<void> {
       })),
     }
 
-    const response = await api.post('/api/price-imports', payload)
+    let response
+    if (createDialog.value.mode === 'file') {
+      const form = new FormData()
+      form.append('file', selectedFile() as File)
+      form.append('organization_name', payload.organization_name)
+      if (payload.price_date) form.append('price_date', payload.price_date)
+      if (payload.source_url) form.append('source_url', payload.source_url)
+      form.append('visibility', payload.visibility)
+      form.append('sheet_index', String(fileImport.value.sheetIndex))
+      form.append('header_row_index', String(fileImport.value.headerRowIndex))
+      for (const field of mappingFields) {
+        const column = fileImport.value.mapping[field.key]
+        if (column !== null) form.append(`mapping[${field.key}]`, String(column))
+      }
+      if (fileImport.value.mapping.unit === null) form.append('default_unit', fileImport.value.defaultUnit.trim())
+      response = await api.post('/api/price-imports', form)
+    } else {
+      response = await api.post('/api/price-imports', payload)
+    }
     const createdImportId = response.data?.import?.id
 
     await fetchImports()
@@ -479,6 +817,34 @@ function statusColor(status: ImportStatus): string {
 </script>
 
 <style scoped>
+.price-imports-view__mapping {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.price-imports-view__parsed {
+  max-height: 260px;
+  overflow: auto;
+}
+
+.price-imports-view__source {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 8px 12px;
+}
+
+.price-imports-view__source-wide {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 600px) {
+  .price-imports-view__source,
+  .price-imports-view__mapping {
+    grid-template-columns: 1fr;
+  }
+}
+
 .price-imports-view {
   display: grid;
   gap: var(--ds-space-20);

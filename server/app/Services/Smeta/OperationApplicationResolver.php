@@ -3,6 +3,7 @@
 namespace App\Services\Smeta;
 
 use App\Models\Material;
+use App\Models\Operation;
 use App\Models\OperationApplicationRule;
 use App\Models\Project;
 use App\Models\ProjectPosition;
@@ -61,6 +62,8 @@ class OperationApplicationResolver
                     $matchedExclusionGroups[$exclusionGroup] = true;
                 }
 
+                $tariffOperationId = $this->tariffOperationId($rule);
+
                 $rows[] = [
                     'operation_id' => (int) $rule->operation_id,
                     'rule_id' => (int) $rule->id,
@@ -68,9 +71,7 @@ class OperationApplicationResolver
                     'quantity_source' => $rule->quantity_source,
                     'pricing_unit' => $rule->pricing_unit,
                     'tariff_binding_type' => $rule->tariff_binding_type,
-                    'tariff_operation_id' => $rule->tariff_operation_id
-                        ? (int) $rule->tariff_operation_id
-                        : (int) $rule->operation_id,
+                    'tariff_operation_id' => $tariffOperationId,
                     'source' => 'auto',
                     'context' => [
                         'project_id' => (int) $project->id,
@@ -87,9 +88,7 @@ class OperationApplicationResolver
                         'quantity_source' => $rule->quantity_source,
                         'pricing_unit' => $rule->pricing_unit,
                         'tariff_binding_type' => $rule->tariff_binding_type,
-                        'tariff_operation_id' => $rule->tariff_operation_id
-                            ? (int) $rule->tariff_operation_id
-                            : (int) $rule->operation_id,
+                        'tariff_operation_id' => $tariffOperationId,
                     ],
                 ];
             }
@@ -98,15 +97,79 @@ class OperationApplicationResolver
         return $rows;
     }
 
+    /**
+     * Load automatic rules visible to the project owner.
+     *
+     * A user's own automatic rule for an operation (enabled or disabled) replaces
+     * the system rules of that operation, matching what the operations UI shows
+     * (user rule, otherwise system rule). A disabled user rule therefore turns
+     * the operation off for that user instead of falling back to the system rule.
+     */
+    /**
+     * Exclusion groups (cutting / edging / drilling ...) already covered by rule rows,
+     * keyed by position id.
+     *
+     * @param array<int, array<string, mixed>> $ruleRows rows returned by resolve()
+     * @return array<int, array<string, true>>
+     */
+    public function exclusionGroupsByPosition(array $ruleRows): array
+    {
+        $groups = [];
+
+        foreach ($ruleRows as $row) {
+            $positionId = (int) ($row['context']['position_id'] ?? 0);
+            $group = $row['context']['exclusion_group'] ?? null;
+
+            if ($positionId > 0 && is_string($group) && $group !== '') {
+                $groups[$positionId][$group] = true;
+            }
+        }
+
+        return $groups;
+    }
+
+    /**
+     * A detail-type operation is skipped for a position when an application rule of the
+     * same exclusion group already applied to that position (avoids e.g. double cutting).
+     *
+     * @param array<int, array<string, true>> $groupsByPosition from exclusionGroupsByPosition()
+     */
+    public function isCoveredByRuleGroup(?Operation $operation, int $positionId, array $groupsByPosition): bool
+    {
+        $group = $operation?->exclusion_group;
+
+        return is_string($group)
+            && $group !== ''
+            && isset($groupsByPosition[$positionId][$group]);
+    }
+
     public function loadRulesForProject(Project $project): Collection
     {
+        $userOverriddenOperationIds = $project->user_id
+            ? OperationApplicationRule::query()
+                ->where('mode', OperationApplicationRule::MODE_AUTOMATIC)
+                ->where('user_id', $project->user_id)
+                ->distinct()
+                ->pluck('operation_id')
+                ->map(fn ($id) => (int) $id)
+                ->all()
+            : [];
+
         return OperationApplicationRule::query()
             ->with('operation')
             ->enabled()
             ->where('mode', OperationApplicationRule::MODE_AUTOMATIC)
-            ->where(function ($query) use ($project) {
-                $query->whereNull('user_id')
-                    ->orWhere('user_id', $project->user_id);
+            ->where(function ($query) use ($project, $userOverriddenOperationIds) {
+                $query->where(function ($systemQuery) use ($userOverriddenOperationIds) {
+                    $systemQuery->whereNull('user_id');
+                    if ($userOverriddenOperationIds !== []) {
+                        $systemQuery->whereNotIn('operation_id', $userOverriddenOperationIds);
+                    }
+                });
+
+                if ($project->user_id) {
+                    $query->orWhere('user_id', $project->user_id);
+                }
             })
             ->orderBy('priority')
             ->orderBy('id')
@@ -128,8 +191,29 @@ class OperationApplicationResolver
             ], true)
             && $rule->pricing_unit !== null
             && $rule->pricing_unit !== ''
-            && $rule->tariff_binding_type === OperationApplicationRule::TARIFF_BINDING_OPERATION_RESOLVER
+            && in_array($rule->tariff_binding_type, [null, OperationApplicationRule::TARIFF_BINDING_OPERATION_RESOLVER], true)
             && $rule->operation !== null;
+    }
+
+    /**
+     * The only supported binding prices a rule by its own operation. Legacy rows
+     * with a missing or foreign tariff operation are priced by the rule's operation,
+     * the same canonical binding the rule API returns and stores on save.
+     */
+    private function tariffOperationId(OperationApplicationRule $rule): int
+    {
+        $operation = $rule->operation;
+        $tariffOperationId = $rule->tariff_operation_id ? (int) $rule->tariff_operation_id : null;
+
+        if ($operation && OperationApplicationRule::isValidTariffBinding(
+            $operation,
+            $rule->tariff_binding_type,
+            $tariffOperationId,
+        )) {
+            return (int) $tariffOperationId;
+        }
+
+        return (int) $rule->operation_id;
     }
 
     private function matchesPosition(OperationApplicationRule $rule, ProjectPosition $position): bool
@@ -141,8 +225,7 @@ class OperationApplicationResolver
         }
 
         if ($rule->applies_to === OperationApplicationRule::APPLIES_TO_MATERIAL_ID) {
-            return $rule->material_id !== null
-                && (int) $material->id === (int) $rule->material_id
+            return in_array((int) $material->id, $rule->materialIds(), true)
                 && $this->matchesConditions($rule, $position, $material);
         }
 

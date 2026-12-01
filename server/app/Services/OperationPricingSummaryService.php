@@ -174,6 +174,7 @@ class OperationPricingSummaryService
                             unit: OperationPrice::normalizeUnit($price['unit'] ?? $operation->unit),
                         ),
                         'resolution' => (string) ($price['source'] ?? $projectContext['resolution']),
+                        'is_project_version' => true,
                     ];
                 }
 
@@ -224,11 +225,12 @@ class OperationPricingSummaryService
             $remainingOperationIds = array_values(array_diff($remainingOperationIds, array_keys($resolvedSources)));
         }
 
-        if ($remainingOperationIds !== []) {
-            $medianPrices = $this->priceResolver->getPricesBatch(
+        // Median only over the user's own suppliers: other accounts' prices never
+        // enter a calculation (they are shown as a market hint in the price base).
+        if ($remainingOperationIds !== [] && $userId !== null) {
+            $medianPrices = $this->priceResolver->getMedianPricesForUserBatch(
                 $remainingOperationIds,
-                OperationPriceResolver::MODE_MEDIAN,
-                null,
+                $userId,
             );
 
             foreach ($remainingOperationIds as $operationId) {
@@ -247,11 +249,11 @@ class OperationPricingSummaryService
                     ...$this->normalizeSource(
                         type: 'resolver',
                         id: 'median',
-                        name: 'Медианная цена',
+                        name: 'Медианная цена ваших поставщиков',
                         price: (float) $price['price'],
                         unit: OperationPrice::normalizeUnit($price['unit'] ?? $operation->unit),
                     ),
-                    'resolution' => 'global_median_fallback',
+                    'resolution' => 'own_suppliers_median_fallback',
                 ];
             }
         }
@@ -287,6 +289,7 @@ class OperationPricingSummaryService
                 unit: OperationPrice::normalizeUnit($price['unit'] ?? $operation->unit),
             ),
             'resolution' => (string) ($price['source'] ?? $context['resolution']),
+            'is_project_version' => true,
         ];
     }
 
@@ -336,8 +339,21 @@ class OperationPricingSummaryService
         return $activeSources;
     }
 
+    /**
+     * Price priority:
+     *   1. price-list version bound to the project (explicit operation role or linked version);
+     *   2. the operation's active (selected) price source;
+     *   3. resolver fallback (latest supplier version, then median).
+     */
     private function buildEffectiveSource(?array $activePriceSource, ?array $resolvedSource): array
     {
+        if ($resolvedSource && ($resolvedSource['is_project_version'] ?? false) === true) {
+            return [[
+                ...$this->stripSourceMetadata($resolvedSource),
+                'mode' => 'project',
+            ], (float) $resolvedSource['price']];
+        }
+
         if ($activePriceSource) {
             $effectiveSource = [
                 ...$this->stripSourceMetadata($activePriceSource),

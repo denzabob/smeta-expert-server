@@ -24,11 +24,12 @@ class OperationAggregateDto
         public bool $unit_mismatch = false,        // true = единица правила не совпала с единицей тарифа
         public ?string $pricing_unit = null,       // Ожидаемая единица тарифа для расчёта
         public ?string $resolved_price_unit = null,// Единица, пришедшая из resolver
+        public ?array $pricing = null,             // Обоснование цены по политике проекта (null = прежний способ)
     ) {}
 
     public function toArray(): array
     {
-        return [
+        $data = [
             'id' => $this->id,
             'name' => $this->name,
             'category' => $this->category,
@@ -44,6 +45,15 @@ class OperationAggregateDto
             'unit_mismatch' => $this->unit_mismatch,
             'pricing_unit' => $this->pricing_unit,
             'resolved_price_unit' => $this->resolved_price_unit,
+            'pricing' => $this->pricing,
         ];
+
+        // Without a price policy / pin the row keeps its previous shape, so the
+        // canonical snapshot hash of unchanged estimates stays the same.
+        if ($this->pricing === null) {
+            unset($data['pricing']);
+        }
+
+        return $data;
     }
 }

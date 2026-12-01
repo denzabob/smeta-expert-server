@@ -79,6 +79,9 @@ server/tests/Feature/*
 !server/tests/Feature/ProjectPositionEdgeSchemeTest.php
 !server/tests/Feature/MaterialExactReuseTest.php
 !server/tests/Feature/MaterialCatalogVisibilityTest.php
+!server/tests/Feature/MaterialPriceObservationSecurityTest.php
+!server/tests/Feature/PrivateMaterialPriceObservationTest.php
+!server/tests/Feature/ProjectMaterialPriceTest.php
 !server/tests/Feature/ProjectRegionUpdateTest.php
 !server/tests/Feature/ReportGenerationReadinessTest.php
 !server/tests/Feature/ServiceConsoleAccessTest.php

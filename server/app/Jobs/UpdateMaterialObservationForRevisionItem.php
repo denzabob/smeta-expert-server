@@ -97,7 +97,7 @@ class UpdateMaterialObservationForRevisionItem implements ShouldQueue
         $regionId = $item->run?->project?->region_id;
 
         // Если сегодня уже есть актуальный снимок — переиспользовать, не парсить заново
-        $todayHistory = MaterialPriceHistory::where('normalized_source_url', $normalizedUrl)
+        $todayHistory = MaterialPriceHistory::shared()->where('normalized_source_url', $normalizedUrl)
             ->where('region_id', $regionId)
             ->whereNotNull('screenshot_path')
             ->whereDate('created_at', today())
@@ -177,7 +177,7 @@ class UpdateMaterialObservationForRevisionItem implements ShouldQueue
             return;
         }
 
-        $existing = MaterialPriceHistory::where('normalized_source_url', $normalizedUrl)
+        $existing = MaterialPriceHistory::shared()->where('normalized_source_url', $normalizedUrl)
             ->where('price_per_unit', $parsedPrice)
             ->where('currency', 'RUB')
             ->where('region_id', $regionId)

@@ -563,7 +563,11 @@
             @endif
 
             @if($priceText)
-              <div class="meta-line"><span class="meta-key">Цена:</span> <span class="price-badge">{{ $priceText }}</span></div>
+              <div class="meta-line"><span class="meta-key">{{ isset($row['price_pin']) ? 'Цена наблюдения:' : 'Цена:' }}</span> <span class="price-badge">{{ $priceText }}</span></div>
+            @endif
+
+            @if(isset($row['price_pin']))
+              @include('reports.partials.material_price_pin', ['pin' => $row['price_pin']])
             @endif
 
             @if($isMeaningful($facadeParams))
@@ -636,6 +640,11 @@
       </div>
     @endforelse
     </div>
+
+    @include('reports.partials.operation_price_justification', [
+      'operationRows' => $operationRows ?? [],
+      'operationExclusions' => $operationExclusions ?? [],
+    ])
   </div>
 </body>
 </html>

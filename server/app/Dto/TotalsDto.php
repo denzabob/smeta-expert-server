@@ -14,6 +14,8 @@ class TotalsDto
     public ?float $grand_total = 0;
     public ?float $total_amount = 0;
     public bool $total_is_valid = true;
+    /** @var list<array{role: string, material_id: int, name: string, pricing_issues: list<string>}> */
+    public array $pricing_issues = [];
 
     public function toArray(): array
     {
@@ -28,6 +30,8 @@ class TotalsDto
             'grand_total' => $this->roundNullable($this->grand_total),
             'total_amount' => $this->roundNullable($this->total_amount),
             'total_is_valid' => $this->total_is_valid,
+            'pricing_issues_count' => count($this->pricing_issues),
+            'pricing_issues' => $this->pricing_issues,
         ];
     }
 

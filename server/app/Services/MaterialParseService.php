@@ -270,11 +270,17 @@ class MaterialParseService
         // Create first price observation
         $rawUrl = $observationData['source_url'] ?? $material->source_url;
         $normalizedUrl = $this->urlNormalizer->normalize($rawUrl);
+        $sourcePrice = (float) ($observationData['price_per_unit'] ?? $material->price_per_unit ?? 0);
+        $sourceUnit = $observationData['source_unit'] ?? $observationData['unit'] ?? $material->unit;
+        $unitConversion = app(PriceUnitConversionService::class)->convert($material, $sourcePrice, $sourceUnit);
 
         MaterialPriceHistory::create([
             'material_id' => $material->id,
             'version' => $material->version ?? 1,
-            'price_per_unit' => $observationData['price_per_unit'] ?? $material->price_per_unit,
+            'price_per_unit' => $unitConversion['ok'] ? $unitConversion['price_per_calc_unit'] : $sourcePrice,
+            'source_price' => $sourcePrice,
+            'source_unit' => $sourceUnit,
+            'conversion_factor' => $unitConversion['ok'] ? $unitConversion['conversion_factor'] : null,
             'source_url' => $normalizedUrl,
             'raw_source_url' => $rawUrl,
             'normalized_source_url' => $normalizedUrl,
@@ -307,7 +313,7 @@ class MaterialParseService
         $url = $material->source_url;
         if (!$url) {
             // Try last observation URL
-            $lastObs = $material->priceHistories()->orderByDesc('observed_at')->first();
+            $lastObs = $material->priceHistories()->shared()->orderByDesc('observed_at')->first();
             $url = $lastObs?->source_url;
         }
 
@@ -345,10 +351,15 @@ class MaterialParseService
             // Create new observation if price found
             if ($data['price_per_unit']) {
                 $normalizedUrl = $this->urlNormalizer->normalize($url);
+                $sourceUnit = $data['source_unit'] ?? $data['unit'] ?? $material->unit;
+                $unitConversion = app(PriceUnitConversionService::class)->convert($material, $data['price_per_unit'], $sourceUnit);
                 MaterialPriceHistory::create([
                     'material_id' => $material->id,
                     'version' => $material->version,
-                    'price_per_unit' => $data['price_per_unit'],
+                    'price_per_unit' => $unitConversion['ok'] ? $unitConversion['price_per_calc_unit'] : $data['price_per_unit'],
+                    'source_price' => $data['price_per_unit'],
+                    'source_unit' => $sourceUnit,
+                    'conversion_factor' => $unitConversion['ok'] ? $unitConversion['conversion_factor'] : null,
                     'source_url' => $normalizedUrl,
                     'raw_source_url' => $url,
                     'normalized_source_url' => $normalizedUrl,
@@ -363,10 +374,12 @@ class MaterialParseService
                 ]);
 
                 // Update material price
-                $material->update([
-                    'price_per_unit' => $data['price_per_unit'],
-                    'price_checked_at' => now(),
-                ]);
+                if ($unitConversion['ok']) {
+                    $material->update([
+                        'price_per_unit' => $unitConversion['price_per_calc_unit'],
+                        'price_checked_at' => now(),
+                    ]);
+                }
             }
 
             // Recalculate trust

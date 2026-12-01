@@ -100,5 +100,5 @@ Price_internal = Price_supplier / conversion_factor
 - `PriceFileParser` - парсинг Excel/CSV/HTML
 - `TextNormalizer` - нормализация текста, триграммы
 - `CandidateMatchingService` - fuzzy matching
-- `PriceImportExecutor` - выполнение импорта
+- `PriceImportExecutorV2` - выполнение импорта (цены в operation_prices / material_prices)
 - `PriceImportSessionService` - управление сессией

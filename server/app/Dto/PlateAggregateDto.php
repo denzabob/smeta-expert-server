@@ -22,6 +22,9 @@ class PlateAggregateDto
         public ?string $updated_at = null,   // Дата обновления материала
         public ?string $source_url = null,   // Источник цены
         public array $position_details = [], // Детали позиций: [['detail_type' => '...', 'quantity' => 1, 'width' => 800, 'length' => 600, 'area' => 0.48], ...]
+        /** @var list<string> */
+        public array $pricing_issues = [],
+        public ?array $price_pin = null,
     ) {}
 
     public function toArray(): array
@@ -40,6 +43,8 @@ class PlateAggregateDto
             'updated_at' => $this->updated_at,
             'source_url' => $this->source_url,
             'position_details' => $this->position_details,
+            'pricing_issues' => $this->pricing_issues,
+            ...($this->price_pin === null ? [] : ['price_pin' => $this->price_pin]),
         ];
     }
 }

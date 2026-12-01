@@ -9,6 +9,7 @@ use App\Models\OperationApplicationRule;
 use App\Models\OperationPrice;
 use App\Models\Project;
 use App\Services\OperationAccessService;
+use App\Services\OperationListStatusService;
 use App\Services\OperationPricingSummaryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,12 +27,24 @@ class OperationController extends Controller
     {
         return Operation::query()
             ->ownOrSystem((int) auth()->id())
+            ->with('catalogOperation:id,name,unit,operation_kind,visibility')
             ->withCount([
                 'prices as linked_prices_count' => function ($q) {
                     $q->whereNotNull('operation_id');
                 }
             ])
             ->get();
+    }
+
+    /**
+     * GET /api/operations/list-status — price, price-base coverage, application
+     * conditions and problems of every operation in the list, in one request.
+     */
+    public function listStatus(Request $request, OperationListStatusService $statuses): JsonResponse
+    {
+        return response()->json([
+            'operations' => $statuses->build((int) $request->user()->id),
+        ]);
     }
 
     public function getCategories()
@@ -70,6 +83,58 @@ class OperationController extends Controller
         });
 
         return response()->json($operation, 201);
+    }
+
+    /**
+     * Add a catalog operation to the user's own operations: a private copy linked to the
+     * catalog entry. Idempotent: returns the existing linked operation if there is one.
+     */
+    public function adopt(Request $request, Operation $operation): JsonResponse
+    {
+        $userId = (int) $request->user()->id;
+
+        if (!$operation->isInCatalog() || $operation->catalog_operation_id !== null) {
+            abort(404);
+        }
+
+        if ($operation->user_id !== null && (int) $operation->user_id === $userId) {
+            throw ValidationException::withMessages([
+                'operation' => ['Это ваша операция, она уже есть в вашем списке.'],
+            ]);
+        }
+
+        $existing = Operation::query()
+            ->where('user_id', $userId)
+            ->where('catalog_operation_id', $operation->id)
+            ->first();
+
+        if ($existing) {
+            return response()->json($existing->load('catalogOperation:id,name,unit,operation_kind,visibility'));
+        }
+
+        $copy = DB::transaction(function () use ($operation, $userId) {
+            $copy = new Operation([
+                'name' => $operation->name,
+                'category' => $operation->category,
+                'operation_kind' => $operation->operation_kind,
+                'unit' => $operation->unit,
+                'description' => $operation->description,
+                'min_thickness' => $operation->min_thickness,
+                'max_thickness' => $operation->max_thickness,
+                'user_id' => $userId,
+                'origin' => 'user',
+            ]);
+            $copy->forceFill([
+                'visibility' => Operation::VISIBILITY_PRIVATE,
+                'catalog_operation_id' => $operation->id,
+            ])->save();
+
+            $this->syncAutomaticRuleForOperation($copy);
+
+            return $copy->fresh();
+        });
+
+        return response()->json($copy->load('catalogOperation:id,name,unit,operation_kind,visibility'), 201);
     }
 
     public function show(Operation $operation)
@@ -231,6 +296,19 @@ class OperationController extends Controller
 
         $validated = $this->validateOperationPayload($request);
 
+        if ($operation->isInCatalog() && $operation->foreignLinksCount() > 0) {
+            $normalized = $this->normalizeOperationPayload($validated);
+            $kindChanged = isset($normalized['operation_kind']) && $normalized['operation_kind'] !== $operation->operation_kind;
+            $unitChanged = array_key_exists('unit', $normalized)
+                && OperationPrice::normalizeUnit($normalized['unit']) !== OperationPrice::normalizeUnit($operation->unit);
+
+            if ($kindChanged || $unitChanged) {
+                throw ValidationException::withMessages([
+                    'operation' => ['Операцию из каталога уже используют другие пользователи: вид и единицу изменить нельзя.'],
+                ]);
+            }
+        }
+
         $updatedOperation = DB::transaction(function () use ($operation, $validated) {
             $previousKind = $operation->operation_kind;
             $payload = $this->normalizeOperationPayload($validated);
@@ -262,6 +340,12 @@ class OperationController extends Controller
             return response()->json([
                 'message' => 'Вы можете удалять только свои операции.'
             ], 403);
+        }
+
+        if ($operation->isInCatalog() && $operation->foreignLinksCount() > 0) {
+            return response()->json([
+                'message' => 'Операцию из каталога уже используют другие пользователи, удалить её нельзя.'
+            ], 422);
         }
 
         $operation->delete();
@@ -446,7 +530,9 @@ class OperationController extends Controller
                 OperationApplicationRule::APPLIES_TO_MATERIAL_ID,
             ])],
             'material_type' => ['nullable', 'required_if:applies_to,' . OperationApplicationRule::APPLIES_TO_MATERIAL_TYPE, 'string', 'in:plate,edge,facade,hardware'],
-            'material_id' => ['nullable', 'required_if:applies_to,' . OperationApplicationRule::APPLIES_TO_MATERIAL_ID, 'integer', 'min:1'],
+            'material_id' => ['nullable', 'integer', 'min:1'],
+            'material_ids' => ['nullable', 'array', 'max:200'],
+            'material_ids.*' => ['integer', 'min:1'],
             'quantity_source' => ['required', 'string', 'in:' . implode(',', [
                 ...OperationApplicationRule::supportedQuantitySources(),
             ])],
@@ -460,8 +546,16 @@ class OperationController extends Controller
             'is_enabled' => ['sometimes', 'boolean'],
         ]);
 
-        if ($validated['applies_to'] === OperationApplicationRule::APPLIES_TO_MATERIAL_ID && empty($validated['material_id'])) {
-            abort(422, 'Material is required.');
+        $requestedMaterialIds = [];
+        if ($validated['applies_to'] === OperationApplicationRule::APPLIES_TO_MATERIAL_ID) {
+            $requestedMaterialIds = array_values(array_unique(array_map(
+                'intval',
+                !empty($validated['material_ids']) ? $validated['material_ids'] : array_filter([$validated['material_id'] ?? null]),
+            )));
+
+            if ($requestedMaterialIds === []) {
+                abort(422, 'Material is required.');
+            }
         }
 
         if ($validated['applies_to'] === OperationApplicationRule::APPLIES_TO_MATERIAL_TYPE && empty($validated['material_type'])) {
@@ -495,18 +589,27 @@ class OperationController extends Controller
         }
 
         $material = null;
-        if (!empty($validated['material_id'])) {
-            $material = Material::query()
-                ->whereKey($validated['material_id'])
+        if ($requestedMaterialIds !== []) {
+            $materials = Material::query()
+                ->whereIn('id', $requestedMaterialIds)
                 ->where(function ($query) use ($userId) {
                     $query->where('origin', 'parser')
                         ->orWhere('user_id', $userId);
                 })
-                ->first();
+                ->get()
+                ->keyBy('id');
 
-            if (!$material) {
+            if ($materials->count() !== count($requestedMaterialIds)) {
                 abort(422, 'Selected material is not available.');
             }
+
+            if ($materials->pluck('type')->unique()->count() > 1) {
+                throw ValidationException::withMessages([
+                    'material_ids' => ['Все материалы правила должны быть одного типа.'],
+                ]);
+            }
+
+            $material = $materials->get($requestedMaterialIds[0]);
         }
 
         $resolvedMaterialType = $validated['applies_to'] === OperationApplicationRule::APPLIES_TO_MATERIAL_ID
@@ -557,13 +660,16 @@ class OperationController extends Controller
             'material_type' => $validated['applies_to'] === OperationApplicationRule::APPLIES_TO_MATERIAL_ID
                 ? $material?->type
                 : $validated['material_type'],
-            'material_id' => $validated['material_id'] ?? null,
+            'material_id' => $material?->id,
             'quantity_source' => $validated['quantity_source'],
             'pricing_unit' => $pricingUnit,
             'tariff_binding_type' => $tariffBindingType,
             'tariff_operation_id' => $tariffOperationId,
             'tariff_binding_json' => null,
-            'conditions_json' => $this->normalizeApplicationRuleConditions($validated['conditions'] ?? null),
+            'conditions_json' => OperationApplicationRule::withMaterialIdsCondition(
+                $this->normalizeApplicationRuleConditions($validated['conditions'] ?? null),
+                $requestedMaterialIds,
+            ),
             'quantity_config_json' => $this->normalizeApplicationRuleQuantityConfig($validated['quantity_config'] ?? null),
             'is_enabled' => $validated['is_enabled'] ?? true,
         ];
@@ -686,6 +792,7 @@ class OperationController extends Controller
             'applies_to' => $rule->applies_to,
             'material_type' => $rule->material_type,
             'material_id' => $rule->material_id,
+            'material_ids' => $rule->materialIds(),
             'quantity_source' => $rule->quantity_source,
             'pricing_unit' => $rule->pricing_unit,
             'tariff_binding_type' => $rule->tariff_binding_type,
@@ -718,12 +825,14 @@ class OperationController extends Controller
             return $rule;
         }
 
-        $rule->forceFill([
+        // Read path: normalize in memory only. Persisting here would let any
+        // reader (including for system rules) mutate shared data on GET.
+        // Writes go through validateApplicationRule(), which always stores
+        // the canonical binding.
+        return (clone $rule)->forceFill([
             'tariff_binding_type' => OperationApplicationRule::TARIFF_BINDING_OPERATION_RESOLVER,
             'tariff_operation_id' => $operation->id,
             'tariff_binding_json' => null,
-        ])->save();
-
-        return $rule->fresh();
+        ]);
     }
 }

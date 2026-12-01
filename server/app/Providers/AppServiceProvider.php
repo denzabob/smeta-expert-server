@@ -9,6 +9,7 @@ use App\Domain\PriceIndices\Infrastructure\Parsing\ProcessClassifierArchiveComma
 use App\Models\Chat\ChatConversation;
 use App\Models\Expert\ExpertProject;
 use App\Models\Idea;
+use App\Models\Material;
 use App\Models\MaterialDimensionParseFailure;
 use App\Models\MaterialDimensionRule;
 use App\Models\MaterialTypePattern;
@@ -21,6 +22,7 @@ use App\Policies\ExpertProjectPolicy;
 use App\Policies\IdeaPolicy;
 use App\Policies\MaterialDimensionParseFailurePolicy;
 use App\Policies\MaterialDimensionRulePolicy;
+use App\Policies\MaterialPolicy;
 use App\Policies\MaterialTypePatternPolicy;
 use App\Services\Expert\ExpertMaterialTextExtractor;
 use App\Services\Expert\ExpertMaterialTextExtractorInterface;
@@ -75,6 +77,7 @@ class AppServiceProvider extends ServiceProvider
             'price_list_version' => \App\Models\PriceListVersion::class,
         ]);
 
+        Gate::policy(Material::class, MaterialPolicy::class);
         Gate::policy(MaterialDimensionRule::class, MaterialDimensionRulePolicy::class);
         Gate::policy(MaterialDimensionParseFailure::class, MaterialDimensionParseFailurePolicy::class);
         Gate::policy(MaterialTypePattern::class, MaterialTypePatternPolicy::class);
@@ -82,6 +85,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(ChatConversation::class, ChatConversationPolicy::class);
         Gate::policy(ExpertProject::class, ExpertProjectPolicy::class);
 
+        \App\Models\ProjectPosition::observe(\App\Observers\ProjectPositionMaterialPriceObserver::class);
         ProjectLaborWork::observe(ProjectLaborWorkObserver::class);
         ProjectLaborWorkStep::observe(ProjectLaborWorkStepObserver::class);
     }

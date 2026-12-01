@@ -1,4 +1,5 @@
 import api from './axios'
+import type { MaterialPricingIssueRow } from '@/utils/materialPricingIssues'
 
 export type RevisionRunStatus = 'PENDING' | 'IN_PROGRESS' | 'NEEDS_MANUAL' | 'READY' | 'FINALIZED' | 'FAILED'
 export type RevisionRunItemStatus = 'PENDING' | 'OK' | 'OK_NO_PRICE' | 'BLOCKED' | 'TIMEOUT' | 'PARSE_ERROR' | 'NO_TEMPLATE' | 'NEEDS_MANUAL'
@@ -97,6 +98,7 @@ export interface FinalizeRunResponse {
   success: boolean
   status?: 'created' | 'unchanged'
   message?: string | null
+  pricing_issues?: MaterialPricingIssueRow[]
   revision: {
     id: number
     number: number

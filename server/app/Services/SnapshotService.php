@@ -44,6 +44,23 @@ class SnapshotService
     {
         $reportDto = $this->reportService->buildReport($project);
         $snapshot = $reportDto->toArray();
+
+        // Keep the canonical hash of warning-free estimates compatible with older revisions.
+        if ($snapshot['totals']['pricing_issues_count'] === 0) {
+            unset($snapshot['totals']['pricing_issues'], $snapshot['totals']['pricing_issues_count']);
+            foreach (['plates', 'edges'] as $section) {
+                foreach (array_keys($snapshot[$section]) as $key) {
+                    unset($snapshot[$section][$key]['pricing_issues']);
+                }
+            }
+        }
+
+        return $this->prepareSnapshot($snapshot, $extraSnapshot);
+    }
+
+    /** @return array{snapshot: array<string, mixed>, canonical_json: string, snapshot_hash: string} */
+    public function prepareSnapshot(array $snapshot, array $extraSnapshot): array
+    {
         if (!empty($extraSnapshot)) {
             $snapshot = array_replace_recursive($snapshot, $extraSnapshot);
         }
@@ -147,7 +164,10 @@ class SnapshotService
      */
     private function getCalculationEngineVersion(): string
     {
-        // Версию можно хранить в конфиге или константе
+        if (config('smeta.pricing.project_pins_enabled')) {
+            return config('smeta.pricing.project_pins_engine_version', '1.1.0');
+        }
+
         return config('smeta.calculation_engine_version', '1.0.0');
     }
 

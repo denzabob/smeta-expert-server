@@ -19,6 +19,7 @@ class ReportDto
         public array $profile_rate_justifications = [],  // Обоснования расчётов ставок по профилям
         public array $price_sources = [],                  // Источники ценовых данных (price_list_versions)
         public array $report_settings = [],
+        public array $operation_exclusions = [],           // Операции, исключённые из проекта (с причиной)
     ) {
         // Инициализация пустых объектов по умолчанию
         if (!$this->materials) {
@@ -46,6 +47,8 @@ class ReportDto
             'profile_rate_justifications' => $this->profile_rate_justifications,
             'price_sources' => $this->price_sources,
             'report_settings' => $this->report_settings,
+            // Only when present: keeps the snapshot hash of projects without exclusions unchanged.
+            ...($this->operation_exclusions !== [] ? ['operation_exclusions' => $this->operation_exclusions] : []),
         ];
     }
 }

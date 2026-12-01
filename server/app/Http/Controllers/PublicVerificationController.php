@@ -152,6 +152,26 @@ class PublicVerificationController extends Controller
         $snapshot = $this->decodeSnapshot($revision->getRawOriginal('snapshot_json'));
         $reportSettings = $this->reportSettingsResolver->forSnapshot($snapshot, $revision->project);
 
+        foreach (['plates', 'edges'] as $section) {
+            foreach ($snapshot[$section] ?? [] as $index => $row) {
+                if (($row['price_pin']['observation_visibility'] ?? null) === 'private') {
+                    unset($snapshot[$section][$index]['price_pin'], $snapshot[$section][$index]['source_url']);
+                    continue;
+                }
+
+                $sampleSources = $row['price_pin']['sample_json']['sources'] ?? [];
+                $containsPrivateSource = collect($sampleSources)->contains(
+                    fn ($source) => ($source['observation_visibility'] ?? null) === 'private',
+                );
+                if ($containsPrivateSource) {
+                    $snapshot[$section][$index]['price_pin']['sample_json'] = null;
+                    $snapshot[$section][$index]['price_pin']['source_label'] = 'Основание скрыто';
+                    $snapshot[$section][$index]['price_pin']['source_url'] = null;
+                    $snapshot[$section][$index]['price_pin']['basis_url'] = null;
+                }
+            }
+        }
+
         // Generate QR code with public verification URL
         $qrUrl = $this->makePublicVerificationUrl($publicId);
         $qrSvg = $this->generateQrSvg($qrUrl);

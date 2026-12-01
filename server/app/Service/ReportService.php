@@ -65,8 +65,9 @@ class ReportService
         }
 
         // 4. Рассчитать плиты, кромки и фасады используя SmetaCalculator
-        $plates = $this->calculator->calculatePlateData($project);
-        $edges = $this->calculator->calculateEdgeData($project);
+        $projectPins = app(\App\Services\ProjectMaterialPriceService::class)->listForProject($project);
+        $plates = $this->calculator->calculatePlateData($project, $projectPins);
+        $edges = $this->calculator->calculateEdgeData($project, $projectPins);
         $facades = $this->calculator->calculateFacadeData($project);
         
         // 4b. Рассчитать операции используя SmetaCalculator с ценами поставщика
@@ -112,7 +113,25 @@ class ReportService
             profile_rate_justifications: $profileRateJustifications,
             price_sources: $priceSources,
             report_settings: $reportSettings,
+            operation_exclusions: $this->buildOperationExclusions($project),
         );
+    }
+
+    /**
+     * Operations excluded by the user from this project, with the reason.
+     */
+    private function buildOperationExclusions(Project $project): array
+    {
+        return app(\App\Services\ProjectOperationPriceService::class)
+            ->listForProject($project)['exclusions']
+            ->map(fn (\App\Models\ProjectOperationPrice $exclusion) => [
+                'operation_id' => $exclusion->operation_id,
+                'operation_name' => $exclusion->operation?->name,
+                'note' => $exclusion->note,
+                'excluded_at' => $exclusion->pinned_at?->toDateString(),
+            ])
+            ->values()
+            ->all();
     }
 
     private function buildProjectMeta(Project $project): ProjectMetaDto
@@ -265,6 +284,7 @@ class ReportService
                     unit_mismatch: $operation->unit_mismatch,
                     pricing_unit: $operation->pricing_unit,
                     resolved_price_unit: $operation->resolved_price_unit,
+                    pricing: $operation->pricing,
                 );
             }
 
@@ -345,14 +365,19 @@ class ReportService
     ): TotalsDto {
         $totals = new TotalsDto();
 
-        // Суммировать плиты
-        foreach ($plates as $plate) {
-            $totals->materials_cost += $plate->total_cost;
-        }
+        foreach (['plate' => $plates, 'edge' => $edges] as $role => $materials) {
+            foreach ($materials as $material) {
+                $totals->materials_cost += $material->total_cost;
 
-        // Суммировать кромки
-        foreach ($edges as $edge) {
-            $totals->materials_cost += $edge->total_cost;
+                if ($material->pricing_issues !== []) {
+                    $totals->pricing_issues[] = [
+                        'role' => $role,
+                        'material_id' => $material->id,
+                        'name' => $material->name,
+                        'pricing_issues' => $material->pricing_issues,
+                    ];
+                }
+            }
         }
 
         // Суммировать фасады

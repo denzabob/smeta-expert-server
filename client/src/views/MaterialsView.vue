@@ -497,17 +497,11 @@
                 />
               </v-col>
               <v-col cols="12">
-                <v-select
-                  v-model="form.operation_ids"
-                  :items="operations"
-                  item-title="name"
-                  item-value="id"
-                  label="Связанные операции"
-                  multiple
-                  chips
-                  clearable
-                  hide-details
-                />
+                <div class="text-caption text-medium-emphasis">
+                  Операции для материала задаются правилами применения:
+                  <router-link :to="{ name: 'pricing-operations' }">Цены → Операции</router-link>
+                  («Изменить логику» → «Конкретные материалы»).
+                </div>
               </v-col>
               <v-col cols="12">
                 <v-switch
@@ -564,6 +558,9 @@
           >
             <template #item.price_per_unit="{ item }">
               {{ formatPrice(item.price_per_unit) }}
+              <v-chip v-if="item.visibility === 'private'" size="x-small" variant="tonal" color="primary" class="ml-1">
+                Личное
+              </v-chip>
             </template>
             <template #item.valid_from="{ item }">
               {{ new Date(item.valid_from).toLocaleDateString('ru-RU') }}

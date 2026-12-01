@@ -175,6 +175,59 @@ class OperationPriceResolver
     }
 
     /**
+     * Median price across the active price-list versions of the given user's suppliers.
+     * Unlike getMedianPrice() it never mixes other accounts' prices into a calculation.
+     *
+     * @param array<int> $operationIds
+     * @return array<int, array> Keyed by operation ID
+     */
+    public function getMedianPricesForUserBatch(array $operationIds, int $userId): array
+    {
+        if ($operationIds === []) {
+            return [];
+        }
+
+        $prices = OperationPrice::query()
+            ->whereIn('operation_id', $operationIds)
+            ->where('price_type', $this->priceType)
+            ->whereHas('priceListVersion', function ($query) use ($userId) {
+                $query->where('status', PriceListVersion::STATUS_ACTIVE)
+                    ->whereHas('priceList.supplier', fn ($supplier) => $supplier->where('user_id', $userId));
+            })
+            ->with('operation')
+            ->get()
+            ->groupBy('operation_id');
+
+        $result = [];
+        foreach ($operationIds as $operationId) {
+            $valid = ($prices->get($operationId) ?? collect())
+                ->filter(fn (OperationPrice $price) => $price->canIncludeInMedian());
+
+            if ($valid->isEmpty()) {
+                $result[$operationId] = $this->noPrice('no_prices');
+                continue;
+            }
+
+            $values = $valid->pluck('price_per_internal_unit')->map(fn ($v) => (float) $v)->sort()->values();
+            $count = $values->count();
+            $median = $count % 2 === 0
+                ? ($values[$count / 2 - 1] + $values[$count / 2]) / 2
+                : $values[intdiv($count, 2)];
+
+            $result[$operationId] = [
+                'price' => (float) $median,
+                'source' => 'median',
+                'version_id' => null,
+                'supplier_id' => null,
+                'unit' => $valid->first()->operation?->unit,
+                'suppliers_count' => $count,
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
      * Get prices for multiple operations at once (optimized batch).
      * 
      * @param array<int> $operationIds
