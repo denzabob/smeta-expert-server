@@ -249,6 +249,11 @@ const props = defineProps<{
   operation: { id: number; name: string; unit?: string | null } | null
 }>()
 
+const emit = defineEmits<{
+  /** A price was added or removed. */
+  (event: 'changed'): void
+}>()
+
 const SHEET_UNITS = ['лист', 'лист.', 'листа', 'листов']
 
 const observations = ref<OperationPriceObservation[]>([])
@@ -441,6 +446,7 @@ async function submit() {
     })
     form.open = false
     notifyByColor('Цена добавлена', 'success')
+    emit('changed')
     await load()
   } catch (err) {
     const axiosError = err as AxiosError<{ errors?: Record<string, string[]> }>
@@ -468,6 +474,7 @@ async function remove(item: OperationPriceObservation) {
   try {
     await deleteOperationObservation(item.id)
     observations.value = observations.value.filter((row) => row.id !== item.id)
+    emit('changed')
   } catch (err) {
     notifyByColor(errorMessage(err, 'Не удалось удалить цену'), 'error')
   } finally {

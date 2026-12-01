@@ -273,6 +273,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('materials', MaterialController::class);
     Route::get('operations/search', [OperationController::class, 'search']);
     Route::get('operations/categories', [OperationController::class, 'getCategories']);
+    Route::get('operations/list-status', [OperationController::class, 'listStatus']);
     Route::get('operations/{operation}/price-links', [OperationController::class, 'priceLinks']);
     Route::get('operations/{operation}/pricing-summary', [OperationController::class, 'pricingSummary']);
     Route::get('operations/{operation}/application-rule', [OperationController::class, 'applicationRule']);

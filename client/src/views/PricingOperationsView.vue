@@ -68,8 +68,9 @@
     >
       <template #title>Операции</template>
 
-      <div v-if="hasGlobalSummaryError" class="summary-error-banner">
-        Часть цен временно недоступна. Источники можно открыть в карточке операции.
+      <div v-if="listStatusError" class="summary-error-banner">
+        Не удалось загрузить цены и условия применения. Фильтры недоступны.
+        <v-btn size="x-small" variant="text" color="primary" @click="loadListStatus">Повторить</v-btn>
       </div>
 
       <AppDataTableShell
@@ -91,6 +92,27 @@
           />
         </template>
 
+        <template #filters>
+          <v-chip-group
+            v-model="statusFilter"
+            mandatory
+            selected-class="text-primary"
+            class="operation-filters"
+          >
+            <v-chip
+              v-for="option in filterOptions"
+              :key="option.value"
+              :value="option.value"
+              :disabled="option.value !== 'all' && !listStatusReady"
+              size="small"
+              variant="tonal"
+              filter
+            >
+              {{ option.title }}<template v-if="option.count !== null"> · {{ option.count }}</template>
+            </v-chip>
+          </v-chip-group>
+        </template>
+
         <template #emptyActions>
           <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreateOperationDialog">
             Добавить операцию
@@ -100,19 +122,25 @@
       <AppDataTable
         storage-key="pricing-operations"
         :headers="headers"
-        :items="operations"
+        :items="tableRows"
         :loading="loading"
         :search="search"
         class="pricing-operations-table"
       >
-        <template v-slot:[`item.origin`]="{ item }">
-          <StatusChip
-            size="x-small"
-            :color="modeColor(item)"
-            variant="tonal"
-          >
-            {{ modeLabel(item) }}
-          </StatusChip>
+        <template v-slot:[`item.application`]="{ item }">
+          <template v-if="rowStatus(item)">
+            <div v-if="rowStatus(item)!.rules.length" class="operation-application">
+              <div v-for="(rule, index) in rowStatus(item)!.rules.slice(0, 2)" :key="index">
+                <div>{{ ruleConditionLabel(rule) }}</div>
+                <div class="operation-application__meta">{{ ruleQuantityLabel(rule) }}</div>
+              </div>
+              <div v-if="rowStatus(item)!.rules.length > 2" class="operation-application__meta">
+                и ещё правил: {{ rowStatus(item)!.rules.length - 2 }}
+              </div>
+            </div>
+            <span v-else class="no-price-hint">{{ manualApplicationLabel(rowStatus(item)!) }}</span>
+          </template>
+          <span v-else class="no-price-hint">—</span>
         </template>
 
         <template v-slot:[`item.name`]="{ item }">
@@ -122,8 +150,8 @@
               <v-icon size="14">mdi-bookshelf</v-icon>
               {{ catalogBadgeLabel(item) }}
             </div>
-            <div v-if="tableOperationIssueLabel(item)" class="operation-name-cell__issue">
-              ⚠ {{ tableOperationIssueLabel(item) }}
+            <div v-for="label in rowIssueLabels(item)" :key="label" class="operation-name-cell__issue">
+              ⚠ {{ label }}
             </div>
           </div>
         </template>
@@ -140,37 +168,38 @@
 
         <template v-slot:[`item.price`]="{ item }">
           <v-progress-circular
-            v-if="tableSummaryLoading(item)"
+            v-if="listStatusLoading && !rowStatus(item)"
             indeterminate
             size="16"
             width="2"
             color="primary"
           />
-          <span v-else-if="tableSummaryError(item)" class="no-price-hint">Недоступно</span>
-          <span v-else-if="tableCurrentPrice(item) !== null">
-            {{ formatPrice(tableCurrentPrice(item)) }}
-          </span>
-          <span v-else-if="tableSummaryLoaded(item)" class="no-price-hint">Нет цены</span>
+          <div v-else-if="rowStatus(item)" class="operation-price">
+            <template v-if="rowStatus(item)!.price !== null">
+              <div>
+                {{ formatPrice(rowStatus(item)!.price) }} ₽<template v-if="rowStatus(item)!.unit"> / {{ rowStatus(item)!.unit }}</template>
+              </div>
+              <div class="operation-price__meta" :title="rowStatus(item)!.price_source_name ?? undefined">
+                {{ rowStatus(item)!.price_origin === 'fallback' ? 'из прайсов поставщиков' : 'основная цена' }}
+              </div>
+            </template>
+            <div v-else class="no-price-hint">Нет цены</div>
+            <div v-if="rowStatus(item)!.base_prices_count > 0" class="operation-price__meta">
+              в базе цен: {{ rowStatus(item)!.base_prices_count }}
+            </div>
+          </div>
           <span v-else class="no-price-hint">—</span>
         </template>
 
-        <template v-slot:[`item.linked_prices_count`]="{ item }">
-          <v-progress-circular
-            v-if="tableSummaryLoading(item)"
-            indeterminate
-            size="16"
-            width="2"
-            color="primary"
-          />
+        <template v-slot:[`item.sources_count`]="{ item }">
           <StatusChip
-            v-else-if="tableSummaryLoaded(item) && tableSourcesCount(item) > 0"
+            v-if="item.sources_count > 0"
             size="x-small"
             color="success"
             variant="tonal"
           >
-            {{ tableSourcesCount(item) }}
+            {{ item.sources_count }}
           </StatusChip>
-          <span v-else-if="tableSummaryLoaded(item)" class="no-price-hint">—</span>
           <span v-else class="no-price-hint">—</span>
         </template>
 
@@ -403,7 +432,7 @@
           </div>
 
           <div class="section-kicker">База цен</div>
-          <OperationPriceObservations :operation="drawer.operation" class="mb-4" />
+          <OperationPriceObservations :operation="drawer.operation" class="mb-4" @changed="loadListStatus" />
 
           <v-expansion-panels
             v-model="drawerDetailsPanels"
@@ -455,7 +484,7 @@
                       </div>
                       <div class="detail-card__row">
                         <span>Источник</span>
-                        <strong>{{ drawerActivePriceSource?.source_name || '—' }}</strong>
+                        <strong>{{ drawerActivePriceSource?.source_name || drawerEffectiveSource?.name || '—' }}</strong>
                       </div>
                       <div class="detail-card__row">
                         <span>Единица</span>
@@ -614,6 +643,15 @@ import {
   type CatalogOperationRef,
   type OperationVisibility,
 } from '@/api/operationCatalog'
+import { fetchOperationListStatus, type OperationListStatus } from '@/api/operationListStatus'
+import {
+  hasErrors,
+  hasNoPrice,
+  issueLabel,
+  manualApplicationLabel,
+  ruleConditionLabel,
+  ruleQuantityLabel,
+} from '@/utils/operationListStatus'
 
 type OperationKind = 'cutting' | 'edging' | 'drilling' | 'other'
 
@@ -744,7 +782,12 @@ const sourceActionInfo = ref<string | null>(null)
 const operationSummaryCache = ref<Record<number, OperationSummary>>({})
 const summaryLoadingById = ref<Record<number, boolean>>({})
 const summaryErrorById = ref<Record<number, string | null>>({})
-const prefetchStarted = ref(false)
+const listStatusById = ref<Record<number, OperationListStatus>>({})
+const listStatusLoading = ref(false)
+const listStatusError = ref(false)
+const listStatusReady = ref(false)
+type StatusFilter = 'all' | 'no_price' | 'errors'
+const statusFilter = useQueryState<StatusFilter>('filter', 'all', ['all', 'no_price', 'errors'])
 const returnRefetchInFlight = ref(false)
 const returnRefetchTimer = ref<number | null>(null)
 const summaryRefreshing = ref(false)
@@ -913,9 +956,9 @@ const headers = [
   { title: 'Наименование', key: 'name' },
   { title: 'Вид', key: 'operation_kind', width: '130px', sortable: false },
   { title: 'Ед. изм.', key: 'unit', width: '90px' },
-  { title: 'Режим', key: 'origin', width: '120px', sortable: false },
-  { title: 'Цена', key: 'price', width: '100px', sortable: false },
-  { title: 'Источников', key: 'linked_prices_count', width: '110px' },
+  { title: 'Когда применяется', key: 'application', sortable: false },
+  { title: 'Цена', key: 'price', width: '140px', sortable: false },
+  { title: 'Источников', key: 'sources_count', width: '110px' },
   { title: '', key: 'actions', width: '170px', sortable: false },
 ]
 
@@ -1050,12 +1093,7 @@ const drawerSummaryError = computed<string | null>(() => {
 
 const drawerCurrentPrice = computed<number | null>(() => {
   if (drawerSummaryError.value) return null
-  // Price-list version bound to the preview project wins over the selected source.
-  if (drawerEffectiveSource.value?.mode === 'project') return drawerSummary.value?.effectivePrice ?? null
-  const rawValue = drawerSummary.value?.activePriceSource?.value ?? null
-  if (rawValue === null || rawValue === undefined) return null
-  const numberValue = typeof rawValue === 'string' ? Number(rawValue) : rawValue
-  return Number.isFinite(numberValue) ? numberValue : null
+  return drawerSummary.value?.effectivePrice ?? null
 })
 
 const unifiedEffectiveUnitLabel = computed<string | null>(() => (
@@ -1107,16 +1145,13 @@ const unifiedAutomationLabel = computed<string>(() => {
 const unifiedSourceInlineLabel = computed<string>(() => {
   if (drawerSummaryLoading.value) return ''
   if (drawerEffectiveSource.value?.mode === 'project') return 'цена проекта'
+  if (drawerEffectiveSource.value?.mode === 'fallback') return 'из прайсов поставщиков'
   if (drawerActivePriceSource.value) return 'основная цена'
   return ''
 })
 const unitMismatchInDrawer = computed<boolean>(() => {
   const expected = normalizeUnitLabel(applicationRule.value?.pricing_unit)
-  const actual = normalizeUnitLabel(
-    drawerEffectiveSource.value?.mode === 'project'
-      ? drawerEffectiveSource.value.unit
-      : drawerActivePriceSource.value?.unit,
-  )
+  const actual = normalizeUnitLabel(drawerEffectiveSource.value?.unit)
   return !!expected && !!actual && expected !== actual
 })
 const drawerCalculationStatusText = computed<string>(() => {
@@ -1169,12 +1204,42 @@ const previewHintText = computed<string>(() => {
   if (!previewRow.value) return 'Нет данных для примера'
   return ''
 })
-function tableOperationIssueLabel(operation: OperationRow): string {
-  if (tableSummaryLoading(operation)) return ''
-  if (tableSummaryError(operation)) return 'Цена временно недоступна'
-  if (tableSummaryLoaded(operation) && tableCurrentPrice(operation) === null) return 'Цена не задана'
-  return ''
+function rowStatus(operation: { id: number }): OperationListStatus | null {
+  return listStatusById.value[operation.id] ?? null
 }
+
+function rowIssueLabels(operation: { id: number }): string[] {
+  const status = rowStatus(operation)
+  if (!status) return []
+  const labels = status.issues.map(issueLabel)
+  if (hasNoPrice(status)) labels.unshift('Цена не задана')
+  else if (status.price === null) labels.unshift('Цена есть только в базе: нужна политика цен в проекте')
+  return labels
+}
+
+function matchesFilter(operation: OperationRow, filter: StatusFilter): boolean {
+  if (filter === 'all') return true
+  const status = rowStatus(operation)
+  if (!status) return false
+  return filter === 'no_price' ? hasNoPrice(status) : hasErrors(status)
+}
+
+const filterOptions = computed(() => ([
+  { value: 'all' as const, title: 'Все' },
+  { value: 'no_price' as const, title: 'Без цены' },
+  { value: 'errors' as const, title: 'С ошибками' },
+].map((option) => ({
+  ...option,
+  count: option.value === 'all' || listStatusReady.value
+    ? operations.value.filter((operation) => matchesFilter(operation, option.value)).length
+    : null,
+}))))
+
+// A filter from the address bar cannot be applied until the statuses are loaded.
+const tableRows = computed(() => operations.value
+  .filter((operation) => !listStatusReady.value || matchesFilter(operation, statusFilter.value))
+  .map((operation) => ({ ...operation, sources_count: rowStatus(operation)?.sources_count ?? 0 })))
+
 const ruleMaterialLabel = computed<string>(() => {
   const rule = applicationRule.value
   const ids = rule?.material_ids?.length ? rule.material_ids : (rule?.material_id ? [rule.material_id] : [])
@@ -1187,12 +1252,6 @@ const ruleMaterialLabel = computed<string>(() => {
 })
 const rawQuantitySourceLabel = computed<string>(() => quantitySourceHumanLabel(applicationRule.value?.quantity_source ?? null))
 const rawPricingUnitLabel = computed<string>(() => normalizeUnitLabel(applicationRule.value?.pricing_unit) ?? '—')
-const summaryErrorCount = computed<number>(() => {
-  return operations.value.reduce((count, operation) => (
-    summaryErrorById.value[operation.id] ? count + 1 : count
-  ), 0)
-})
-const hasGlobalSummaryError = computed<boolean>(() => summaryErrorCount.value >= 3)
 const currentSourceActionPending = computed<SourceActionPending | null>(() => {
   const pending = sourceActionPending.value
   const operationId = drawer.value.operation?.id
@@ -1212,13 +1271,28 @@ async function fetchOperations() {
   loading.value = true
   try {
     operations.value = (await api.get('/api/operations')).data
-    await preloadOperationModes(operations.value)
-    if (!prefetchStarted.value) {
-      prefetchStarted.value = true
-      void prefetchInitialOperationSummaries()
-    }
+    await loadListStatus()
   } finally {
     loading.value = false
+  }
+}
+
+async function loadListStatus() {
+  listStatusLoading.value = true
+  try {
+    const statuses = await fetchOperationListStatus()
+    listStatusById.value = statuses
+    listStatusError.value = false
+    listStatusReady.value = true
+    operationRuleEnabledById.value = Object.fromEntries(
+      Object.values(statuses).map((status) => [status.operation_id, status.rule_state === 'automatic']),
+    )
+  } catch {
+    listStatusById.value = {}
+    listStatusError.value = true
+    listStatusReady.value = false
+  } finally {
+    listStatusLoading.value = false
   }
 }
 
@@ -1251,11 +1325,6 @@ async function ensureOperationRuleModeLoaded(operationId: number, options?: { fo
       [operationId]: false,
     }
   }
-}
-
-async function preloadOperationModes(rows: OperationRow[]) {
-  if (!rows.length) return
-  await Promise.all(rows.map((row) => ensureOperationRuleModeLoaded(row.id)))
 }
 
 async function fetchPriceSources(operationId: number) {
@@ -1435,30 +1504,6 @@ function isOperationSummaryLoading(operationId: number): boolean {
   return !!summaryLoadingById.value[operationId]
 }
 
-function tableSummaryLoaded(operation: OperationRow): boolean {
-  return !!getOperationSummary(operation.id)?.loaded
-}
-
-function tableSummaryLoading(operation: OperationRow): boolean {
-  return isOperationSummaryLoading(operation.id)
-}
-
-function tableSummaryError(operation: OperationRow): boolean {
-  return !!summaryErrorById.value[operation.id]
-}
-
-function tableCurrentPrice(operation: OperationRow): number | null {
-  if (tableSummaryError(operation)) return null
-  const rawValue = getOperationSummary(operation.id)?.activePriceSource?.value ?? null
-  if (rawValue === null || rawValue === undefined) return null
-  const numberValue = typeof rawValue === 'string' ? Number(rawValue) : rawValue
-  return Number.isFinite(numberValue) ? numberValue : null
-}
-
-function tableSourcesCount(operation: OperationRow): number {
-  return getOperationSummary(operation.id)?.sourcesCount ?? 0
-}
-
 async function ensureOperationSummaryLoaded(operationId: number, options?: { force?: boolean }) {
   const force = options?.force === true
   const summary = getOperationSummary(operationId)
@@ -1488,30 +1533,6 @@ async function ensureOperationSummaryLoaded(operationId: number, options?: { for
       [operationId]: false,
     }
   }
-}
-
-async function prefetchInitialOperationSummaries(options?: { force?: boolean }) {
-  const force = options?.force === true
-  const queue = operations.value
-    .slice(0, 10)
-    .map((operation) => operation.id)
-    .filter((operationId) => {
-      const summary = getOperationSummary(operationId)
-      return !isOperationSummaryLoading(operationId) && (force || !summary?.loaded)
-    })
-
-  const concurrency = Math.min(3, queue.length)
-  if (concurrency === 0) return
-
-  async function worker() {
-    while (queue.length > 0) {
-      const operationId = queue.shift()
-      if (!operationId) return
-      await ensureOperationSummaryLoaded(operationId)
-    }
-  }
-
-  await Promise.all(Array.from({ length: concurrency }, () => worker()))
 }
 
 // ── Actions ──────────────────────────────────────────────────────────────────
@@ -1874,6 +1895,7 @@ async function activatePriceSource(source: OperationPriceSourceRow) {
     await Promise.all([
       ensureOperationSummaryLoaded(operationId, { force: true }),
       fetchOperationImpactPreview(operationId),
+      loadListStatus(),
     ])
     showSnackbar('Основная цена обновлена')
   } catch {
@@ -1906,6 +1928,7 @@ async function deletePriceSource(source: OperationPriceSourceRow) {
     await Promise.all([
       ensureOperationSummaryLoaded(operationId, { force: true }),
       fetchOperationImpactPreview(operationId),
+      loadListStatus(),
     ])
     showSnackbar('Источник цены удалён')
   } catch {
@@ -1952,7 +1975,6 @@ async function refetchOnReturnToScreen() {
 
   try {
     await fetchOperations()
-    await prefetchInitialOperationSummaries({ force: true })
 
     if (drawer.value.open && drawer.value.operation) {
       await Promise.all([
@@ -2072,6 +2094,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 160px;
 }
 
 .operation-name-cell__title {
@@ -2084,6 +2107,27 @@ onBeforeUnmount(() => {
   font-size: 11px;
   line-height: 1.35;
   color: rgb(var(--v-theme-warning));
+}
+
+.operation-application {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 150px;
+  padding: 4px 0;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.operation-application__meta,
+.operation-price__meta {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ds-text-tertiary);
+}
+
+.operation-price {
+  white-space: nowrap;
 }
 
 .no-price-hint {

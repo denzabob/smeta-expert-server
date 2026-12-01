@@ -285,6 +285,19 @@ const demoOperations = [
   { id: 15, name: 'Пазование под ХДФ', category: 'Фрезеровка', unit: 'м.п.', operation_kind: 'other', origin: 'user', user_id: 1, visibility: 'public', catalog_operation_id: null, catalog_operation: null, linked_prices_count: 0 },
 ]
 
+const demoRule = (extra: Record<string, unknown>) => ({
+  applies_to: 'material_type', material_type: 'plate', material_names: [], materials_count: 0,
+  thickness_min: null, thickness_max: null, quantity_source: 'position_area_m2', pricing_unit: 'м²', ...extra,
+})
+
+const demoOperationListStatus = [
+  { operation_id: 11, price: 180, unit: 'м.п.', price_origin: 'selected', price_source_name: 'Ручная цена', sources_count: 2, base_prices_count: 0, rule_state: 'automatic', rules: [demoRule({ thickness_min: 16, thickness_max: 18 })], issues: [{ code: 'unit_mismatch', expected: 'м²', actual: 'м.п.' }] },
+  { operation_id: 12, price: 95, unit: 'м.п.', price_origin: 'fallback', price_source_name: 'Медианная цена ваших поставщиков', sources_count: 0, base_prices_count: 4, rule_state: 'automatic', rules: [demoRule({ quantity_source: 'edge_length', pricing_unit: 'м.п.', thickness_min: 0.4, thickness_max: 2 })], issues: [] },
+  { operation_id: 13, price: null, unit: null, price_origin: null, price_source_name: null, sources_count: 0, base_prices_count: 0, rule_state: 'automatic', rules: [demoRule({ applies_to: 'material_id', material_names: ['ЛДСП Egger W980 ST2 16 мм', 'МДФ Kronospan 19 мм'], materials_count: 5, quantity_source: 'holes_count', pricing_unit: 'шт.' })], issues: [] },
+  { operation_id: 14, price: null, unit: null, price_origin: null, price_source_name: null, sources_count: 0, base_prices_count: 3, rule_state: 'disabled', rules: [], issues: [] },
+  { operation_id: 15, price: 60, unit: 'м.п.', price_origin: 'selected', price_source_name: 'Прайс цеха', sources_count: 1, base_prices_count: 0, rule_state: 'manual', rules: [], issues: [] },
+]
+
 const demoOperationObservations = [
   {
     id: 501, operation_id: 14, organization_name: 'ООО «Раскрой-Урал»', origin: 'price_list', visibility: 'private', is_own: true,
@@ -1617,6 +1630,8 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
     const filtered = status === 'resolved' ? [] : demoMaterialDimensionFailures
     return { data: filtered, meta: { current_page: 1, last_page: 1, per_page: 5, total: filtered.length } }
   }
+  // Operation 12 is priced from supplier price lists: it has no price source of its own.
+  if (path === '/api/operations/12/price-sources') return []
   if (/^\/api\/operations\/\d+\/price-sources$/.test(path)) return demoOperationPriceSources
   if (/^\/api\/operations\/\d+\/pricing-summary$/.test(path)) {
     const id = Number(path.match(/^\/api\/operations\/(\d+)\/pricing-summary$/)?.[1] ?? 0)
@@ -1624,7 +1639,7 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
     return {
       operation_id: id,
       effective_source: price
-        ? { key: `manual:${id}`, type: 'manual', id: String(id), name: 'Демо-прайс цеха', price, unit: id === 13 ? 'шт.' : 'п.м.', mode: 'selected' }
+        ? { key: `manual:${id}`, type: 'manual', id: String(id), name: id === 12 ? 'Медианная цена ваших поставщиков' : 'Демо-прайс цеха', price, unit: id === 13 ? 'шт.' : 'п.м.', mode: id === 12 ? 'fallback' : 'selected' }
         : null,
       effective_price: price,
     }
@@ -1686,6 +1701,7 @@ export function getDevVisualApiMock(method?: string, url?: string, requestData?:
     return { current_page: 1, data: demoLaborProfiles, per_page: 100, total: demoLaborProfiles.length, last_page: 1 }
   }
   if (path === '/api/operations') return demoOperations
+  if (path === '/api/operations/list-status') return { operations: demoOperationListStatus }
   if (/^\/api\/operations\/\d+\/price-observations$/.test(path)) {
     const id = Number(path.match(/^\/api\/operations\/(\d+)\/price-observations$/)?.[1] ?? 0)
     return {

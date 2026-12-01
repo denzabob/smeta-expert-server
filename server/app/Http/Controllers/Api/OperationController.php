@@ -9,6 +9,7 @@ use App\Models\OperationApplicationRule;
 use App\Models\OperationPrice;
 use App\Models\Project;
 use App\Services\OperationAccessService;
+use App\Services\OperationListStatusService;
 use App\Services\OperationPricingSummaryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,6 +34,17 @@ class OperationController extends Controller
                 }
             ])
             ->get();
+    }
+
+    /**
+     * GET /api/operations/list-status — price, price-base coverage, application
+     * conditions and problems of every operation in the list, in one request.
+     */
+    public function listStatus(Request $request, OperationListStatusService $statuses): JsonResponse
+    {
+        return response()->json([
+            'operations' => $statuses->build((int) $request->user()->id),
+        ]);
     }
 
     public function getCategories()
