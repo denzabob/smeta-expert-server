@@ -13,12 +13,20 @@ import {
 import { getPriceIndicesUserError } from './errors'
 
 describe('Price Indices calculator search', () => {
+  const datasetPublicId = '01900000-0000-7000-8000-000000000002'
+
   it('maps code, text and .АГ to user API filters', () => {
-    expect(resolveUserSeriesSearchFilters('31')).toEqual({ item_code_prefix: '31', page: 1, per_page: 25 })
-    expect(resolveUserSeriesSearchFilters('31.02')).toMatchObject({ item_code_prefix: '31.02' })
-    expect(resolveUserSeriesSearchFilters('05.10.10.101.аг')).toMatchObject({ item_code_prefix: '05.10.10.101.АГ' })
-    expect(resolveUserSeriesSearchFilters(' кухонная\u00a0 мебель ')).toMatchObject({ item_name: 'кухонная мебель' })
-    expect(resolveUserSeriesSearchFilters('я')).toBeNull()
+    expect(resolveUserSeriesSearchFilters('31', datasetPublicId)).toEqual({
+      dataset_public_id: datasetPublicId,
+      item_code_prefix: '31',
+      page: 1,
+      per_page: 25,
+    })
+    expect(resolveUserSeriesSearchFilters('31.02', datasetPublicId)).toMatchObject({ item_code_prefix: '31.02' })
+    expect(resolveUserSeriesSearchFilters('05.10.10.101.аг', datasetPublicId)).toMatchObject({ item_code_prefix: '05.10.10.101.АГ' })
+    expect(resolveUserSeriesSearchFilters(' кухонная\u00a0 мебель ', datasetPublicId)).toMatchObject({ item_name: 'кухонная мебель' })
+    expect(resolveUserSeriesSearchFilters('я', datasetPublicId)).toBeNull()
+    expect(resolveUserSeriesSearchFilters('31', '')).toBeNull()
   })
 
   it('protects results from a stale search response', () => {

@@ -26,18 +26,24 @@ export interface CalculatorQueryState {
   end: string
 }
 
-export function resolveUserSeriesSearchFilters(query: string, page = 1): UserSeriesSearchFilters | null {
+export function resolveUserSeriesSearchFilters(
+  query: string,
+  datasetPublicId: string,
+  page = 1,
+): UserSeriesSearchFilters | null {
+  if (!datasetPublicId) return null
   const normalized = query.trim().replace(/\u00a0/g, ' ').replace(/\s+/gu, ' ')
   if (!normalized) return null
   if (CODE_QUERY.test(normalized)) {
     return {
+      dataset_public_id: datasetPublicId,
       item_code_prefix: normalized.toUpperCase(),
       page,
       per_page: 25,
     }
   }
   if (normalized.length < 2) return null
-  return { item_name: normalized, page, per_page: 25 }
+  return { dataset_public_id: datasetPublicId, item_name: normalized, page, per_page: 25 }
 }
 
 export function createLatestRequestGuard() {

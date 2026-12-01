@@ -1,6 +1,7 @@
 import api from '@/api/axios'
 import type { AxiosInstance } from 'axios'
 import type {
+  AvailableStatisticalDataset,
   PriceIndicesCapabilitiesResponse,
   StatisticalCalculationInput,
   StatisticalCalculationResult,
@@ -18,6 +19,11 @@ export async function fetchPriceIndicesCapabilities(): Promise<PriceIndicesCapab
 
 export function createPriceIndicesApi(client: AxiosInstance = api) {
   return {
+    async listAvailableDatasets(): Promise<AvailableStatisticalDataset[]> {
+      const response = await client.get<{ data: AvailableStatisticalDataset[] }>('/api/indices/datasets')
+      return response.data.data
+    },
+
     async searchSeries(filters: UserSeriesSearchFilters): Promise<UserStatisticalSeriesSearchResponse> {
       const response = await client.get<UserStatisticalSeriesSearchResponse>('/api/indices/series', {
         params: filters,

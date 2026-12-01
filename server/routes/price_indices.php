@@ -9,6 +9,7 @@ use App\Domain\PriceIndices\Http\Controllers\SourceFileAdminController;
 use App\Domain\PriceIndices\Http\Controllers\SourceFileImportAdminController;
 use App\Domain\PriceIndices\Http\Controllers\StatisticalImportAdminController;
 use App\Domain\PriceIndices\Http\Controllers\StatisticalImportPreviewAdminController;
+use App\Domain\PriceIndices\Http\Controllers\UserStatisticalDatasetsController;
 use App\Domain\PriceIndices\Http\Controllers\UserStatisticalSeriesController;
 use App\Http\Middleware\EnsureServiceConsoleAccess;
 use Illuminate\Support\Facades\Route;
@@ -60,6 +61,7 @@ Route::prefix('indices')
     ->middleware(['auth:sanctum', 'price_indices.user_access'])
     ->name('price-indices.user.')
     ->group(function () {
+        Route::get('datasets', UserStatisticalDatasetsController::class)->name('datasets.index');
         Route::get('series', [UserStatisticalSeriesController::class, 'index'])->name('series.index');
         Route::get('series/{seriesPublicId}', [UserStatisticalSeriesController::class, 'show'])->name('series.show');
         Route::post('calculate', StatisticalIndexCalculationController::class)->name('calculate');

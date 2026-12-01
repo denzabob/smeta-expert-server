@@ -57,6 +57,12 @@ export interface UserStatisticalSeries {
   }
 }
 
+export interface AvailableStatisticalDataset {
+  public_id: string
+  code: string
+  name: string
+}
+
 export interface PaginatedMeta {
   current_page: number
   from: number | null
@@ -74,7 +80,7 @@ export interface UserStatisticalSeriesSearchResponse {
 }
 
 export interface UserSeriesSearchFilters {
-  dataset_public_id?: string
+  dataset_public_id: string
   item_code?: string
   item_code_prefix?: string
   item_name?: string

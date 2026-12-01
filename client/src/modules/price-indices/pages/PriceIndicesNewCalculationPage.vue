@@ -13,11 +13,16 @@
       <SeriesSearchField
         v-if="!selectedSeries"
         v-model:query="searchQuery"
+        :datasets="availableDatasets"
+        :dataset-id="selectedDatasetId"
+        :datasets-loading="datasetsLoading"
+        :dataset-error="datasetError"
         :items="searchItems"
         :total="searchTotal"
         :loading="searchLoading || seriesDetailLoading"
         :searched="searchPerformed"
         :error="searchError"
+        @update:dataset-id="selectedDatasetId = $event"
         @select="selectSeries"
         @load-more="loadMoreSeries"
       />
@@ -104,6 +109,7 @@ import {
 } from '../calculator'
 import { getPriceIndicesUserError, type PriceIndicesUserError } from '../errors'
 import type {
+  AvailableStatisticalDataset,
   StatisticalCalculationChainItem,
   StatisticalCalculationInput,
   StatisticalCalculationResult,
@@ -123,6 +129,10 @@ const detailGuard = createLatestRequestGuard()
 const calculationGuard = createLatestRequestGuard()
 
 const searchQuery = ref('')
+const availableDatasets = ref<AvailableStatisticalDataset[]>([])
+const selectedDatasetId = ref('')
+const datasetsLoading = ref(false)
+const datasetError = ref('')
 const searchItems = ref<UserStatisticalSeries[]>([])
 const searchTotal = ref(0)
 const searchPage = ref(1)
@@ -173,7 +183,7 @@ const canCalculate = computed(() => {
     && startPeriod.value <= endPeriod.value
 })
 
-watch(searchQuery, () => {
+watch([searchQuery, selectedDatasetId], () => {
   if (searchTimer !== undefined) window.clearTimeout(searchTimer)
   searchGuard.invalidate()
   searchLoading.value = false
@@ -182,7 +192,7 @@ watch(searchQuery, () => {
   searchPage.value = 1
   searchPerformed.value = false
   searchError.value = ''
-  const filters = resolveUserSeriesSearchFilters(searchQuery.value)
+  const filters = resolveUserSeriesSearchFilters(searchQuery.value, selectedDatasetId.value)
   if (!filters) return
   searchTimer = window.setTimeout(() => { void performSearch(1, false) }, 300)
 })
@@ -208,6 +218,7 @@ watch([() => selectedSeries.value?.public_id, startPeriod, endPeriod], () => {
 })
 
 onMounted(async () => {
+  await loadAvailableDatasets()
   const recovered = readCalculatorQuery(route.query)
   if (recovered.series) {
     await restoreSeries(recovered.series, recovered.start, recovered.end)
@@ -223,7 +234,7 @@ onBeforeUnmount(() => {
 })
 
 async function performSearch(page: number, append: boolean) {
-  const filters = resolveUserSeriesSearchFilters(searchQuery.value, page)
+  const filters = resolveUserSeriesSearchFilters(searchQuery.value, selectedDatasetId.value, page)
   if (!filters) return
   const token = searchGuard.next()
   searchLoading.value = true
@@ -241,6 +252,24 @@ async function performSearch(page: number, append: boolean) {
     searchPerformed.value = true
   } finally {
     if (searchGuard.isCurrent(token)) searchLoading.value = false
+  }
+}
+
+async function loadAvailableDatasets() {
+  datasetsLoading.value = true
+  datasetError.value = ''
+  try {
+    availableDatasets.value = await priceIndicesApi.listAvailableDatasets()
+    if (availableDatasets.value.length === 1) {
+      selectedDatasetId.value = availableDatasets.value[0]?.public_id ?? ''
+    }
+  } catch (error) {
+    datasetError.value = getPriceIndicesUserError(
+      error,
+      'Не удалось загрузить список опубликованных наборов данных.',
+    ).message
+  } finally {
+    datasetsLoading.value = false
   }
 }
 

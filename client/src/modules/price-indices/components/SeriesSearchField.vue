@@ -4,6 +4,29 @@
     subtitle="Найдите товар по классификационному коду или наименованию и выберите конкретный статистический ряд."
     variant="outlined"
   >
+    <v-alert v-if="datasetError" type="error" variant="tonal" density="compact" class="mb-4">
+      {{ datasetError }}
+    </v-alert>
+    <v-alert v-else-if="!datasetsLoading && !datasets.length" type="info" variant="tonal" density="compact" class="mb-4">
+      Нет наборов с опубликованными данными. Обратитесь к администратору индексов.
+    </v-alert>
+
+    <v-select
+      :model-value="datasetId || null"
+      :items="datasets"
+      item-title="name"
+      item-value="public_id"
+      label="Опубликованный набор данных"
+      placeholder="Выберите набор"
+      prepend-inner-icon="mdi-database-outline"
+      variant="outlined"
+      :loading="datasetsLoading"
+      :disabled="datasetsLoading || !!datasetError || !datasets.length"
+      :clearable="datasets.length > 1"
+      class="mb-4"
+      @update:model-value="$emit('update:dataset-id', String($event ?? ''))"
+    />
+
     <v-text-field
       :model-value="query"
       label="Код или наименование товара"
@@ -11,6 +34,7 @@
       prepend-inner-icon="mdi-magnify"
       clearable
       autocomplete="off"
+      :disabled="datasetsLoading || !!datasetError || !datasetId || !datasets.length"
       :loading="loading"
       :aria-busy="loading"
       @update:model-value="$emit('update:query', String($event ?? ''))"
@@ -68,10 +92,14 @@
 import { computed } from 'vue'
 import SectionCard from '@/components/layout/SectionCard.vue'
 import { userComparisonLabel, userFrequencyLabel } from '../calculator'
-import type { UserStatisticalSeries } from '../types'
+import type { AvailableStatisticalDataset, UserStatisticalSeries } from '../types'
 
 const props = defineProps<{
   query: string
+  datasets: AvailableStatisticalDataset[]
+  datasetId: string
+  datasetsLoading: boolean
+  datasetError: string
   items: UserStatisticalSeries[]
   total: number
   loading: boolean
@@ -80,11 +108,15 @@ const props = defineProps<{
 }>()
 defineEmits<{
   'update:query': [value: string]
+  'update:dataset-id': [value: string]
   select: [item: UserStatisticalSeries]
   'load-more': []
 }>()
 
 const hint = computed(() => {
+  if (!props.datasetId && props.datasets.length && !props.datasetsLoading && !props.datasetError) {
+    return 'Сначала выберите опубликованный набор статистических данных.'
+  }
   const value = props.query.trim()
   if (!value) return 'Для поиска по названию введите минимум 2 символа. Код можно искать с первой цифры.'
   if (!/^\d/u.test(value) && value.length < 2) return 'Введите ещё один символ наименования.'
