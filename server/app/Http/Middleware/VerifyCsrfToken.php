@@ -19,10 +19,6 @@ class VerifyCsrfToken extends Middleware
      * @var array<int, string>
      */
     protected $except = [
-        // Parser service calls /api/materials/fetch without a browser session.
-        // Protected separately via InternalOnlyMiddleware on the relevant routes.
-        'api/materials/fetch',
-
         // External webhook from sms.ru CallCheck — cannot carry a CSRF token.
         'api/auth/phone/callcheck/webhook',
         'api/auth/phone/call/webhook',

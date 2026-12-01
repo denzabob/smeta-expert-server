@@ -20,7 +20,8 @@ class ServiceConsoleAccessTest extends TestCase
 
     public function test_only_owner_can_open_administration_and_parser_settings(): void
     {
-        config(['price_indices.enabled' => true]);
+        // The parser is frozen by default; its owner gate still applies when enabled.
+        config(['price_indices.enabled' => true, 'parser.enabled' => true]);
         $this->getJson('/api/admin/chat/profile')->assertUnauthorized();
         $this->getJson('/api/parsing/settings')->assertUnauthorized();
         $this->getJson('/api/indices/admin/datasets')->assertUnauthorized();

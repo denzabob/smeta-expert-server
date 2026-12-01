@@ -75,6 +75,7 @@ use App\Http\Controllers\Api\IdeaController;
 use App\Http\Controllers\Api\VoteController;
 use App\Http\Controllers\ProjectImportController;
 use App\Http\Middleware\EnsureServiceConsoleAccess;
+use App\Http\Middleware\EnsureParserEnabled;
 use App\Http\Middleware\InternalOnlyMiddleware;
 
 use App\Http\Controllers\Api\MaterialCatalogController;
@@ -138,17 +139,16 @@ Route::post('email/resend-verification', [EmailVerificationController::class, 'r
 // ========== Hidden Billing Provider Webhooks ==========
 Route::post('billing/webhooks/{provider}', [BillingWebhookController::class, 'handle']);
 
-Route::post('/parser/materials', [ParserMaterialController::class, 'store']);
-Route::post('/parser/materials/batch', [ParserMaterialController::class, 'storeBatch']);
-Route::get('/parser/materials/{article}', [ParserMaterialController::class, 'show']);
-
-// Публичный эндпоинт для получения данных по URL (без авторизации)
-// CSRF исключен в App\Http\Middleware\VerifyCsrfToken
-Route::post('materials/fetch', [MaterialController::class, 'fetchByUrl']);
+// Парсер заморожен (PARSER_ENABLED=false): все его маршруты отвечают 404.
+Route::middleware(EnsureParserEnabled::class)->group(function () {
+    Route::post('/parser/materials', [ParserMaterialController::class, 'store']);
+    Route::post('/parser/materials/batch', [ParserMaterialController::class, 'storeBatch']);
+    Route::get('/parser/materials/{article}', [ParserMaterialController::class, 'show']);
+});
 
 // ========== Парсинг API (Защищены InternalOnlyMiddleware) ==========
 // Internal callback endpoint для Python parser
-Route::middleware(InternalOnlyMiddleware::class)->group(function () {
+Route::middleware([EnsureParserEnabled::class, InternalOnlyMiddleware::class])->group(function () {
     Route::post('/internal/parser/callback', [ParserCallbackController::class, 'handle']);
     Route::post('/internal/parser/screenshot', [ParserScreenshotController::class, 'handle']);
     
@@ -267,6 +267,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('materials/catalog/{id}', [MaterialCatalogController::class, 'updateMaterial']);
     Route::get('materials/search', [MaterialController::class, 'search']);
     Route::post('materials/parse-by-url', [MaterialCatalogController::class, 'parseByUrl']);
+    // Автозаполнение материала по ссылке: сервер сам загружает страницу, поэтому только
+    // для вошедших пользователей и с ограничением частоты.
+    Route::post('materials/fetch', [MaterialController::class, 'fetchByUrl'])
+        ->middleware('throttle:20,1');
     Route::post('materials/check-domain', [MaterialCatalogController::class, 'checkDomain']);
     Route::post('materials/merge', [MaterialCatalogController::class, 'merge']);
 
@@ -553,9 +557,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('imports/{importSession}', [ProjectImportController::class, 'destroy']);
     
     // Состояние сессии читает также фоновый процесс парсера.
-    Route::get('parsing/sessions/{session}/state', [ParsingController::class, 'getState']);
+    Route::get('parsing/sessions/{session}/state', [ParsingController::class, 'getState'])
+        ->middleware(EnsureParserEnabled::class);
 
-    Route::middleware(EnsureServiceConsoleAccess::class)->group(function () {
+    Route::middleware([EnsureServiceConsoleAccess::class, EnsureParserEnabled::class])->group(function () {
         // ========== Парсинг API ==========
         Route::apiResource('parsing/sessions', ParsingController::class);
 

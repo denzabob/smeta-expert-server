@@ -19,6 +19,7 @@ import AppShell from '@/layouts/AppShell.vue'
 import ParserLayout from '@/layouts/ParserLayout.vue'
 import DetailTypesView from "@/views/DetailTypesView.vue"
 import { parserRoutes } from './parser'
+import { PARSER_ENABLED } from '@/config/features'
 import { canAccessServiceConsole } from '@/utils/serviceAccess'
 
 
@@ -375,13 +376,15 @@ const router = createRouter({
         }
       ]
     },
-    // Parser module with separate layout
-    {
-      path: '/parser',
-      component: ParserLayout,
-      meta: { requiresAuth: true, requiresAdmin: true },
-      children: parserRoutes
-    }
+    // Parser module with separate layout. While the parser is frozen, old links lead to projects.
+    PARSER_ENABLED
+      ? {
+          path: '/parser',
+          component: ParserLayout,
+          meta: { requiresAuth: true, requiresAdmin: true },
+          children: parserRoutes
+        }
+      : { path: '/parser/:pathMatch(.*)*', redirect: '/projects' }
   ]
 })
 

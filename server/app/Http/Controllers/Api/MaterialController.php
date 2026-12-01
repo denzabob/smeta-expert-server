@@ -104,18 +104,18 @@ class MaterialController extends Controller
 
         Log::info('materials.fetchByUrl.start', ['raw' => $data['source_url'], 'normalized' => $normalizedUrl]);
 
-        $existing = Material::whereNotNull('source_url')
-            ->get()
-            ->first(function (Material $material) use ($normalizedUrl) {
-                return $this->normalizeUrl((string) $material->source_url) === $normalizedUrl;
-            });
+        $existing = $this->findVisibleMaterialByUrl($normalizedUrl, (int) $request->user()->id);
 
         if ($existing) {
             Log::info('materials.fetchByUrl.hit_db', ['id' => $existing->id]);
             return response()->json([
                 'source' => 'database',
                 'normalized_url' => $normalizedUrl,
-                'material' => $existing,
+                // Only what the form is filled with: no owner or service fields.
+                'material' => $existing->only([
+                    'id', 'name', 'article', 'type', 'unit', 'price_per_unit', 'source_url',
+                    'last_price_screenshot_path', 'is_active', 'version',
+                ]),
             ]);
         }
 
@@ -137,6 +137,30 @@ class MaterialController extends Controller
             ],
             'message' => $suggested['message'],
         ]);
+    }
+
+    /**
+     * Material with the same normalized source URL that the user may see: their own
+     * first, then public, curated and system parser materials.
+     */
+    private function findVisibleMaterialByUrl(string $normalizedUrl, int $userId): ?Material
+    {
+        $host = parse_url($normalizedUrl, PHP_URL_HOST);
+
+        return Material::query()
+            ->whereNotNull('source_url')
+            ->when($host, fn ($query) => $query->where('source_url', 'like', '%' . addcslashes($host, '%_\\') . '%'))
+            ->where(function ($query) use ($userId) {
+                $query->where('user_id', $userId)
+                    ->orWhereIn('visibility', [Material::VISIBILITY_PUBLIC, Material::VISIBILITY_CURATED])
+                    ->orWhere(function ($system) {
+                        $system->whereNull('user_id')->where('origin', 'parser');
+                    });
+            })
+            ->orderByRaw('CASE WHEN user_id = ? THEN 0 ELSE 1 END', [$userId])
+            ->orderBy('id')
+            ->cursor()
+            ->first(fn (Material $material) => $this->normalizeUrl((string) $material->source_url) === $normalizedUrl);
     }
 
     /**
@@ -817,7 +841,7 @@ class MaterialController extends Controller
                     'browser_error' => $browserError,
                 ]);
                 $result['status'] = 'fetch_failed';
-                $result['message'] = 'Ошибка при загрузке страницы: ' . $e->getMessage() . '. Browser fallback: ' . $browserError;
+                $result['message'] = 'Не удалось загрузить страницу. Проверьте ссылку или заполните данные вручную.';
             }
         }
 
