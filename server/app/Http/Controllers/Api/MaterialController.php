@@ -8,8 +8,10 @@ use App\Models\MaterialPriceHistory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use App\Support\Url\BlockedUrlException;
+use App\Support\Url\PublicPageDownloader;
+use App\Support\Url\PublicUrlGuard;
 use App\Services\UrlNormalizer;
 use App\Services\MaterialDimensionParser;
 use App\Services\Material\EdgeMaterialNormalizer;
@@ -800,6 +802,13 @@ class MaterialController extends Controller
         ];
 
         try {
+            // Neither the HTTP request nor the browser may open internal addresses.
+            app(PublicUrlGuard::class)->inspect($url);
+        } catch (BlockedUrlException $e) {
+            return $this->blockedUrlResult($result, $url, $e);
+        }
+
+        try {
             // Сначала пробуем обычный HTTP запрос
             $html = $this->fetchWithHttp($url);
             
@@ -823,6 +832,9 @@ class MaterialController extends Controller
             }
 
             $result = $this->extractFieldsFromHtml($html, $result, $url);
+        } catch (BlockedUrlException $e) {
+            // A redirect to a forbidden address or an oversized page: no browser retry.
+            return $this->blockedUrlResult($result, $url, $e);
         } catch (\Throwable $e) {
             Log::warning('http.failed_trying_browser', [
                 'url' => $url,
@@ -844,6 +856,16 @@ class MaterialController extends Controller
                 $result['message'] = 'Не удалось загрузить страницу. Проверьте ссылку или заполните данные вручную.';
             }
         }
+
+        return $result;
+    }
+
+    private function blockedUrlResult(array $result, string $url, BlockedUrlException $e): array
+    {
+        Log::warning('materials.fetch.blocked_url', ['url' => $url, 'reason' => $e->reason]);
+
+        $result['status'] = 'fetch_failed';
+        $result['message'] = 'Эта ссылка не может быть загружена. Укажите адрес страницы в интернете (http или https).';
 
         return $result;
     }
@@ -911,7 +933,7 @@ class MaterialController extends Controller
      */
     private function fetchWithHttp(string $url): string
     {
-        $client = Http::timeout(12)->withHeaders([
+        $headers = [
             'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
             'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
             'Accept-Language' => 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7',
@@ -928,19 +950,23 @@ class MaterialController extends Controller
             'Referer' => 'https://www.google.com/',
             'DNT' => '1',
             'Cache-Control' => 'max-age=0',
-        ])->withOptions([
+        ];
+        $options = [
             // Some supplier CDNs terminate TLS/HTTP2 abruptly; use conservative transport settings.
             'version' => CURL_HTTP_VERSION_1_1,
             'curl' => [
                 CURLOPT_SSLVERSION => CURL_SSLVERSION_TLSv1_2,
             ],
-        ]);
+        ];
+        $downloader = app(PublicPageDownloader::class);
 
         try {
-            $response = $client->get($url);
+            $response = $downloader->get($url, $headers, $options);
+        } catch (BlockedUrlException $e) {
+            throw $e;
         } catch (\Throwable $e) {
             // Повтор с отключенной проверкой TLS
-            $response = $client->withoutVerifying()->get($url);
+            $response = $downloader->get($url, $headers, $options, verifyTls: false);
         }
 
         if (!$response->ok()) {

@@ -228,7 +228,8 @@ class MaterialParseService
                     'missing_fields' => ['name', 'article', 'price_per_unit'],
                     'domain_supported' => false,
                 ],
-                'message' => 'Ошибка парсинга: ' . $e->getMessage(),
+                // The error text names internal hosts and tables: it stays in the log.
+                'message' => 'Не удалось разобрать страницу. Проверьте ссылку или заполните данные вручную.',
             ];
         }
     }

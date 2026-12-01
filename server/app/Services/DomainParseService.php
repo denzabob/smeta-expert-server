@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\ParserSupplierCollectProfile;
+use App\Support\Url\BlockedUrlException;
+use App\Support\Url\PublicUrlGuard;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 
@@ -75,6 +77,19 @@ class DomainParseService
             ];
         }
 
+        try {
+            // The browser follows redirects itself, so this checks the requested address only.
+            app(PublicUrlGuard::class)->inspect($url);
+        } catch (BlockedUrlException $e) {
+            Log::warning('DomainParseService: URL is not allowed', ['url' => $url, 'reason' => $e->reason]);
+
+            return [
+                'success' => false,
+                'data' => null,
+                'message' => 'Эта ссылка не может быть загружена',
+            ];
+        }
+
         $selectorsJson = json_encode($selectors, JSON_UNESCAPED_UNICODE);
 
         try {
@@ -128,7 +143,7 @@ class DomainParseService
             return [
                 'success' => false,
                 'data' => null,
-                'message' => 'Ошибка парсинга: ' . $e->getMessage(),
+                'message' => 'Не удалось извлечь данные со страницы',
             ];
         }
     }
