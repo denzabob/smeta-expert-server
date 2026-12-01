@@ -59,6 +59,11 @@ final class PublicPriceIndexUrl
         return $this->publicBaseUrl().$this->families->get(PublicIndexFamilyRegistry::CONSUMER_PRICES)->landingPath;
     }
 
+    public function inflation(): string
+    {
+        return $this->publicBaseUrl().'/inflation/';
+    }
+
     public function sitemap(): string
     {
         return $this->publicBaseUrl().'/sitemap.xml';

@@ -8,6 +8,7 @@ use App\Domain\PriceIndices\Http\Controllers\PublicIndexFamilyController;
 use App\Domain\PriceIndices\Http\Controllers\PublicIndexProductsController;
 use App\Domain\PriceIndices\Http\Controllers\PublicIndexRobotsController;
 use App\Domain\PriceIndices\Http\Controllers\PublicIndexSitemapController;
+use App\Domain\PriceIndices\Http\Controllers\PublicInflationController;
 use App\Domain\PriceIndices\Http\Middleware\CachePublicIndexResponse;
 use App\Domain\PriceIndices\Http\Middleware\EnsurePublicCalculationJsonTransport;
 use App\Http\Controllers\PublicPriceFileController;
@@ -40,6 +41,7 @@ if ($priceIndicesPublicHost !== '') {
                     ->name('consumer-prices.detail');
                 Route::get('/sitemap.xml', PublicIndexSitemapController::class)->name('sitemap');
                 Route::get('/robots.txt', PublicIndexRobotsController::class)->name('robots');
+                Route::get('/inflation', PublicInflationController::class)->name('inflation');
                 Route::get('/{slug}', PublicIndexDetailController::class)
                     ->where('slug', '[a-z0-9]+(?:-[a-z0-9]+)*')
                     ->defaults('family', PublicIndexFamilyRegistry::PRODUCER_PRICES)

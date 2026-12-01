@@ -6,6 +6,12 @@
             @if ($lastModifiedAt)<lastmod>{{ $lastModifiedAt->toAtomString() }}</lastmod>@endif
         </url>
     @endforeach
+    @if ($inflationEntry)
+        <url>
+            <loc>{{ $urls->inflation() }}</loc>
+            <lastmod>{{ $inflationEntry->generated_at->toAtomString() }}</lastmod>
+        </url>
+    @endif
 @foreach ($entries as $entry)
     <url>
         <loc>{{ $urls->detailForPage($entry) }}</loc>

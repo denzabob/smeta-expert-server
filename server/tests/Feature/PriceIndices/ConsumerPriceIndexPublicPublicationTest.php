@@ -25,6 +25,40 @@ class ConsumerPriceIndexPublicPublicationTest extends TestCase
         config()->set('app.url', 'https://app.test');
     }
 
+    public function test_inflation_summary_uses_published_months_and_skips_incomplete_periods(): void
+    {
+        $fixture = $this->consumerPublicFamilyFixture();
+        $page = $fixture['pages']['all_items_and_services'];
+        $observations = DB::table('statistical_observations')
+            ->where('import_id', $page->import_id)
+            ->where('series_id', $page->series_id);
+
+        (clone $observations)->where('period_start', '2025-11-01')->update(['value' => '103']);
+
+        $this->get('https://indices.test/inflation/')->assertOk()
+            ->assertSee('<link rel="canonical" href="https://indices.test/inflation/">', false)
+            ->assertSeeInOrder([
+                'За месяц', '−1,00 %', 'июнь 2026',
+                'Год к году', '+5,05 %', 'июль 2025',
+                'С начала 2026 года', '+1,99 %', 'декабрь 2025',
+            ])
+            ->assertSee('https://rosstat.gov.ru/statistics/price');
+        $this->get('https://indices.test/consumer-prices/')->assertOk()
+            ->assertSee('href="https://indices.test/inflation/"', false);
+        $this->get('https://indices.test/sitemap.xml')->assertOk()
+            ->assertSee('<loc>https://indices.test/inflation/</loc>', false);
+        $this->get('https://app.test/inflation/')->assertNotFound();
+
+        (clone $observations)->where('period_start', '2025-11-01')->delete();
+
+        $this->get('https://indices.test/inflation/')->assertOk()
+            ->assertSeeInOrder([
+                'За месяц', '−1,00 %',
+                'Год к году', 'Недостаточно данных',
+                'С начала 2026 года', '+1,99 %',
+            ]);
+    }
+
     public function test_cpi_is_a_family_safe_publication_with_full_history_search_and_calculation(): void
     {
         $ppi = $this->publicSeoFixture();
