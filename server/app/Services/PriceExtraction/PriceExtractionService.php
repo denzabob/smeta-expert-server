@@ -142,6 +142,10 @@ class PriceExtractionService
             // Read after the lock, so parts finished by other workers are visible. The parts
             // are not locked: a worker saving rows holds its part and needs this row.
             $statuses = $extraction->parts()->pluck('status');
+            // A page still being captured, or one whose capture failed, has no parts yet.
+            if ($statuses->isEmpty()) {
+                return;
+            }
             $pending = $statuses->filter(fn ($s) => $s === PriceExtractionPart::STATUS_PENDING)->count();
             $running = $statuses->contains(PriceExtractionPart::STATUS_PROCESSING);
 
@@ -168,7 +172,7 @@ class PriceExtractionService
         }, 3);
     }
 
-    private function dispatchParts(PriceExtraction $extraction): void
+    public function dispatchParts(PriceExtraction $extraction): void
     {
         foreach ($extraction->parts()->get() as $part) {
             try {
@@ -205,8 +209,13 @@ class PriceExtractionService
         );
     }
 
-    /** Nothing starts unless the whole request fits into the remaining limit. */
-    private function assertTokensAvailable(User $user, array $parts, int $maxOutputTokens): void
+    /**
+     * Nothing starts unless the whole request fits into the remaining limit.
+     *
+     * @param list<array{input_tokens:int}> $parts
+     * @throws PriceExtractionException
+     */
+    public function assertTokensAvailable(User $user, array $parts, int $maxOutputTokens): void
     {
         $required = array_sum(array_column($parts, 'input_tokens')) + count($parts) * $maxOutputTokens;
         $balance = $this->meter->balance((int) $user->id);

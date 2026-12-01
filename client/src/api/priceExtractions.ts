@@ -6,6 +6,18 @@ export type ExtractionStatus = 'queued' | 'processing' | 'completed' | 'partial'
 export type PartStatus = 'pending' | 'processing' | 'done' | 'empty' | 'failed'
 export type Verification = 'confirmed' | 'mismatch' | 'not_found' | 'unverifiable'
 export type RowDecision = 'pending' | 'accepted' | 'rejected'
+/** Откуда читаются цены: таблица, скриншоты или веб-страница, снятая сервером. */
+export type SourceKind = 'table' | 'images' | 'url'
+
+/** Веб-страница как источник. */
+export interface ExtractionPage {
+  source_url: string
+  final_url: string | null
+  title: string | null
+  captured_at: string | null
+  /** Часть страницы не попала в снимки и не распознавалась. */
+  truncated: boolean
+}
 
 export interface ExtractionSource {
   id: number
@@ -56,8 +68,12 @@ export interface ExtractionRow extends ExtractionRowValues {
 export interface Extraction {
   id: number
   status: ExtractionStatus
-  source_kind: 'table' | 'images'
+  source_kind: SourceKind
   sheet_name: string | null
+  page: ExtractionPage | null
+  /** Причина отказа до обращения к модели (например, страницу не удалось открыть). */
+  error_code: string | null
+  error_message: string | null
   created_at: string | null
   finished_at: string | null
   price_import_id: number | null
@@ -72,7 +88,7 @@ export interface Extraction {
 export interface ExtractionSummary {
   id: number
   status: ExtractionStatus
-  source_kind: 'table' | 'images'
+  source_kind: SourceKind
   files: string[]
   rows_count: number
   accepted_count: number
@@ -140,6 +156,12 @@ export async function createExtraction(files: File[], sheetIndex = 0): Promise<E
     headers: { 'Content-Type': undefined },
     timeout: 120000,
   })
+  return data.extraction as Extraction
+}
+
+/** Сервер сам снимет страницу в очереди; состояние читается как у файлов. */
+export async function createExtractionFromUrl(url: string): Promise<Extraction> {
+  const { data } = await api.post('/api/price-extractions', { url })
   return data.extraction as Extraction
 }
 

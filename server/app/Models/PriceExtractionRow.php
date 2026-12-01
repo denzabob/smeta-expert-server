@@ -60,6 +60,11 @@ class PriceExtractionRow extends Model
         'decision' => self::DECISION_PENDING,
     ];
 
+    public function extraction(): BelongsTo
+    {
+        return $this->belongsTo(PriceExtraction::class, 'extraction_id');
+    }
+
     public function source(): BelongsTo
     {
         return $this->belongsTo(PriceExtractionSource::class, 'source_id');
@@ -95,9 +100,11 @@ class PriceExtractionRow extends Model
         if ($this->edited_price !== null) {
             $notes[] = "Цена исправлена вручную: распознано «{$this->price_text}».";
         } elseif ($this->confirmed_unverified) {
+            $page = $this->extraction?->source_kind === PriceExtraction::KIND_URL;
             $notes[] = $this->verification === self::VERIFICATION_NOT_FOUND
-                ? 'Цена не найдена в тексте файла автоматической проверкой и подтверждена пользователем.'
-                : 'Соответствие цены строке файла подтверждено пользователем.';
+                ? 'Цена не найдена в тексте ' . ($page ? 'страницы' : 'файла')
+                    . ' автоматической проверкой и подтверждена пользователем.'
+                : 'Соответствие цены строке ' . ($page ? 'страницы' : 'файла') . ' подтверждено пользователем.';
         }
 
         if ($this->edited_unit !== null) {

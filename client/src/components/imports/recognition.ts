@@ -6,6 +6,7 @@ import type {
   ExtractionStatus,
   RowChange,
   RowDecision,
+  SourceKind,
   Verification,
 } from '@/api/priceExtractions'
 import { formatNumber } from '@/utils/numberFormat'
@@ -70,6 +71,19 @@ export function withPasted(selected: File[], pasted: Blob[]): { files: File[]; p
   return problem ? refuse(problem) : { files, problem: null }
 }
 
+/** «2026-12-01 10:05:00» с сервера → «01.12.2026 10:05», без пересчёта часовых поясов. */
+export function formatDateTime(value: string): string {
+  const parts = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(value)
+  return parts ? `${parts[3]}.${parts[2]}.${parts[1]} ${parts[4]}` : value
+}
+
+/** Почему ссылку нельзя отправить; null — можно. Сервер проверяет адрес сам и строже. */
+export function pageUrlProblem(url: string): string | null {
+  return /^(https?:\/\/)?[^\s/:]+\.[^\s/]+(\/\S*)?$/i.test(url.trim())
+    ? null
+    : 'Введите ссылку на страницу, например https://site.ru/price'
+}
+
 export function isRunning(status: ExtractionStatus): boolean {
   return status === 'queued' || status === 'processing'
 }
@@ -88,7 +102,9 @@ export function statusColor(status: ExtractionStatus): string {
   return { queued: 'info', processing: 'info', completed: 'success', partial: 'warning', failed: 'error' }[status]
 }
 
-export function verificationLabel(verification: Verification): string {
+export function verificationLabel(verification: Verification, kind: SourceKind = 'table'): string {
+  if (kind === 'url' && verification === 'confirmed') return 'Совпадает с текстом страницы'
+  if (kind === 'url' && verification === 'not_found') return 'Цены нет на странице'
   return {
     confirmed: 'Совпадает с файлом',
     mismatch: 'Сверьте строку',

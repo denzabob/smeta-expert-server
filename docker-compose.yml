@@ -121,13 +121,18 @@ services:
       - smeta-network
 
   # AI price recognition. --timeout stays below the queue connection's retry_after (600).
+  # Web pages are captured here with parser/capture_page.py and the shared browsers.
   price-extraction-worker:
     image: smeta-expert-runtime:latest
     restart: unless-stopped
     stop_grace_period: 45s
+    environment:
+      PLAYWRIGHT_BROWSERS_PATH: /root/.cache/ms-playwright
     volumes:
       - ./server:/var/www/html
+      - ./parser:/var/www/html/parser:ro
       - ./storage/app/public:/var/www/html/storage/app/public
+      - playwright_browsers:/root/.cache/ms-playwright
     working_dir: /var/www/html
     command: php artisan queue:work price-extraction --queue=price-extraction --sleep=3 --tries=1 --timeout=420 --max-time=3600
     depends_on:

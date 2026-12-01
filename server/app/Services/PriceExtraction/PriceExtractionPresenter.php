@@ -25,7 +25,21 @@ class PriceExtractionPresenter
         'queue_unavailable' => 'Не удалось поставить задачу в очередь. Повторите позже.',
         'interrupted' => 'Распознавание прервалось. Повторите.',
         'internal' => 'Не удалось распознать эту часть.',
+        // A web page as the source.
+        'url_not_allowed' => 'Эту ссылку открыть нельзя. Нужна обычная ссылка на публичную страницу, начинающаяся с http или https.',
+        'page_unreachable' => 'Не удалось открыть сайт. Проверьте ссылку или повторите позже.',
+        'blocked_by_site' => 'Сайт не отдаёт страницу автоматически. Сделайте скриншот и загрузите его.',
+        'page_status' => 'Страница не найдена или сайт ответил ошибкой. Проверьте ссылку.',
+        'page_timeout' => 'Страница загружалась слишком долго. Повторите или загрузите скриншот.',
+        'empty_page' => 'На странице не нашлось текста. Сделайте скриншот и загрузите его.',
+        'capture_failed' => 'Не удалось сделать снимок страницы. Повторите позже или загрузите скриншот.',
+        'storage_full' => 'В хранилище не хватает места для снимка страницы.',
     ];
+
+    public static function message(string $code): string
+    {
+        return self::ERRORS[$code] ?? self::ERRORS['internal'];
+    }
 
     /** A line of the list of recognitions; expects sources and rows_count / accepted_count. */
     public function summary(PriceExtraction $extraction): array
@@ -34,7 +48,10 @@ class PriceExtractionPresenter
             'id' => $extraction->id,
             'status' => $extraction->status,
             'source_kind' => $extraction->source_kind,
-            'files' => $extraction->sources->pluck('original_filename')->all(),
+            // A captured page is listed by its address.
+            'files' => $extraction->source_kind === PriceExtraction::KIND_URL
+                ? [$extraction->final_url ?? $extraction->source_url]
+                : $extraction->sources->pluck('original_filename')->all(),
             'rows_count' => (int) $extraction->rows_count,
             'accepted_count' => (int) $extraction->accepted_count,
             'price_import_id' => $extraction->price_import_id,
@@ -55,6 +72,16 @@ class PriceExtractionPresenter
             'status' => $extraction->status,
             'source_kind' => $extraction->source_kind,
             'sheet_name' => $extraction->sheet_name,
+            'page' => $extraction->source_kind !== PriceExtraction::KIND_URL ? null : [
+                'source_url' => $extraction->source_url,
+                'final_url' => $extraction->final_url,
+                'title' => $extraction->page_title,
+                'captured_at' => $extraction->captured_at?->toDateTimeString(),
+                'truncated' => (bool) $extraction->page_truncated,
+            ],
+            // Why a request failed before any model call; failures of parts are in "parts".
+            'error_code' => $extraction->error_code,
+            'error_message' => $extraction->error_code === null ? null : self::message($extraction->error_code),
             'created_at' => $extraction->created_at?->toDateTimeString(),
             'finished_at' => $extraction->finished_at?->toDateTimeString(),
             'price_import_id' => $extraction->price_import_id,

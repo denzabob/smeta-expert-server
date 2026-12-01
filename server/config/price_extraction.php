@@ -27,6 +27,20 @@ return [
     'default_max_output_tokens' => 8000,
     'max_rows_per_part' => 400,
 
+    // A web page as a source (parser/capture_page.py): the snapshot and its text become
+    // the evidence of the prices.
+    'page' => [
+        'max_screens' => 5,
+        'max_lines' => 300,
+        'max_chars' => 60000,
+        // Seconds the browser may spend on the page, and the limit of the whole process.
+        'timeout' => 60,
+        'process_timeout' => 90,
+        // Captures one user may have waiting or running at the same time.
+        'max_active_per_user' => 2,
+        'browsers_path' => env('PLAYWRIGHT_BROWSERS_PATH', '/root/.cache/ms-playwright'),
+    ],
+
     // request_timeout x 2 attempts < job_timeout < the connection's retry_after (600).
     'request_timeout' => 180,
     'job_timeout' => 420,

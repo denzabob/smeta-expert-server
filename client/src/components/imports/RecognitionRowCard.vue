@@ -10,7 +10,7 @@
     @click="emit('focus-source')"
   >
     <header class="recognition-row__head">
-      <StatusChip :label="verificationLabel(row.verification)" :color="verificationColor(row.verification)" size="x-small" />
+      <StatusChip :label="verificationLabel(row.verification, sourceKind)" :color="verificationColor(row.verification)" size="x-small" />
       <StatusChip v-if="row.decision === 'accepted'" label="Принято" color="success" icon="mdi-check" size="x-small" />
       <StatusChip v-else-if="row.decision === 'rejected'" label="Отклонено" color="grey" icon="mdi-close" size="x-small" />
       <span v-if="sourceLabel" class="recognition-row__where">{{ sourceLabel }}</span>
@@ -59,7 +59,8 @@
 
     <p v-if="row.correction_note" class="recognition-row__correction">{{ row.correction_note }}</p>
     <p v-if="vouching && row.decision !== 'rejected'" class="recognition-row__warning">
-      Проверка не нашла эту цену в указанной строке. Сверьте с файлом: приняв строку, вы подтверждаете цену сами.
+      Проверка не нашла эту цену в указанной строке. Сверьте с {{ sourceKind === 'url' ? 'снимком страницы' : 'файлом' }}:
+      приняв строку, вы подтверждаете цену сами.
     </p>
     <p v-if="problem" class="recognition-row__error" role="alert">{{ problem }}</p>
 
@@ -110,7 +111,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import type { ExtractionRow, RowChange, RowDecision } from '@/api/priceExtractions'
+import type { ExtractionRow, RowChange, RowDecision, SourceKind } from '@/api/priceExtractions'
 import AppNumberField from '@/components/layout/AppNumberField.vue'
 import StatusChip from '@/components/layout/StatusChip.vue'
 import {
@@ -131,6 +132,7 @@ const props = defineProps<{
   /** Сервер назвал эту строку причиной отказа. */
   flagged?: boolean
   sourceLabel?: string | null
+  sourceKind?: SourceKind
 }>()
 
 const emit = defineEmits<{

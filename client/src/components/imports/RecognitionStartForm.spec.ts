@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
   createExtraction: vi.fn(),
+  createExtractionFromUrl: vi.fn(),
   getAiTokenBalance: vi.fn(),
   listSheetNames: vi.fn(),
 }))
@@ -18,6 +19,13 @@ vi.mock('vuetify/components/VFileInput', () => ({
 }))
 vi.mock('vuetify/components/VBtn', () => ({
   VBtn: { emits: ['click'], template: '<button @click="$emit(\'click\')"><slot /></button>' },
+}))
+vi.mock('vuetify/components/VTextField', () => ({
+  VTextField: {
+    props: ['modelValue', 'errorMessages'],
+    emits: ['update:modelValue'],
+    template: '<div><input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" /><em v-for="m in errorMessages" :key="m">{{ m }}</em></div>',
+  },
 }))
 vi.mock('vuetify/components/VAlert', () => ({ VAlert: { template: '<div><slot /></div>' } }))
 vi.mock('vuetify/components/VSelect', () => ({ VSelect: { template: '<div />' } }))
@@ -82,6 +90,33 @@ describe('RecognitionStartForm', () => {
     expect(root.textContent).toContain('[Из буфера 1.png][Из буфера 2.png]')
     expect(api.createExtraction.mock.calls[0]![0].map((file: File) => file.name))
       .toEqual(['Из буфера 1.png', 'Из буфера 2.png'])
+  })
+
+  it('sends either a page address or files, never both', async () => {
+    await open()
+    const type = async (value: string) => {
+      const input = root.querySelector('input')!
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+      await settle()
+    }
+
+    await type('не ссылка')
+    expect(await form.value!.submit()).toBeNull()
+    expect(root.textContent).toContain('Введите ссылку на страницу')
+
+    await type(' shop.example.ru/price ')
+    api.createExtractionFromUrl.mockResolvedValue({ id: 3 })
+    expect(await form.value!.submit()).toEqual({ id: 3 })
+    expect(api.createExtractionFromUrl).toHaveBeenCalledWith('shop.example.ru/price')
+
+    paste([screenshot()])
+    await settle()
+    expect(await form.value!.submit()).toBeNull()
+    await settle()
+    expect(root.textContent).toContain('Укажите что-то одно')
+    expect(api.createExtraction).not.toHaveBeenCalled()
+    expect(api.createExtractionFromUrl).toHaveBeenCalledTimes(1)
   })
 
   it('leaves pasted text alone and stops listening when closed', async () => {

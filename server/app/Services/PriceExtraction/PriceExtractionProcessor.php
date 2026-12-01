@@ -139,7 +139,8 @@ class PriceExtractionProcessor
             'timeout' => (int) config('price_extraction.request_timeout'),
         ];
 
-        if ($part->extraction->source_kind === PriceExtraction::KIND_TABLE) {
+        // A table and the text of a web page go to the model as numbered lines.
+        if ($part->input_json !== null) {
             return $this->prompt->tableRequest($part->input_json, $parameters);
         }
 
@@ -156,16 +157,16 @@ class PriceExtractionProcessor
 
     private function store(PriceExtractionPart $part, array $parsed, AiTokenOperation $operation, LLMChatResponse $response): void
     {
-        $rows = $this->verifier->verify(
-            $parsed['rows'],
-            $part->extraction->source_kind === PriceExtraction::KIND_TABLE ? $part->input_json : null,
-        );
+        $rows = $this->verifier->verify($parsed['rows'], $part->input_json);
+        // On a web page a row points to the screenshot that shows its line.
+        $screenSources = $part->input_json['screen_sources'] ?? [];
+        $lineScreens = array_column($part->input_json['lines'] ?? [], 'screen', 'line');
 
         // A provider that reports no usage must not make the call free.
         $promptTokens = $response->promptTokens ?? $part->estimated_input_tokens;
         $completionTokens = $response->completionTokens ?? $this->prompt->estimateText($response->content);
 
-        $stored = DB::transaction(function () use ($part, $parsed, $rows, $operation, $response, $promptTokens, $completionTokens) {
+        $stored = DB::transaction(function () use ($part, $parsed, $rows, $operation, $response, $promptTokens, $completionTokens, $screenSources, $lineScreens) {
             $current = PriceExtractionPart::query()->whereKey($part->id)->lockForUpdate()->first();
             if ($current?->status !== PriceExtractionPart::STATUS_PROCESSING) {
                 return false;
@@ -175,7 +176,7 @@ class PriceExtractionProcessor
                 PriceExtractionRow::create([
                     'extraction_id' => $part->extraction_id,
                     'part_id' => $part->id,
-                    'source_id' => $part->source_id,
+                    'source_id' => $screenSources[$lineScreens[$row['source_line'] ?? 0] ?? 0] ?? $part->source_id,
                     'position' => $index + 1,
                     'name' => $row['name'],
                     'price' => $row['price'],

@@ -13,6 +13,8 @@ class PriceExtraction extends Model
 
     public const KIND_TABLE = 'table';
     public const KIND_IMAGES = 'images';
+    /** A web page: its snapshot and text are captured by the server. */
+    public const KIND_URL = 'url';
 
     public const STATUS_QUEUED = 'queued';
     public const STATUS_PROCESSING = 'processing';
@@ -22,13 +24,18 @@ class PriceExtraction extends Model
     public const STATUS_PARTIAL = 'partial';
     public const STATUS_FAILED = 'failed';
 
-    protected $fillable = ['user_id', 'source_kind', 'status', 'sheet_name', 'finished_at', 'price_import_id', 'confirmed_at'];
+    protected $fillable = [
+        'user_id', 'source_kind', 'status', 'sheet_name', 'finished_at', 'price_import_id', 'confirmed_at',
+        'source_url', 'final_url', 'page_title', 'captured_at', 'page_truncated', 'error_code',
+    ];
 
     protected $casts = [
         'user_id' => 'integer',
         'finished_at' => 'datetime',
         'price_import_id' => 'integer',
         'confirmed_at' => 'datetime',
+        'captured_at' => 'datetime',
+        'page_truncated' => 'boolean',
     ];
 
     public function user(): BelongsTo

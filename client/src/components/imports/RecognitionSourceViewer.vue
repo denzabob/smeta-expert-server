@@ -11,7 +11,7 @@
         :aria-selected="source.id === current?.id"
         @click="emit('select', source.id)"
       >
-        Файл {{ source.position }}
+        {{ tabLabel(source) }}
       </v-btn>
     </div>
 
@@ -45,7 +45,9 @@
         />
       </div>
       <p v-else class="recognition-source__hint">
-        Под каждой строкой показано, из какой строки таблицы взята цена. Весь файл можно скачать.
+        {{ page
+          ? 'Это текст страницы, по нему проверялись цены. Под каждой строкой показано, из какой строки он взят.'
+          : 'Под каждой строкой показано, из какой строки таблицы взята цена. Весь файл можно скачать.' }}
       </p>
     </template>
   </section>
@@ -60,7 +62,14 @@ import { apiErrorText } from './recognition'
 const props = defineProps<{
   sources: ExtractionSource[]
   selectedId: number | null
+  /** Источники — снимки экранов веб-страницы и её текст. */
+  page?: boolean
 }>()
+
+function tabLabel(source: ExtractionSource): string {
+  if (!props.page) return `Файл ${source.position}`
+  return source.mime_type.startsWith('image/') ? `Экран ${source.position}` : 'Текст'
+}
 
 const emit = defineEmits<{ (event: 'select', sourceId: number): void }>()
 

@@ -114,6 +114,12 @@ class PriceExtractionReviewService
                 }
             }
 
+            // The evidence of a captured page is that very page, whatever address was typed.
+            if ($current->source_kind === PriceExtraction::KIND_URL) {
+                $data['source_url'] = $current->final_url;
+                $data['price_date'] = $data['price_date'] ?? $current->captured_at?->toDateString();
+            }
+
             // The first file that gave a price stands for the import; all of them become evidence.
             $primary = $rows->sortBy(fn (PriceExtractionRow $row) => $row->source->position)->first()->source;
 
@@ -153,7 +159,9 @@ class PriceExtractionReviewService
             $current = $this->lockOpenDraft((int) $extraction->id);
 
             // Locking the parts keeps a worker from taking one while it is being removed.
-            if ($current->parts()->lockForUpdate()->pluck('status')->contains(PriceExtractionPart::STATUS_PROCESSING)) {
+            $statuses = $current->parts()->lockForUpdate()->pluck('status');
+            $capturing = $statuses->isEmpty() && $current->status === PriceExtraction::STATUS_PROCESSING;
+            if ($capturing || $statuses->contains(PriceExtractionPart::STATUS_PROCESSING)) {
                 throw new PriceExtractionException('still_processing', 'Дождитесь окончания распознавания.', 409);
             }
 

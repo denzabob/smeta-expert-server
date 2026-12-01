@@ -17,7 +17,16 @@
           </h2>
           <div v-if="extraction" class="recognition-dialog__subtitle">
             <StatusChip :label="statusLabel(extraction.status)" :color="statusColor(extraction.status)" size="x-small" />
-            <span>{{ extraction.sources.map((source) => source.name).join(', ') }}</span>
+            <template v-if="extraction.page">
+              <a
+                class="recognition-dialog__link"
+                :href="extraction.page.final_url ?? extraction.page.source_url"
+                target="_blank"
+                rel="noopener noreferrer"
+              >{{ extraction.page.final_url ?? extraction.page.source_url }}</a>
+              <span v-if="extraction.page.captured_at">Снято {{ formatDateTime(extraction.page.captured_at) }}</span>
+            </template>
+            <span v-else>{{ extraction.sources.map((source) => source.name).join(', ') }}</span>
             <span v-if="extraction.tokens.charged">Списано AI-токенов: {{ formatTokens(extraction.tokens.charged) }}</span>
           </div>
         </div>
@@ -75,12 +84,14 @@
             variant="outlined"
             density="comfortable"
           />
+          <!-- Доказательством служит снятая страница, поэтому её адрес не меняется. -->
           <v-text-field
             v-model="form.source_url"
-            label="Ссылка на прайс или страницу (необязательно)"
+            :label="extraction.page ? 'Снятая страница' : 'Ссылка на прайс или страницу (необязательно)'"
             placeholder="https://"
             variant="outlined"
             density="comfortable"
+            :readonly="Boolean(extraction.page)"
             :error-messages="attempted && urlProblem ? [urlProblem] : []"
           />
           <v-text-field
@@ -97,7 +108,9 @@
             color="primary"
             density="compact"
             hide-details
-            label="Общие цены — видны другим пользователям в базе цен (файл прайса остаётся только у вас)"
+            :label="extraction.page
+              ? 'Общие цены — видны другим пользователям в базе цен вместе со снимком страницы'
+              : 'Общие цены — видны другим пользователям в базе цен (файл прайса остаётся только у вас)'"
           />
           <v-alert v-if="confirmError" type="error" variant="tonal" density="compact">{{ confirmError }}</v-alert>
         </form>
@@ -111,7 +124,10 @@
               color="primary"
               rounded
             />
-            <span>
+            <span v-if="capturing">
+              Снимаем страницу — это занимает до минуты. Можно закрыть окно — работа продолжится.
+            </span>
+            <span v-else>
               Распознано частей: {{ extraction.progress.done + extraction.progress.failed }} из
               {{ extraction.progress.total }}. Можно закрыть окно — распознавание продолжится.
             </span>
@@ -123,6 +139,13 @@
           <v-alert v-if="pollError" type="warning" variant="tonal" density="compact">
             {{ pollError }}
             <v-btn variant="text" size="small" @click="load">Повторить</v-btn>
+          </v-alert>
+
+          <v-alert v-if="extraction.error_message" type="error" variant="tonal" density="compact">
+            {{ extraction.error_message }}
+          </v-alert>
+          <v-alert v-if="extraction.page?.truncated" type="info" variant="tonal" density="compact">
+            Страница снята не полностью: распознаётся только то, что видно на снимках.
           </v-alert>
 
           <v-alert
@@ -141,7 +164,9 @@
           <AppStateBlock
             v-if="!running && extraction.rows.length === 0"
             title="Строки с ценами не получены"
-            description="Проверьте, что в файле есть названия и цены, и запустите распознавание ещё раз. Этот черновик можно удалить."
+            :description="extraction.page
+              ? 'Проверьте, что на странице видны названия и цены, или загрузите скриншот. Этот черновик можно удалить.'
+              : 'Проверьте, что в файле есть названия и цены, и запустите распознавание ещё раз. Этот черновик можно удалить.'"
             icon="mdi-text-box-search-outline"
           />
 
@@ -162,6 +187,7 @@
                 v-if="!smAndDown || showSource"
                 :sources="extraction.sources"
                 :selected-id="selectedSourceId"
+                :page="Boolean(extraction.page)"
                 @select="selectedSourceId = $event"
               />
             </div>
@@ -191,6 +217,7 @@
                 :busy="bulkBusy || busyRows.has(row.id)"
                 :flagged="flaggedRows.has(row.id)"
                 :source-label="sourceLabel(row.source_id)"
+                :source-kind="extraction.source_kind"
                 @update:draft="drafts[row.id] = $event"
                 @decide="decide([$event])"
                 @focus-source="selectedSourceId = row.source_id"
@@ -262,6 +289,7 @@ import {
   countDecisions,
   draftOf,
   draftProblem,
+  formatDateTime,
   formatTokens,
   isDraftChanged,
   isRunning,
@@ -313,6 +341,8 @@ let queuedSince: number | null = null
 let session = 0
 
 const running = computed(() => !!extraction.value && isRunning(extraction.value.status))
+/** Страница ещё снимается: частей для модели пока нет. */
+const capturing = computed(() => !!extraction.value?.page && extraction.value.progress.total === 0)
 const counts = computed(() => countDecisions(extraction.value?.rows ?? []))
 const failedParts = computed(() => extraction.value?.parts.filter((part) => part.status === 'failed') ?? [])
 const skippedRows = computed(() => extraction.value?.parts.reduce((sum, part) => sum + part.skipped_rows, 0) ?? 0)
@@ -465,6 +495,12 @@ function goToConfirm(): void {
   }
   reviewError.value = null
   confirmError.value = null
+  const page = extraction.value?.page
+  if (page) {
+    form.source_url = page.final_url ?? page.source_url
+    // Цены действуют на день снимка.
+    form.price_date = page.captured_at?.slice(0, 10) ?? form.price_date
+  }
   step.value = 'confirm'
 }
 
@@ -511,7 +547,9 @@ async function submitImport(): Promise<void> {
 async function remove(): Promise<void> {
   const target = extraction.value
   if (!target || deleting.value) return
-  const names = target.sources.map((source) => `«${source.name}»`).join(', ')
+  const names = target.page
+    ? `снимок страницы «${target.page.final_url ?? target.page.source_url}»`
+    : target.sources.map((source) => `«${source.name}»`).join(', ')
   const confirmed = await confirmAction({
     title: 'Удалить черновик распознавания?',
     text: `Будут удалены ${names} и распознанные строки. Это нельзя отменить. Потраченные AI-токены не возвращаются.`,
@@ -568,7 +606,8 @@ function sourceLabel(sourceId: number): string | null {
   const sources = extraction.value?.sources ?? []
   if (sources.length < 2) return null
   const source = sources.find((item) => item.id === sourceId)
-  return source ? `файл ${source.position}` : null
+  if (!source) return null
+  return extraction.value?.page ? `экран ${source.position}` : `файл ${source.position}`
 }
 
 watch(
@@ -615,6 +654,10 @@ onBeforeUnmount(() => {
   color: var(--color-text-secondary);
   font-size: var(--font-size-small);
   overflow-wrap: anywhere;
+}
+
+.recognition-dialog__link {
+  color: var(--color-primary);
 }
 
 .recognition-dialog__body {

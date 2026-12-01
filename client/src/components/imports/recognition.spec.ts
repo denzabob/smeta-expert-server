@@ -10,8 +10,11 @@ import {
   draftOf,
   draftProblem,
   filesProblem,
+  formatDateTime,
   isDraftChanged,
   needsVouching,
+  pageUrlProblem,
+  verificationLabel,
   withPasted,
 } from './recognition'
 
@@ -103,6 +106,18 @@ describe('price recognition rules', () => {
     expect(spaces(balanceText(balance))).toBe('AI-токены в этом месяце: осталось 240 000 из 300 000.')
     expect(spaces(balanceText({ ...balance, unlimited: true, limit: null, available: null })))
       .toBe('AI-токены без ограничения; в этом месяце использовано 60 000.')
+  })
+
+  it('words a web page source', () => {
+    expect(pageUrlProblem('https://shop.example.ru/price?x=1')).toBeNull()
+    expect(pageUrlProblem(' цех.рф/прайс ')).toBeNull()
+    expect(pageUrlProblem('shop')).toContain('Введите ссылку')
+    expect(pageUrlProblem('file:///etc/passwd')).toContain('Введите ссылку')
+    expect(pageUrlProblem('раскрой ldsp.pdf цена')).toContain('Введите ссылку')
+    expect(formatDateTime('2026-12-01 09:05:33')).toBe('01.12.2026 09:05')
+    expect(verificationLabel('confirmed', 'url')).toBe('Совпадает с текстом страницы')
+    expect(verificationLabel('not_found', 'url')).toBe('Цены нет на странице')
+    expect(verificationLabel('confirmed')).toBe('Совпадает с файлом')
   })
 
   it('shows the server explanation', () => {

@@ -56,7 +56,8 @@ function row(id: number, overrides: Partial<ExtractionRow> = {}): ExtractionRow 
 
 function extraction(rows: ExtractionRow[], overrides: Partial<Extraction> = {}): Extraction {
   return {
-    id: 7, status: 'completed', source_kind: 'table', sheet_name: null, created_at: null, finished_at: null,
+    id: 7, status: 'completed', source_kind: 'table', sheet_name: null, page: null, error_code: null, error_message: null,
+    created_at: null, finished_at: null,
     price_import_id: null, confirmed_at: null, progress: { total: 1, done: 1, failed: 0 }, tokens: { charged: 1200 },
     sources: [{ id: 5, position: 1, name: 'price.csv', mime_type: 'text/csv', size: 10, url: '/api/x' }],
     parts: [], rows, ...overrides,
@@ -202,6 +203,46 @@ describe('RecognitionDialog', () => {
     const calls = api.getExtraction.mock.calls.length
     await vi.advanceTimersByTimeAsync(10000)
     expect(api.getExtraction.mock.calls.length).toBe(calls)
+  })
+
+  it('keeps the captured page as the source of its prices', async () => {
+    const page = {
+      source_url: 'https://shop.example.ru/price', final_url: 'https://shop.example.ru/price/now', title: 'Прайс',
+      captured_at: '2026-11-30 14:20:00', truncated: true,
+    }
+    await open(extraction([row(1, { decision: 'accepted' })], { source_kind: 'url', page }))
+
+    expect(root.querySelector('a')?.getAttribute('href')).toBe(page.final_url)
+    expect(root.querySelector('a')?.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(root.textContent).toContain('Снято 30.11.2026 14:20')
+    expect(root.textContent).toContain('Страница снята не полностью')
+    expect(root.textContent).toContain('Совпадает с текстом страницы')
+
+    await click('Дальше: принято 1')
+    await type('Организация', 'ООО Цех')
+    api.confirmExtraction.mockResolvedValue({ import: { id: 43, items_count: 1 } })
+    await click('Создать импорт')
+
+    expect(api.confirmExtraction).toHaveBeenCalledWith(7, expect.objectContaining({
+      source_url: page.final_url, price_date: '2026-11-30',
+    }))
+  })
+
+  it('shows that the page is being captured and why it could not be', async () => {
+    const page = { source_url: 'https://shop.example.ru/', final_url: null, title: null, captured_at: null, truncated: false }
+    const waiting = { source_kind: 'url' as const, page, sources: [], progress: { total: 0, done: 0, failed: 0 } }
+    vi.useFakeTimers()
+    await open(extraction([], { ...waiting, status: 'processing' }))
+    expect(root.textContent).toContain('Снимаем страницу')
+
+    api.getExtraction.mockResolvedValue(extraction([], {
+      ...waiting, status: 'failed', error_code: 'blocked_by_site', error_message: 'Сайт не отдаёт страницу автоматически.',
+    }))
+    await vi.advanceTimersByTimeAsync(3000)
+    await settle()
+
+    expect(root.textContent).toContain('Сайт не отдаёт страницу автоматически.')
+    expect(root.textContent).not.toContain('Снимаем страницу')
   })
 
   it('deletes a draft only after a confirmation', async () => {

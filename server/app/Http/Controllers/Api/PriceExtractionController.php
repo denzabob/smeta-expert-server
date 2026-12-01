@@ -7,6 +7,7 @@ use App\Models\PriceExtraction;
 use App\Models\PriceExtractionRow;
 use App\Services\Billing\AiTokens\AiTokenLimitUnavailableException;
 use App\Services\PriceExtraction\PriceExtractionException;
+use App\Services\PriceExtraction\PriceExtractionPageService;
 use App\Services\PriceExtraction\PriceExtractionPresenter;
 use App\Services\PriceExtraction\PriceExtractionProcessor;
 use App\Services\PriceExtraction\PriceExtractionReviewService;
@@ -107,39 +108,49 @@ class PriceExtractionController extends Controller
         });
     }
 
-    /** POST /api/price-extractions */
-    public function store(Request $request, PriceExtractionService $service): JsonResponse
+    /** POST /api/price-extractions — files of a price list, or the address of a web page. */
+    public function store(Request $request, PriceExtractionService $service, PriceExtractionPageService $pages): JsonResponse
     {
         $maxFiles = (int) config('price_extraction.max_images');
         $maxKilobytes = (int) config('price_extraction.max_file_kb');
         $maxMegabytes = intdiv($maxKilobytes, 1024);
 
         $validated = $request->validate([
-            'files' => ['required', 'array', 'min:1', "max:{$maxFiles}"],
+            'files' => ['required_without:url', 'prohibits:url', 'array', 'min:1', "max:{$maxFiles}"],
             'files.*' => ['required', 'file', "max:{$maxKilobytes}"],
             'sheet_index' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'url' => ['required_without:files', 'string', 'max:2000'],
         ], [
-            'files.required' => 'Выберите файл прайса или скриншоты.',
+            'files.required_without' => 'Выберите файл прайса или скриншоты.',
+            'files.prohibits' => 'Укажите что-то одно: файлы или ссылку на страницу.',
             'files.max' => "Можно загрузить не более {$maxFiles} файлов за раз.",
             'files.*.max' => "Файл не должен превышать {$maxMegabytes} МБ.",
+            'url.required_without' => 'Выберите файл прайса или скриншоты.',
         ]);
 
-        return $this->answer(function () use ($service, $request, $validated) {
-            $extraction = $service->create(
-                $request->user(),
-                array_values($request->file('files')),
-                (int) ($validated['sheet_index'] ?? 0),
-            );
+        return $this->answer(function () use ($service, $pages, $request, $validated) {
+            $extraction = isset($validated['url'])
+                ? $pages->start($request->user(), $validated['url'])
+                : $service->create(
+                    $request->user(),
+                    array_values($request->file('files')),
+                    (int) ($validated['sheet_index'] ?? 0),
+                );
 
             return response()->json(['extraction' => $this->presenter->present($extraction)], 202);
         });
     }
 
     /** GET /api/price-extractions/{extraction} */
-    public function show(Request $request, int $extraction, PriceExtractionProcessor $processor): JsonResponse
-    {
+    public function show(
+        Request $request,
+        int $extraction,
+        PriceExtractionProcessor $processor,
+        PriceExtractionPageService $pages,
+    ): JsonResponse {
         $model = $this->owned($request, $extraction);
         $processor->expireStale($model);
+        $pages->expireStale($model);
 
         return response()->json(['extraction' => $this->presenter->present($model->fresh())]);
     }

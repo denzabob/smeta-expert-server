@@ -343,12 +343,18 @@ class OperationPriceObservationService
         }
 
         $extraction = PriceExtraction::query()->where('price_import_id', $import->id)->first();
+        // A page captured by the server, unlike a price list the user uploaded.
+        $page = $extraction?->source_kind === PriceExtraction::KIND_URL;
 
         $record = EvidenceRecord::create([
             'uuid' => (string) Str::uuid(),
             'cost_component' => 'operation',
-            'source_type' => $import->file_path ? SourceType::DOCUMENT : SourceType::SUPPLIER_WEBSITE,
-            'capture_method' => $import->file_path ? CaptureMethod::FILE_UPLOAD : CaptureMethod::MANUAL_ENTRY,
+            'source_type' => $import->file_path && ! $page ? SourceType::DOCUMENT : SourceType::SUPPLIER_WEBSITE,
+            'capture_method' => match (true) {
+                $page => CaptureMethod::AUTO_SCRAPE,
+                (bool) $import->file_path => CaptureMethod::FILE_UPLOAD,
+                default => CaptureMethod::MANUAL_ENTRY,
+            },
             'verification_status' => 'pending',
             'source_url' => $import->source_url,
             'currency' => 'RUB',
@@ -358,6 +364,9 @@ class OperationPriceObservationService
                 'operation_observation_visibility' => $import->visibility,
                 'price_import_id' => $import->id,
                 'price_extraction_id' => $extraction?->id,
+                'page_requested_url' => $page ? $extraction->source_url : null,
+                'page_captured_at' => $page ? $extraction->captured_at?->toIso8601String() : null,
+                'page_title' => $page ? $extraction->page_title : null,
             ], fn ($value) => $value !== null),
             'created_by' => $userId,
         ]);
@@ -367,8 +376,9 @@ class OperationPriceObservationService
                 'uuid' => (string) Str::uuid(),
                 'evidence_record_id' => $record->id,
                 'uploaded_by' => $userId,
-                // The whole price list: only its owner can open it, even for shared prices.
-                'metadata_json' => ['price_import_file' => true, 'price_import_id' => $import->id],
+                // An uploaded price list opens only for its owner, even for shared prices.
+                // A snapshot of a public page is visible with the price it proves.
+                'metadata_json' => [($page ? 'price_page_snapshot' : 'price_import_file') => true, 'price_import_id' => $import->id],
             ] + $file);
         }
 
@@ -388,25 +398,34 @@ class OperationPriceObservationService
         $title = 'Прайс ' . ($import->organization_name ?: '#' . $import->id);
 
         if ($extraction !== null) {
+            $page = $extraction->source_kind === PriceExtraction::KIND_URL;
+            $imported = PriceExtractionRow::query()
+                ->where('extraction_id', $extraction->id)
+                ->whereNotNull('price_import_item_id')
+                ->select('source_id');
             $sources = PriceExtractionSource::query()
                 ->where('extraction_id', $extraction->id)
-                ->whereIn('id', PriceExtractionRow::query()
-                    ->where('extraction_id', $extraction->id)
-                    ->whereNotNull('price_import_item_id')
-                    ->select('source_id'))
+                // Of a captured page: the screens with imported prices and the page text.
+                ->where(fn ($query) => $query->whereIn('id', $imported)
+                    ->when($page, fn ($query) => $query->orWhere('mime_type', 'text/plain')))
                 ->orderBy('position')
                 ->get();
             $several = $sources->count() > 1;
 
-            return $sources->map(function (PriceExtractionSource $source) use ($title, $several) {
+            return $sources->map(function (PriceExtractionSource $source) use ($title, $several, $page) {
                 $extension = strtolower((string) pathinfo($source->file_path, PATHINFO_EXTENSION));
+                $name = match (true) {
+                    ! $page => $title . ($several ? ', файл ' . $source->position : ''),
+                    $source->mime_type === 'text/plain' => $title . ', текст страницы',
+                    default => $title . ', экран ' . $source->position,
+                };
 
                 return [
                     'asset_type' => str_starts_with($source->mime_type, 'image/') ? 'screenshot' : 'document',
                     'file_path' => $source->file_path,
                     'storage_disk' => $source->storage_disk,
                     // Not the uploaded file name: it can show up in other users' reports.
-                    'original_filename' => $title . ($several ? ', файл ' . $source->position : '') . ($extension ? '.' . $extension : ''),
+                    'original_filename' => $name . ($extension ? '.' . $extension : ''),
                     'mime_type' => $source->mime_type,
                     'file_size' => $source->file_size,
                     'sha256' => $source->sha256,

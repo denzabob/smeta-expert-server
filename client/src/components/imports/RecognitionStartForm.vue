@@ -2,7 +2,7 @@
   <div ref="root" class="recognition-start">
     <p class="recognition-start__intro">
       Модель прочитает прайс и предложит строки. В цены ничего не попадёт, пока вы не проверите их и не создадите импорт.
-      Файл сохраняется как подтверждение цены и виден только вам.
+      Источник сохраняется как подтверждение цены: файл виден только вам, снимок веб-страницы — вместе с ценой.
     </p>
 
     <div v-if="balance" class="recognition-start__balance">
@@ -53,6 +53,20 @@
       density="comfortable"
     />
 
+    <v-text-field
+      v-model="url"
+      label="Или ссылка на страницу с ценами"
+      placeholder="https://"
+      variant="outlined"
+      density="comfortable"
+      prepend-inner-icon="mdi-link-variant"
+      inputmode="url"
+      hint="Снимем до пяти экранов страницы и прочитаем текст на них. Страницы за входом по паролю и с капчей загружайте скриншотом."
+      persistent-hint
+      :error-messages="urlError ? [urlError] : []"
+      @update:model-value="urlError = null; submitError = null"
+    />
+
     <v-alert v-if="submitError" type="error" variant="tonal" density="compact">
       {{ submitError }}
     </v-alert>
@@ -64,6 +78,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 
 import {
   createExtraction,
+  createExtractionFromUrl,
   getAiTokenBalance,
   listSheetNames,
   type AiTokenBalance,
@@ -76,6 +91,7 @@ import {
   balanceText,
   extensionOf,
   filesProblem,
+  pageUrlProblem,
   withPasted,
 } from './recognition'
 
@@ -86,6 +102,8 @@ const canReadClipboard = typeof navigator.clipboard?.read === 'function'
 const root = ref<HTMLElement | null>(null)
 const clipboardLoading = ref(false)
 const files = ref<File[]>([])
+const url = ref('')
+const urlError = ref<string | null>(null)
 const sheets = ref<string[]>([])
 const sheetIndex = ref(0)
 const sheetsLoading = ref(false)
@@ -175,12 +193,18 @@ function addPasted(images: Blob[]): void {
 async function submit(): Promise<Extraction | null> {
   if (submitting.value) return null
   submitError.value = null
-  fileError.value = filesProblem(files.value)
-  if (fileError.value) return null
+  const page = url.value.trim()
+  if (page && files.value.length > 0) {
+    submitError.value = 'Укажите что-то одно: файлы или ссылку на страницу.'
+    return null
+  }
+  urlError.value = page ? pageUrlProblem(page) : null
+  fileError.value = page ? null : filesProblem(files.value)
+  if (urlError.value || fileError.value) return null
 
   submitting.value = true
   try {
-    return await createExtraction(files.value, sheetIndex.value)
+    return page ? await createExtractionFromUrl(page) : await createExtraction(files.value, sheetIndex.value)
   } catch (error) {
     submitError.value = apiErrorText(error, 'Не удалось запустить распознавание.')
     return null
