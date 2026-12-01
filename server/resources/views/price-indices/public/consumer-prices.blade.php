@@ -9,6 +9,10 @@
         <p>Изменение за произвольный период рассчитывается последовательным перемножением официальных месячных индексов после начального месяца и по конечный месяц включительно. Доступна история по Российской Федерации с 1991 года, интерактивный график и расчёт суммы.</p>
     </div>
 
+    @if ($summary['examples']->contains('slug', \App\Domain\PriceIndices\Application\Services\GetPublicInflationSummary::SERIES_SLUG))
+        <div class="actions"><a class="button" href="{{ $urls->inflation() }}">Инфляция в России</a></div>
+    @endif
+
     @if ($summary['examples']->isNotEmpty())
         <section class="grid" aria-label="Опубликованные индексы потребительских цен">
             @foreach ($summary['examples'] as $page)
