@@ -1,5 +1,5 @@
 <template>
-  <div class="recognition-start">
+  <div ref="root" class="recognition-start">
     <p class="recognition-start__intro">
       Модель прочитает прайс и предложит строки. В цены ничего не попадёт, пока вы не проверите их и не создадите импорт.
       Файл сохраняется как подтверждение цены и виден только вам.
@@ -24,12 +24,25 @@
       density="comfortable"
       prepend-icon=""
       prepend-inner-icon="mdi-paperclip"
-      hint="Excel, ODS или CSV — один файл до 300 строк. Скриншоты PNG, JPG, WebP — до 5. Каждый файл до 10 МБ."
+      hint="Excel, ODS или CSV — один файл до 300 строк. Скриншоты PNG, JPG, WebP — до 5, их можно вставить из буфера (Ctrl+V). Каждый файл до 10 МБ."
       persistent-hint
       :loading="sheetsLoading"
       :error-messages="fileError ? [fileError] : []"
       @update:model-value="onFiles"
     />
+
+    <v-btn
+      v-if="canReadClipboard"
+      class="recognition-start__paste"
+      variant="tonal"
+      size="small"
+      prepend-icon="mdi-content-paste"
+      :loading="clipboardLoading"
+      :disabled="submitting"
+      @click="pasteFromClipboard"
+    >
+      Вставить из буфера
+    </v-btn>
 
     <v-select
       v-if="sheets.length > 1"
@@ -47,7 +60,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 
 import {
   createExtraction,
@@ -63,10 +76,15 @@ import {
   balanceText,
   extensionOf,
   filesProblem,
+  withPasted,
 } from './recognition'
 
 const accept = [...TABLE_EXTENSIONS, ...IMAGE_EXTENSIONS].map((ext) => `.${ext}`).join(',')
+// Кнопка нужна там, где нет Ctrl+V; читать буфер по нажатию умеют не все браузеры.
+const canReadClipboard = typeof navigator.clipboard?.read === 'function'
 
+const root = ref<HTMLElement | null>(null)
+const clipboardLoading = ref(false)
 const files = ref<File[]>([])
 const sheets = ref<string[]>([])
 const sheetIndex = ref(0)
@@ -77,6 +95,10 @@ const submitting = ref(false)
 const balance = ref<AiTokenBalance | null>(null)
 const balanceError = ref<string | null>(null)
 let selection = 0
+
+// Фокус после открытия окна может быть где угодно, поэтому вставка слушается на документе.
+onMounted(() => document.addEventListener('paste', onPaste))
+onBeforeUnmount(() => document.removeEventListener('paste', onPaste))
 
 onMounted(async () => {
   try {
@@ -109,6 +131,46 @@ async function onFiles(value: File | File[] | null | undefined): Promise<void> {
   }
 }
 
+/** Картинка из буфера становится скриншотом прайса; обычный текст вставляется как всегда. */
+function onPaste(event: ClipboardEvent): void {
+  const overlay = root.value?.closest('.v-overlay')
+  if (overlay && !overlay.classList.contains('v-overlay--active')) return
+
+  const images = Array.from(event.clipboardData?.items ?? [])
+    .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => file !== null)
+  if (images.length === 0) return
+
+  event.preventDefault()
+  addPasted(images)
+}
+
+async function pasteFromClipboard(): Promise<void> {
+  if (clipboardLoading.value) return
+  clipboardLoading.value = true
+  try {
+    const images: Blob[] = []
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find((value) => value.startsWith('image/'))
+      if (type) images.push(await item.getType(type))
+    }
+    if (images.length === 0) fileError.value = 'В буфере обмена нет изображения. Сделайте снимок экрана и повторите.'
+    else addPasted(images)
+  } catch {
+    fileError.value = 'Браузер не дал прочитать буфер обмена. Нажмите Ctrl+V или выберите файл.'
+  } finally {
+    clipboardLoading.value = false
+  }
+}
+
+function addPasted(images: Blob[]): void {
+  if (submitting.value) return
+  const result = withPasted(files.value, images)
+  if (result.problem) fileError.value = result.problem
+  else void onFiles(result.files)
+}
+
 /** Запускает распознавание; null — не запущено, причина показана в форме. */
 async function submit(): Promise<Extraction | null> {
   if (submitting.value) return null
@@ -134,7 +196,10 @@ defineExpose({ submit, submitting })
 .recognition-start {
   display: grid;
   gap: var(--space-3);
-  margin-top: var(--space-4);
+}
+
+.recognition-start__paste {
+  justify-self: start;
 }
 
 .recognition-start__intro {

@@ -41,6 +41,35 @@ export function filesProblem(files: Array<{ name: string; size: number }>): stri
   return 'Загрузите один файл таблицы (Excel, ODS, CSV) или скриншоты (PNG, JPG, WebP).'
 }
 
+const PASTED_EXTENSIONS: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }
+
+/**
+ * Добавляет изображения из буфера обмена к уже выбранным скриншотам.
+ * При отказе выбор остаётся прежним (возвращается тот же массив), а problem объясняет причину.
+ */
+export function withPasted(selected: File[], pasted: Blob[]): { files: File[]; problem: string | null } {
+  const refuse = (problem: string) => ({ files: selected, problem })
+  if (selected.some((file) => !IMAGE_EXTENSIONS.includes(extensionOf(file.name)))) {
+    return refuse('Сейчас выбрана таблица. Уберите её, чтобы добавить скриншот.')
+  }
+
+  const images: File[] = []
+  for (const blob of pasted) {
+    const extension = PASTED_EXTENSIONS[blob.type]
+    if (!extension) continue
+    // Снимок экрана браузер называет «image.png» — такие имена заменяются различимыми.
+    // Имя короткое: поле выбора файлов обрезает середину длинных имён.
+    const own = blob instanceof File && !/^image\.\w+$/i.test(blob.name) && IMAGE_EXTENSIONS.includes(extensionOf(blob.name))
+    const name = own ? blob.name : `Из буфера ${selected.length + images.length + 1}.${extension}`
+    images.push(new File([blob], name, { type: blob.type }))
+  }
+  if (images.length === 0) return refuse('Из буфера можно вставить только изображение PNG, JPG или WebP.')
+
+  const files = [...selected, ...images]
+  const problem = filesProblem(files)
+  return problem ? refuse(problem) : { files, problem: null }
+}
+
 export function isRunning(status: ExtractionStatus): boolean {
   return status === 'queued' || status === 'processing'
 }

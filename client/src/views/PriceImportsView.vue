@@ -200,6 +200,7 @@
                 density="comfortable"
                 prepend-icon=""
                 prepend-inner-icon="mdi-paperclip"
+                hide-details="auto"
                 :loading="fileImport.loading"
                 :error-messages="fileImport.error ? [fileImport.error] : []"
                 @update:model-value="loadFilePreview()"
@@ -936,7 +937,7 @@ function statusColor(status: ImportStatus): string {
 .price-imports-view__mapping {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 12px;
+  gap: var(--space-3);
 }
 
 .price-imports-view__parsed {
@@ -1056,6 +1057,22 @@ function statusColor(status: ImportStatus): string {
 
 .price-imports-view__dialog-body {
   padding-top: var(--ds-space-20);
+  gap: var(--space-4);
+}
+
+/* Блоки прокручиваются вместе с окном, а не сжимаются под его высоту. */
+.price-imports-view__dialog-body > * {
+  flex-shrink: 0;
+}
+
+/* Общий отступ .md3-form-stack ссылается на несуществующий токен и равен нулю. */
+.price-imports-view__dialog-body .md3-form-stack {
+  gap: var(--space-3);
+}
+
+/* Расстояния задают только gap выше: свои поля уведомлений их бы удваивали. */
+.price-imports-view__dialog-body :deep(.v-alert) {
+  margin-block: 0;
 }
 
 .price-imports-view__row {

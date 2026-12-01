@@ -12,6 +12,7 @@ import {
   filesProblem,
   isDraftChanged,
   needsVouching,
+  withPasted,
 } from './recognition'
 
 function row(overrides: Partial<ExtractionRow> = {}): ExtractionRow {
@@ -36,6 +37,28 @@ describe('price recognition rules', () => {
     expect(filesProblem([file('a.csv'), file('b.png')])).toContain('один файл таблицы')
     expect(filesProblem([file('price.pdf')])).toContain('один файл таблицы')
     expect(filesProblem([file('big.png', 11 * 1024 * 1024)])).toContain('10 МБ')
+  })
+
+  it('adds pasted screenshots to the selected ones under distinct names', () => {
+    const image = (name: string, type = 'image/png') => new File(['x'], name, { type })
+
+    const first = withPasted([], [image('image.png')])
+    const second = withPasted(first.files, [new Blob(['x'], { type: 'image/jpeg' }), image('Прайс цеха.png')])
+
+    expect(second.problem).toBeNull()
+    expect(second.files.map((item) => item.name))
+      .toEqual(['Из буфера 1.png', 'Из буфера 2.jpg', 'Прайс цеха.png'])
+    expect(filesProblem(second.files)).toBeNull()
+  })
+
+  it('keeps the selection when pasted images cannot be added', () => {
+    const png = new Blob(['x'], { type: 'image/png' })
+    const table = [new File(['a;1'], 'price.csv')]
+    const five = withPasted([], [png, png, png, png, png]).files
+
+    expect(withPasted(table, [png])).toEqual({ files: table, problem: expect.stringContaining('выбрана таблица') })
+    expect(withPasted(five, [png])).toEqual({ files: five, problem: expect.stringContaining('не более 5') })
+    expect(withPasted([], [new Blob(['x'], { type: 'image/gif' })]).problem).toContain('PNG, JPG или WebP')
   })
 
   it('accepts together only undecided rows that need no confirmation', () => {
