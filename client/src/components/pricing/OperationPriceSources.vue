@@ -474,6 +474,7 @@ watch(() => props.operationId, () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 4px;
 }
@@ -514,7 +515,8 @@ watch(() => props.operationId, () => {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  flex-shrink: 0;
+  margin-left: auto;
+  max-width: 100%;
   flex-wrap: wrap;
 }
 

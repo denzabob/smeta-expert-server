@@ -237,25 +237,34 @@
       </AppDataTableShell>
     </SectionCard>
 
-    <!-- ───── Operation Pricing Drawer ───── -->
-    <v-navigation-drawer
+    <!-- ───── Operation card ───── -->
+    <v-dialog
       v-model="drawer.open"
-      location="right"
-      :width="440"
-      temporary
-      scrim
-      class="pricing-operations-drawer"
+      max-width="1040"
+      :fullscreen="smAndDown"
+      scrollable
     >
-      <template v-if="drawer.operation">
-        <!-- Header -->
-        <div class="drawer-header">
-          <div class="drawer-header__main">
-            <div class="drawer-title">{{ drawer.operation.name }}</div>
-            <div class="drawer-subtitle">
-              {{ operationKindLabel(drawer.operation.operation_kind) }} · {{ allSources.length }} источ.
+      <v-card v-if="drawer.operation" class="operation-card">
+        <div class="operation-card__header">
+          <div class="operation-card__heading">
+            <div class="operation-card__title">{{ drawer.operation.name }}</div>
+            <div class="operation-card__meta">
+              <StatusChip
+                size="x-small"
+                :color="operationKindColor(drawer.operation.operation_kind)"
+                variant="tonal"
+              >
+                {{ operationKindLabel(drawer.operation.operation_kind) }}
+              </StatusChip>
+              <StatusChip size="x-small" :color="modeColor(drawer.operation)" variant="tonal">
+                {{ modeLabel(drawer.operation) }}
+              </StatusChip>
+              <span>Ед. изм.: {{ drawer.operation.unit || '—' }}</span>
+              <span>Источников цены: {{ allSources.length }}</span>
+              <span v-if="isSystemOperation(drawer.operation)">Системная операция, не удаляется</span>
             </div>
           </div>
-          <div class="drawer-header__actions">
+          <div class="operation-card__actions">
             <v-btn
               size="small"
               variant="text"
@@ -266,15 +275,16 @@
               Изменить
             </v-btn>
             <v-btn
+              v-if="!isSystemOperation(drawer.operation)"
               size="small"
               variant="text"
               color="error"
               prepend-icon="mdi-delete"
               @click="openDeleteDialog(drawer.operation)"
             >
-{{ drawer.operation && isSystemOperation(drawer.operation) ? 'Системная операция не удаляется' : 'Удалить' }}
+              Удалить
             </v-btn>
-            <v-btn icon size="small" variant="text" @click="drawer.open = false">
+            <v-btn icon size="small" variant="text" aria-label="Закрыть" @click="drawer.open = false">
               <v-icon>mdi-close</v-icon>
             </v-btn>
           </div>
@@ -282,159 +292,132 @@
 
         <v-divider />
 
-        <div class="drawer-body">
-          <!-- Meta row -->
-          <div class="meta-row">
-            <div class="meta-cell">
-              <div class="meta-label">Ед. изм.</div>
-              <div class="meta-value">{{ drawer.operation.unit || '—' }}</div>
-            </div>
-            <div class="meta-cell">
-              <div class="meta-label">Вид</div>
-              <div class="meta-value">
-                <StatusChip
-                  size="x-small"
-                  :color="operationKindColor(drawer.operation.operation_kind)"
-                  variant="tonal"
-                >
-                  {{ operationKindLabel(drawer.operation.operation_kind) }}
-                </StatusChip>
-              </div>
-            </div>
-            <div class="meta-cell">
-                <div class="meta-label">Режим</div>
-                <div class="meta-value">
-                <StatusChip size="x-small" :color="modeColor(drawer.operation)" variant="tonal">
-                  {{ modeLabel(drawer.operation) }}
-                </StatusChip>
-              </div>
-            </div>
-            <div class="meta-cell">
-              <div class="meta-label">Источников</div>
-              <div class="meta-value">{{ allSources.length }}</div>
-            </div>
-            <div class="meta-cell">
-              <div class="meta-label">В списке</div>
-              <div class="meta-value">{{ drawerEvidenceCountLabel }}</div>
-            </div>
-          </div>
+        <v-card-text class="operation-card__body">
+          <div class="operation-card__columns">
+            <div class="operation-card__column">
+              <div class="section-kicker">Как считается</div>
+              <div class="calculation-block">
+                <div class="calculation-block__formula">
+                  <div class="calculation-block__formula-main">
+                    <span class="calculation-block__scenario">{{ unifiedScenarioLabel }}</span>
+                    <span class="calculation-block__operator">×</span>
+                    <template v-if="drawerSummaryLoading">
+                      <span class="calculation-block__muted">Загрузка цены...</span>
+                    </template>
+                    <template v-else-if="drawerSummaryError">
+                      <span class="calculation-block__muted">расчёт цены недоступен</span>
+                    </template>
+                    <template v-else-if="drawerCurrentPrice !== null && unifiedEffectiveUnitLabel">
+                      <span class="calculation-block__price">
+                        {{ formatPrice(drawerCurrentPrice) }} ₽ / {{ unifiedEffectiveUnitLabel }}
+                      </span>
+                      <span
+                        v-if="unifiedSourceInlineLabel"
+                        class="calculation-block__source-inline"
+                      >
+                        ({{ unifiedSourceInlineLabel }})
+                      </span>
+                    </template>
+                  </div>
+                <div class="calculation-block__formula-note">
+                  {{ unifiedAutomationLabel }}
+                </div>
 
-          <div class="section-kicker">Общий каталог</div>
-          <div class="catalog-block">
-            <div class="catalog-block__text">{{ drawerCatalogStatusText }}</div>
-            <div class="catalog-block__actions">
-              <template v-if="drawer.operation && !isSystemOperation(drawer.operation)">
-                <template v-if="drawer.operation.catalog_operation_id">
-                  <v-btn size="small" variant="text" color="primary" :loading="catalogActionPending" @click="openCatalogDialog('pick')">
-                    Изменить связь
-                  </v-btn>
-                  <v-btn size="small" variant="text" :loading="catalogActionPending" @click="unlinkFromCatalog">
-                    Отвязать
-                  </v-btn>
-                </template>
-                <template v-else-if="isPublished(drawer.operation)">
-                  <v-btn size="small" variant="text" :loading="catalogActionPending" @click="unpublishFromCatalog">
-                    Снять с публикации
-                  </v-btn>
-                </template>
-                <template v-else>
-                  <v-btn size="small" variant="tonal" color="primary" :loading="catalogActionPending" @click="openCatalogDialog('pick')">
-                    Связать с каталогом
-                  </v-btn>
-                  <v-btn size="small" variant="text" color="primary" :loading="catalogActionPending" @click="publishToCatalog">
-                    Опубликовать в каталог
-                  </v-btn>
-                </template>
-              </template>
-            </div>
-          </div>
+                <div v-if="drawerPriceEmptyState" class="calculation-block__empty">
+                  <div class="calculation-block__empty-title">{{ drawerPriceEmptyState.title }}</div>
+                  <div class="calculation-block__empty-text">{{ drawerPriceEmptyState.text }}</div>
+                </div>
+              </div>
 
-          <div class="section-kicker">Как считается</div>
-          <div class="calculation-block">
-            <div class="calculation-block__formula">
-              <div class="calculation-block__formula-main">
-                <span class="calculation-block__scenario">{{ unifiedScenarioLabel }}</span>
-                <span class="calculation-block__operator">×</span>
-                <template v-if="drawerSummaryLoading">
-                  <span class="calculation-block__muted">Загрузка цены...</span>
-                </template>
-                <template v-else-if="drawerSummaryError">
-                  <span class="calculation-block__muted">расчёт цены недоступен</span>
-                </template>
-                <template v-else-if="drawerCurrentPrice !== null && unifiedEffectiveUnitLabel">
-                  <span class="calculation-block__price">
-                    {{ formatPrice(drawerCurrentPrice) }} ₽ / {{ unifiedEffectiveUnitLabel }}
-                  </span>
-                  <span
-                    v-if="unifiedSourceInlineLabel"
-                    class="calculation-block__source-inline"
+                <div class="calculation-preview">
+                  <div class="calculation-preview__title">Пример расчёта</div>
+                  <template v-if="previewState === 'ready'">
+                    <div class="calculation-preview__row">
+                      <span>Количество</span>
+                      <strong>{{ previewQuantityLabel }}</strong>
+                    </div>
+                    <div class="calculation-preview__row">
+                      <span>Сумма</span>
+                      <strong>{{ formatPrice(previewAmountValue) }} ₽</strong>
+                    </div>
+                  </template>
+                  <div v-else class="calculation-preview__fallback">
+                    {{ previewHintText }}
+                  </div>
+                </div>
+
+                <div class="calculation-block__actions">
+                  <OperationRuleEditor
+                    compact
+                    trigger-label="Изменить логику"
+                    :operation="drawer.operation"
+                    :rule="applicationRule"
+                    :loading="applicationRuleLoading"
+                    :saving="applicationRuleSaving"
+                    :error="applicationRuleError"
+                    :material-options="applicationMaterials"
+                    :materials-loading="applicationMaterialsLoading"
+                    @request-materials="fetchApplicationMaterials"
+                    @save="saveApplicationRule"
+                  />
+                  <v-btn
+                    size="small"
+                    variant="tonal"
+                    color="primary"
+                    prepend-icon="mdi-currency-rub"
+                    :loading="drawer.saving"
+                    @click="openPriceDetails"
                   >
-                    ({{ unifiedSourceInlineLabel }})
-                  </span>
-                </template>
+                    Изменить цену
+                  </v-btn>
+                </div>
+
+                <div v-if="drawerCalculationStatusText" class="calculation-block__status">
+                  {{ drawerCalculationStatusText }}
+                </div>
               </div>
-            <div class="calculation-block__formula-note">
-              {{ unifiedAutomationLabel }}
+
+              <div class="operation-card__catalog">
+                <div class="section-kicker">Общий каталог</div>
+                <div class="catalog-block">
+                  <div class="catalog-block__text">{{ drawerCatalogStatusText }}</div>
+                  <div class="catalog-block__actions">
+                    <template v-if="drawer.operation && !isSystemOperation(drawer.operation)">
+                      <template v-if="drawer.operation.catalog_operation_id">
+                        <v-btn size="small" variant="text" color="primary" :loading="catalogActionPending" @click="openCatalogDialog('pick')">
+                          Изменить связь
+                        </v-btn>
+                        <v-btn size="small" variant="text" :loading="catalogActionPending" @click="unlinkFromCatalog">
+                          Отвязать
+                        </v-btn>
+                      </template>
+                      <template v-else-if="isPublished(drawer.operation)">
+                        <v-btn size="small" variant="text" :loading="catalogActionPending" @click="unpublishFromCatalog">
+                          Снять с публикации
+                        </v-btn>
+                      </template>
+                      <template v-else>
+                        <v-btn size="small" variant="tonal" color="primary" :loading="catalogActionPending" @click="openCatalogDialog('pick')">
+                          Связать с каталогом
+                        </v-btn>
+                        <v-btn size="small" variant="text" color="primary" :loading="catalogActionPending" @click="publishToCatalog">
+                          Опубликовать в каталог
+                        </v-btn>
+                      </template>
+                    </template>
+                  </div>
+                </div>
+              </div>
             </div>
 
-            <div v-if="drawerPriceEmptyState" class="calculation-block__empty">
-              <div class="calculation-block__empty-title">{{ drawerPriceEmptyState.title }}</div>
-              <div class="calculation-block__empty-text">{{ drawerPriceEmptyState.text }}</div>
+            <div class="operation-card__column">
+              <div class="section-kicker">База цен</div>
+              <OperationPriceObservations :operation="drawer.operation" @changed="loadListStatus" />
             </div>
           </div>
-
-            <div class="calculation-preview">
-              <div class="calculation-preview__title">Пример расчёта</div>
-              <template v-if="previewState === 'ready'">
-                <div class="calculation-preview__row">
-                  <span>Количество</span>
-                  <strong>{{ previewQuantityLabel }}</strong>
-                </div>
-                <div class="calculation-preview__row">
-                  <span>Сумма</span>
-                  <strong>{{ formatPrice(previewAmountValue) }} ₽</strong>
-                </div>
-              </template>
-              <div v-else class="calculation-preview__fallback">
-                {{ previewHintText }}
-              </div>
-            </div>
-
-            <div class="calculation-block__actions">
-              <OperationRuleEditor
-                compact
-                trigger-label="Изменить логику"
-                :operation="drawer.operation"
-                :rule="applicationRule"
-                :loading="applicationRuleLoading"
-                :saving="applicationRuleSaving"
-                :error="applicationRuleError"
-                :material-options="applicationMaterials"
-                :materials-loading="applicationMaterialsLoading"
-                @request-materials="fetchApplicationMaterials"
-                @save="saveApplicationRule"
-              />
-              <v-btn
-                size="small"
-                variant="tonal"
-                color="primary"
-                prepend-icon="mdi-currency-rub"
-                :loading="drawer.saving"
-                @click="openPriceDetails"
-              >
-                Изменить цену
-              </v-btn>
-            </div>
-
-            <div v-if="drawerCalculationStatusText" class="calculation-block__status">
-              {{ drawerCalculationStatusText }}
-            </div>
-          </div>
-
-          <div class="section-kicker">База цен</div>
-          <OperationPriceObservations :operation="drawer.operation" class="mb-4" @changed="loadListStatus" />
 
           <v-expansion-panels
+            ref="detailsPanelsRef"
             v-model="drawerDetailsPanels"
             variant="accordion"
             class="drawer-details-panels"
@@ -519,9 +502,9 @@
               </v-expansion-panel-text>
             </v-expansion-panel>
           </v-expansion-panels>
-        </div>
-      </template>
-    </v-navigation-drawer>
+        </v-card-text>
+      </v-card>
+    </v-dialog>
 
     <OperationCatalogDialog
       v-model="catalogDialog.open"
@@ -619,7 +602,8 @@
 import { useQueryState } from '@/composables/useQueryState'
 import AppDataTable from '@/components/layout/AppDataTable.vue'
 import { notifyByColor } from '@/composables/useNotify'
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { useDisplay } from 'vuetify'
 import type { AxiosError } from 'axios'
 import api from '@/api/axios'
 import AppActionFooter from '@/components/layout/AppActionFooter.vue'
@@ -802,6 +786,8 @@ const applicationMaterialsLoading = ref(false)
 const operationRuleEnabledById = ref<Record<number, boolean | null>>({})
 const operationRuleLoadingById = ref<Record<number, boolean>>({})
 const drawerDetailsPanels = ref<number[]>([])
+const detailsPanelsRef = ref<{ $el?: HTMLElement } | null>(null)
+const { smAndDown } = useDisplay()
 const previewProjects = ref<PreviewProjectOption[]>([])
 const previewProjectsLoading = ref(false)
 const selectedProjectId = ref<number | null>(null)
@@ -1104,15 +1090,6 @@ const unifiedEffectiveUnitLabel = computed<string | null>(() => (
   ?? null
 ))
 
-const drawerEvidenceCount = computed<number | null>(() => {
-  return drawerSummary.value?.sourcesCount ?? 0
-})
-
-const drawerEvidenceCountLabel = computed(() => {
-  if (drawerEvidenceCount.value === null) return '—'
-  return String(drawerEvidenceCount.value)
-})
-
 const allSources = computed<OperationPriceSourceRow[]>(() => {
   return drawerSummary.value?.priceSources ?? []
 })
@@ -1259,8 +1236,14 @@ const currentSourceActionPending = computed<SourceActionPending | null>(() => {
   return pending
 })
 
-function openPriceDetails() {
+// Price sources are edited in the details panel below the card columns.
+async function openPriceDetails() {
   drawerDetailsPanels.value = [0]
+  await nextTick()
+  // Wait for the panel to expand, otherwise there is nothing to scroll to yet.
+  window.setTimeout(() => {
+    detailsPanelsRef.value?.$el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, 300)
 }
 
 const PREVIEW_PROJECT_STORAGE_KEY = 'pricing.operations.previewProjectId'
@@ -2218,91 +2201,69 @@ onBeforeUnmount(() => {
   background: rgba(var(--v-theme-surface-container-lowest), 0.8);
 }
 
-/* ── Drawer ── */
-.pricing-operations-drawer :deep(.v-navigation-drawer__content) {
-  background: color-mix(in srgb, var(--md-sys-color-surface-container-low) 94%, transparent);
+/* ── Operation card ── */
+.operation-card {
+  background: color-mix(in srgb, var(--md-sys-color-surface-container-low) 94%, white 6%);
 }
 
-.pricing-operations-drawer {
-  position: fixed !important;
-  top: 0 !important;
-  right: 0 !important;
-  left: auto !important;
-  height: 100vh !important;
-  max-height: 100vh !important;
-  border-left: 1px solid var(--ds-border-color) !important;
-  border-right: none !important;
-  z-index: 2400 !important;
-}
-
-.drawer-header {
+.operation-card__header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  padding: 16px;
-  gap: 8px;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  gap: 8px 16px;
   background:
     linear-gradient(180deg, rgba(var(--v-theme-secondary-container), 0.26), rgba(var(--v-theme-surface-container-low), 0.9));
 }
 
-.drawer-header__main {
+.operation-card__heading {
+  flex: 1 1 320px;
   min-width: 0;
 }
 
-.drawer-header__actions {
+.operation-card__title {
+  font-size: 18px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--ds-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.operation-card__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--ds-text-secondary);
+}
+
+.operation-card__actions {
   display: flex;
   align-items: center;
   gap: 4px;
+  margin-left: auto;
 }
 
-.drawer-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--ds-text-primary);
-  margin-bottom: 2px;
+.operation-card__body {
+  padding: 20px !important;
 }
 
-.drawer-subtitle {
-  font-size: 12px;
-  color: var(--ds-text-tertiary);
+.operation-card__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
 }
 
-.drawer-body {
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
+.operation-card__column {
+  min-width: 0;
 }
 
-/* Meta */
-.meta-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 24px;
-  margin-bottom: 16px;
-}
-
-.meta-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px;
-  border-radius: var(--ds-radius-10);
-  background: rgba(var(--v-theme-surface-container-high), 0.72);
-  border: 1px solid var(--ds-border-color);
-}
-
-.meta-label {
-  font-size: 11px;
-  color: var(--ds-text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-}
-
-.meta-value {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ds-text-primary);
+.operation-card__catalog {
+  margin-top: 20px;
 }
 
 .section-kicker {
@@ -2438,12 +2399,12 @@ onBeforeUnmount(() => {
 }
 
 .drawer-details-panels {
-  margin-top: 14px;
+  margin-top: 20px;
 }
 
 .drawer-details-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 12px;
   margin-bottom: 16px;
 }
@@ -2626,6 +2587,12 @@ onBeforeUnmount(() => {
   font-size: 12px;
   line-height: 1.4;
   color: rgba(0, 0, 0, 0.5);
+}
+
+@media (max-width: 800px) {
+  .operation-card__columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 640px) {
