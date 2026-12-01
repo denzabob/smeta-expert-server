@@ -1,7 +1,13 @@
 import { decodeBase64, encodeBase64, MAX_CMS_BYTES, MAX_DOCUMENT_BYTES } from './binary'
+import {
+  hasQualifiedCertificateMarkers,
+  parseDistinguishedName,
+  type DistinguishedName,
+} from './certificateInfo'
 import { CryptoError } from './CryptoError'
 
 export { CryptoError } from './CryptoError'
+export { describeKeyAlgorithm, type DistinguishedName } from './certificateInfo'
 export { MAX_CMS_BYTES, MAX_DOCUMENT_BYTES } from './binary'
 
 export type SignatureMode = 'detached' | 'attached'
@@ -23,9 +29,31 @@ export type VerifyInput = { signature: Blob } & (
   | { mode: 'attached' }
 )
 
+/**
+ * Сведения о подписанте из CMS. Все поля прочитаны из сертификата внутри подписи
+ * и показываются как есть; отсутствующее значение означает, что SDK его не вернул.
+ */
+export type SignerSummary = {
+  thumbprint: string | null
+  /** Простое имя владельца (CN), как его отдаёт SDK. */
+  subjectName: string | null
+  subject: DistinguishedName
+  issuerName: string | null
+  issuer: DistinguishedName
+  validFrom: Date | null
+  validTo: Date | null
+  keyAlgorithm: string | null
+  /** Атрибут signingTime: время указал подписант, штампа времени в CAdES-BES нет. */
+  signingTime: Date | null
+  /** Результат Certificate.IsValid() локального CSP (цепочка и, если доступен, отзыв). */
+  certificateStatus: 'valid' | 'invalid' | 'unknown'
+  /** Есть расширения средств ЭП, обязательные для КЭП. Перечень УЦ не сверялся. */
+  qualifiedMarkers: boolean | null
+}
+
 export type VerifyResult =
-  | { status: 'verified'; content?: Blob }
-  | { status: 'invalid' | 'indeterminate'; code?: string }
+  | { status: 'verified'; content?: Blob; signers?: SignerSummary[] }
+  | { status: 'invalid' | 'indeterminate'; code?: string; signers?: SignerSummary[] }
 
 type SignInput = { mode: SignatureMode; document: Blob; certificate: CertificateReference }
 type SignResult = { signature: Blob; verification: VerifyResult }
@@ -34,6 +62,10 @@ type Async<T> = PromiseLike<T>
 
 interface NativeCertificate {
   Thumbprint: Async<string>
+  SubjectName?: Async<string>
+  IssuerName?: Async<string>
+  IsValid?(): Async<{ Result: Async<boolean> }>
+  Export?(encoding: number): Async<string>
   ValidFromDate: Async<Date | string>
   ValidToDate: Async<Date | string>
   HasPrivateKey(): Async<boolean>
@@ -75,6 +107,17 @@ interface NativeSignedData {
   ): Async<string>
   VerifyCades(signature: string, profile: number, detached: boolean): Async<void>
   Content: Async<string>
+  Signers?: Async<NativeSignerInfos>
+}
+
+interface NativeSignerInfos {
+  Count: Async<number>
+  Item(index: number): Async<NativeSignerInfo>
+}
+
+interface NativeSignerInfo {
+  Certificate: Async<NativeCertificate>
+  SigningTime?: Async<Date | string>
 }
 
 interface NativeAbout {
@@ -106,6 +149,9 @@ export interface CryptoProSdk extends PromiseLike<void> {
 }
 
 type SdkLoader = () => Promise<{ api: CryptoProSdk }>
+
+const MAX_SIGNERS = 10
+const MAX_CERTIFICATE_BYTES = 64 * 1024
 
 const GOST_PUBLIC_KEY_OIDS = new Set(['1.2.643.2.2.19', '1.2.643.7.1.1.1.1', '1.2.643.7.1.1.1.2'])
 
@@ -213,7 +259,9 @@ export class CryptoProProvider {
     const signature = await readBase64(input.signature, MAX_CMS_BYTES)
     const document =
       input.mode === 'detached' ? await readBase64(input.document, MAX_DOCUMENT_BYTES) : undefined
-    return this.withSdk((api) => verifySignature(api, signature, input.mode, document))
+    return this.withSdk((api) =>
+      verifySignature(api, signature, input.mode, document, { readSigners: true }),
+    )
   }
 
   private async withSdk<T>(operation: (api: CryptoProSdk) => Promise<T>): Promise<T> {
@@ -294,24 +342,87 @@ async function verifySignature(
   signature: string,
   mode: SignatureMode,
   document: string | undefined,
+  options: { readSigners?: boolean } = {},
 ): Promise<VerifyResult> {
+  let data: NativeSignedData | undefined
+  let result: VerifyResult
   try {
-    const data = await api.CreateObjectAsync('CAdESCOM.CadesSignedData')
+    data = await api.CreateObjectAsync('CAdESCOM.CadesSignedData')
     await data.propset_ContentEncoding(api.CADESCOM_BASE64_TO_BINARY)
     if (document !== undefined) await data.propset_Content(document)
     await data.VerifyCades(signature, api.CADESCOM_CADES_BES, mode === 'detached')
-    if (mode === 'detached') return { status: 'verified' }
-    return {
-      status: 'verified',
-      content: new Blob([decodeBase64(await data.Content, MAX_DOCUMENT_BYTES)]),
-    }
+    result =
+      mode === 'detached'
+        ? { status: 'verified' }
+        : {
+            status: 'verified',
+            content: new Blob([decodeBase64(await data.Content, MAX_DOCUMENT_BYTES)]),
+          }
   } catch (error) {
     const code = hresult(api, error)
-    if (code === '0x80091007' || code === '0x80090006') {
-      return { status: 'invalid', code }
-    }
-    return { status: 'indeterminate', code }
+    result =
+      code === '0x80091007' || code === '0x80090006'
+        ? { status: 'invalid', code }
+        : { status: 'indeterminate', code }
   }
+  if (options.readSigners && data) {
+    // Сведения о подписантах дополняют итог и никогда не меняют его.
+    const signers = await readSigners(api, data)
+    if (signers.length) result.signers = signers
+  }
+  return result
+}
+
+async function readSigners(api: CryptoProSdk, data: NativeSignedData): Promise<SignerSummary[]> {
+  const collection = await optionalNativeRead(async () => {
+    const signers = data.Signers && (await data.Signers)
+    if (!signers) return null
+    return { signers, count: Number(await signers.Count) }
+  })
+  if (!collection || !Number.isFinite(collection.count)) return []
+  const summaries: SignerSummary[] = []
+  for (let index = 1; index <= Math.min(collection.count, MAX_SIGNERS); index++) {
+    const summary = await optionalNativeRead(async () =>
+      readSigner(api, await collection.signers.Item(index)),
+    )
+    if (summary) summaries.push(summary)
+  }
+  return summaries
+}
+
+async function readSigner(api: CryptoProSdk, info: NativeSignerInfo): Promise<SignerSummary> {
+  const certificate = await info.Certificate
+  const read = <T>(value: () => Async<T | null | undefined> | undefined) =>
+    optionalNativeRead(async () => (await value()) ?? null)
+  const subjectDn = await read(() => certificate.SubjectName)
+  const issuerDn = await read(() => certificate.IssuerName)
+  const valid = await read(async () => {
+    if (typeof certificate.IsValid !== 'function') return null
+    return Boolean(await (await certificate.IsValid()).Result)
+  })
+  const der = await read(async () => {
+    if (typeof certificate.Export !== 'function') return null
+    return decodeBase64(await certificate.Export(api.CADESCOM_ENCODE_BASE64), MAX_CERTIFICATE_BYTES)
+  })
+  return {
+    thumbprint: (await read(() => certificate.Thumbprint))?.toUpperCase() ?? null,
+    subjectName: await read(() => certificate.GetInfo(api.CAPICOM_CERT_INFO_SUBJECT_SIMPLE_NAME)),
+    subject: subjectDn ? parseDistinguishedName(subjectDn) : {},
+    issuerName: await read(() => certificate.GetInfo(api.CAPICOM_CERT_INFO_ISSUER_SIMPLE_NAME)),
+    issuer: issuerDn ? parseDistinguishedName(issuerDn) : {},
+    validFrom: toDate(await read(() => certificate.ValidFromDate)),
+    validTo: toDate(await read(() => certificate.ValidToDate)),
+    keyAlgorithm: await read(async () => (await (await certificate.PublicKey()).Algorithm).Value),
+    signingTime: toDate(await read(() => info.SigningTime)),
+    certificateStatus: valid === null ? 'unknown' : valid ? 'valid' : 'invalid',
+    qualifiedMarkers: der ? hasQualifiedCertificateMarkers(der) : null,
+  }
+}
+
+function toDate(value: Date | string | null): Date | null {
+  if (value === null || value === '') return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
 }
 
 function hresult(api: CryptoProSdk, error: unknown): string | undefined {

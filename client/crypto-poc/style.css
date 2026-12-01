@@ -967,6 +967,390 @@ fieldset:disabled .btn--text {
 }
 
 /* ==========================================================================
+   PROTOCOL
+   ========================================================================== */
+
+.protocol {
+  max-width: 1180px;
+}
+
+.protocol__toolbar {
+  margin: -8px 0 12px -8px;
+}
+
+.protocol__sheet {
+  --tone: var(--c-success);
+  padding: 28px 32px 24px;
+  border: 1px solid color-mix(in srgb, var(--c-outline-variant) 75%, transparent);
+  border-radius: var(--radius-lg);
+  background: var(--c-surface);
+}
+
+.protocol__sheet[data-tone='error'] {
+  --tone: var(--c-error);
+}
+
+.protocol__sheet[data-tone='warning'] {
+  --tone: var(--c-warning);
+}
+
+.protocol__header {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 20px;
+}
+
+.protocol__brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.protocol__brand .brand-mark {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-md);
+}
+
+.protocol__brand .brand-mark svg {
+  width: 15px;
+  height: 15px;
+}
+
+.protocol__brand .brand-name {
+  font-size: 0.9rem;
+}
+
+.protocol__title {
+  font-size: 1.5rem;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.protocol__title:focus {
+  outline: none;
+}
+
+.protocol__meta {
+  color: var(--text-tertiary);
+  font-size: 0.8125rem;
+}
+
+.protocol__verdict {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  background: rgb(var(--tone) / 0.08);
+  font-weight: 600;
+}
+
+.protocol__verdict svg {
+  width: 22px;
+  height: 22px;
+  color: rgb(var(--tone));
+  stroke-width: 1.9;
+}
+
+.protocol__files {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  margin: 24px 0;
+}
+
+.protocol__label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--text-tertiary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.file-chip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.file-chip__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 52px;
+  border: 1.5px solid rgb(var(--c-primary) / 0.35);
+  border-radius: var(--radius-md) 14px var(--radius-md) var(--radius-md);
+  background: var(--c-primary-container);
+  color: rgb(var(--c-primary));
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.file-chip--seal .file-chip__icon {
+  border-radius: var(--radius-full);
+  width: 48px;
+  height: 48px;
+}
+
+.file-chip__icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.file-chip__info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.file-chip__name {
+  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-chip__meta {
+  color: var(--text-tertiary);
+  font-size: 0.8125rem;
+}
+
+.protocol__signers {
+  display: grid;
+  gap: 16px;
+}
+
+.signer {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  border: 1.5px solid rgb(var(--tone) / 0.55);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.signer[data-tone='success'] {
+  --tone: var(--c-success);
+}
+
+.signer[data-tone='error'] {
+  --tone: var(--c-error);
+}
+
+.signer[data-tone='warning'] {
+  --tone: var(--c-warning);
+}
+
+.signer__details,
+.signer__verdict {
+  padding: 24px 28px;
+}
+
+.signer__verdict {
+  position: relative;
+  min-height: 230px;
+  border-left: 1px solid var(--divider);
+  background: rgb(var(--tone) / 0.03);
+}
+
+.signer__heading {
+  margin: 0 0 8px;
+  color: var(--text-tertiary);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.signer__heading--spaced {
+  margin-top: 24px;
+}
+
+.signer__name {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.signer__line {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.signer__line--muted {
+  margin-top: 4px;
+  color: var(--text-tertiary);
+  font-size: 0.8125rem;
+}
+
+.signer__badge {
+  display: inline-block;
+  margin-bottom: 12px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  line-height: 1.4;
+  background: var(--c-surface-container);
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.signer__badge[data-state='true'] {
+  background: var(--c-primary-container);
+  color: var(--c-on-primary-container);
+}
+
+.signer__facts {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.signer__facts > div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.signer__facts dt {
+  color: var(--text-tertiary);
+}
+
+.signer__facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.signer__facts dd[data-state='valid'] {
+  color: rgb(var(--c-success));
+}
+
+.signer__facts dd[data-state='invalid'] {
+  color: rgb(var(--c-error));
+}
+
+.signer__mono {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 0.8125rem;
+}
+
+.signer__verdict-icon svg {
+  width: 32px;
+  height: 32px;
+  color: rgb(var(--tone));
+  stroke-width: 1.8;
+}
+
+.signer__verdict-title {
+  margin-top: 8px;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.signer__verdict-text {
+  position: relative;
+  z-index: 1;
+  margin-top: 8px;
+  max-width: 40ch;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.signer__time {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  margin-top: 16px;
+  max-width: 34ch;
+  font-size: 0.875rem;
+}
+
+.signer__time-note {
+  color: var(--text-tertiary);
+  font-size: 0.8125rem;
+}
+
+.stamp {
+  position: absolute;
+  right: 20px;
+  bottom: 16px;
+  width: 132px;
+  height: 132px;
+  color: rgb(var(--c-success));
+  opacity: 0.8;
+  transform: rotate(-12deg);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.stamp circle:first-of-type {
+  stroke-width: 2.5;
+}
+
+.stamp text {
+  fill: currentColor;
+  stroke: none;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.stamp .stamp__label {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-anchor: middle;
+}
+
+.stamp__mark {
+  stroke-width: 3;
+}
+
+.protocol__disclaimer {
+  margin-top: 20px;
+  color: var(--text-tertiary);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.protocol__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* Сохранённый HTML-файл протокола */
+.protocol-export {
+  padding: 32px 16px;
+}
+
+.protocol-export .protocol__sheet {
+  max-width: 1040px;
+  margin: 0 auto;
+}
+
+@media print {
+  /* Печатается только документ протокола (#protocol-print, см. report.css). */
+  body:has(.report-print:not(:empty)) {
+    background: #ffffff;
+  }
+
+  body:has(.report-print:not(:empty)) .shell {
+    display: none !important;
+  }
+
+  .report-print:not(:empty) {
+    display: block;
+  }
+}
+
+/* ==========================================================================
    RESPONSIVE
    ========================================================================== */
 
@@ -1048,6 +1432,30 @@ fieldset:disabled .btn--text {
 
   .actions .btn--lg {
     width: 100%;
+  }
+
+  .protocol__sheet {
+    padding: 20px 16px;
+  }
+
+  .protocol__files,
+  .signer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .signer__details,
+  .signer__verdict {
+    padding: 20px;
+  }
+
+  .signer__verdict {
+    border-left: 0;
+    border-top: 1px solid var(--divider);
+  }
+
+  .stamp {
+    width: 104px;
+    height: 104px;
   }
 }
 

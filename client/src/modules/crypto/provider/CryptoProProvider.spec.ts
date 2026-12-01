@@ -204,6 +204,109 @@ describe('CryptoProProvider SDK contract', () => {
     expect(oversized.arrayBuffer).not.toHaveBeenCalled()
   })
 
+  it('returns signer details read from the verified CMS without changing the verdict', async () => {
+    const state = fixture()
+    const der = new Uint8Array([
+      0x30, 0x06, 0x05, 0x2a, 0x85, 0x03, 0x64, 0x6f, 0x06, 0x05, 0x2a, 0x85, 0x03, 0x64, 0x70,
+    ])
+    const signerCertificate = {
+      ...state.certificate,
+      SubjectName: 'T=Эксперт, O=ООО Тест, SN=Иванов, G=Иван, CN=Иванов Иван',
+      IssuerName: 'O=Тестовый УЦ, CN=Тестовый УЦ',
+      IsValid: vi.fn().mockResolvedValue({ Result: true }),
+      Export: vi.fn().mockResolvedValue(encodeBase64(der)),
+    }
+    const signerInfo = {
+      Certificate: signerCertificate,
+      SigningTime: '2026-12-01T16:34:25Z',
+    }
+    Object.assign(state.signData, {
+      Signers: { Count: 1, Item: vi.fn().mockResolvedValue(signerInfo) },
+    })
+
+    const result = await state.provider.verify({
+      signature: new Blob([cms]),
+      document,
+      mode: 'detached',
+    })
+
+    expect(signerCertificate.Export).toHaveBeenCalledWith(0)
+    expect(result).toEqual({
+      status: 'verified',
+      signers: [
+        {
+          thumbprint: 'TEST-THUMBPRINT',
+          subjectName: 'Тестовый сертификат',
+          subject: {
+            title: 'Эксперт',
+            organization: 'ООО Тест',
+            surname: 'Иванов',
+            givenName: 'Иван',
+            commonName: 'Иванов Иван',
+          },
+          issuerName: 'Тестовый сертификат',
+          issuer: { organization: 'Тестовый УЦ', commonName: 'Тестовый УЦ' },
+          validFrom: new Date('2000-01-01T00:00:00Z'),
+          validTo: new Date('2099-12-31T23:59:59Z'),
+          keyAlgorithm: '1.2.643.7.1.1.1.1',
+          signingTime: new Date('2026-12-01T16:34:25Z'),
+          certificateStatus: 'valid',
+          qualifiedMarkers: true,
+        },
+      ],
+    })
+    expect(state.signData.VerifyCades.mock.invocationCallOrder[0]).toBeLessThan(
+      state.sdk.ReleasePluginObjects.mock.invocationCallOrder[0]!,
+    )
+  })
+
+  it('keeps the verdict and reports unknown fields when signer details cannot be read', async () => {
+    const state = fixture()
+    state.signData.VerifyCades.mockRejectedValue(new Error('private data 0x80091007'))
+    const brokenCertificate = {
+      ...state.certificate,
+      IsValid: vi.fn().mockRejectedValue(new Error('revocation offline')),
+      Export: vi.fn().mockRejectedValue(new Error('export failed')),
+    }
+    Object.assign(state.signData, {
+      Signers: {
+        Count: 2,
+        Item: vi
+          .fn()
+          .mockResolvedValueOnce({ Certificate: brokenCertificate })
+          .mockRejectedValueOnce(new Error('broken signer')),
+      },
+    })
+
+    const result = await state.provider.verify({
+      signature: new Blob([cms]),
+      document,
+      mode: 'detached',
+    })
+
+    expect(result).toMatchObject({
+      status: 'invalid',
+      code: '0x80091007',
+      signers: [
+        {
+          subject: {},
+          signingTime: null,
+          certificateStatus: 'unknown',
+          qualifiedMarkers: null,
+        },
+      ],
+    })
+  })
+
+  it('does not read signer details during the post-sign self-check', async () => {
+    const state = fixture()
+    const Item = vi.fn()
+    Object.assign(state.verifyData, { Signers: { Count: 1, Item } })
+    const result = await state.provider.sign({ document, certificate: reference, mode: 'detached' })
+    expect(result.verification).toEqual({ status: 'verified' })
+    expect(Item).not.toHaveBeenCalled()
+  })
+
   it('passes the empty document to the SDK for both signing and detached verification', async () => {
     const state = fixture()
     await state.provider.sign({ document: new Blob([]), certificate: reference, mode: 'detached' })

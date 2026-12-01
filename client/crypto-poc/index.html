@@ -61,6 +61,27 @@
       <symbol id="i-chevron" viewBox="0 0 24 24">
         <path d="m6 9 6 6 6-6" />
       </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="m8 12.5 2.7 2.7L16.2 9.5" />
+      </symbol>
+      <symbol id="i-cross" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="m9 9 6 6M15 9l-6 6" />
+      </symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7.5v5.5M12 16.5v.01" />
+      </symbol>
+      <symbol id="i-back" viewBox="0 0 24 24">
+        <path d="M19 12H5M11 6l-6 6 6 6" />
+      </symbol>
+      <symbol id="i-print" viewBox="0 0 24 24">
+        <path d="M7 9V4h10v5" />
+        <rect x="3" y="9" width="18" height="8" rx="2" />
+        <path d="M7 14h10v6H7z" />
+      </symbol>
+      <path id="stamp-arc" d="M80 80m-63 0a63 63 0 1 1 126 0a63 63 0 1 1-126 0" />
       <symbol id="i-prism" viewBox="0 0 24 24">
         <path d="M12 3 3.5 19h17z" />
         <path d="M12 3v16" />
@@ -252,7 +273,7 @@
             <span class="chip"><svg aria-hidden="true"><use href="#i-shield" /></svg>Без отправки на сервер</span>
           </header>
 
-          <div class="layout">
+          <div id="verify-form" class="layout">
             <div class="layout__main">
               <fieldset id="verify-fields" class="stack">
                 <legend class="visually-hidden">Параметры проверки</legend>
@@ -348,9 +369,6 @@
 
               <div class="result">
                 <p id="verify-result" class="alert" role="status"></p>
-                <button id="download-content" class="btn btn--tonal" type="button" hidden>
-                  <svg aria-hidden="true"><use href="#i-download" /></svg>Скачать вложенный документ
-                </button>
               </div>
             </div>
 
@@ -368,8 +386,9 @@
               <details>
                 <summary>Что означает результат<svg aria-hidden="true"><use href="#i-chevron" /></svg></summary>
                 <p>
-                  Положительный итог подтверждает техническую целостность CAdES-BES. Отзыв, квалификация
-                  сертификата и полномочия подписанта не проверяются.
+                  Положительный итог подтверждает техническую целостность CAdES-BES. Статус сертификата
+                  показан по данным локального КриптоПро. Аккредитация УЦ и полномочия подписанта не
+                  проверяются.
                 </p>
               </details>
               <details>
@@ -381,6 +400,111 @@
               </details>
             </aside>
           </div>
+
+          <div id="verify-protocol" class="protocol" hidden>
+            <div class="protocol__toolbar">
+              <button id="verify-again" class="btn btn--text" type="button">
+                <svg aria-hidden="true"><use href="#i-back" /></svg>Проверить другой файл
+              </button>
+            </div>
+
+            <article id="protocol-sheet" class="protocol__sheet" aria-labelledby="protocol-heading">
+              <header class="protocol__header">
+                <div class="protocol__brand">
+                  <span class="brand-mark" aria-hidden="true"><svg><use href="#i-prism" /></svg></span>
+                  <span class="brand-name">Призма <span>Крипто</span></span>
+                </div>
+                <h2 id="protocol-heading" class="protocol__title" tabindex="-1">Протокол проверки</h2>
+                <p id="protocol-date" class="protocol__meta"></p>
+              </header>
+
+              <p id="protocol-verdict" class="protocol__verdict" role="status">
+                <svg aria-hidden="true"><use href="#i-check" /></svg><span data-field="text"></span>
+              </p>
+
+              <div class="protocol__files">
+                <div class="protocol__file">
+                  <span class="protocol__label">Документ</span>
+                  <div class="file-chip" id="protocol-document">
+                    <span class="file-chip__icon" data-field="ext"></span>
+                    <span class="file-chip__info">
+                      <span class="file-chip__name" data-field="name"></span>
+                      <span class="file-chip__meta" data-field="meta"></span>
+                    </span>
+                  </div>
+                </div>
+                <div class="protocol__file">
+                  <span class="protocol__label">Подпись</span>
+                  <div class="file-chip file-chip--seal" id="protocol-signature">
+                    <span class="file-chip__icon"><svg aria-hidden="true"><use href="#i-seal" /></svg></span>
+                    <span class="file-chip__info">
+                      <span class="file-chip__name" data-field="name"></span>
+                      <span class="file-chip__meta" data-field="meta"></span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div id="protocol-signers" class="protocol__signers"></div>
+
+              <p class="protocol__disclaimer">
+                Техническая проверка электронной подписи CAdES-BES выполнена на устройстве пользователя
+                средствами КриптоПро. Файлы на сервер не передавались. Юридическая сила документа,
+                полномочия подписанта и аккредитация удостоверяющего центра не оценивались.
+              </p>
+            </article>
+
+            <div class="protocol__actions">
+              <button id="download-protocol" class="btn btn--outlined" type="button">
+                <svg aria-hidden="true"><use href="#i-download" /></svg>Скачать протокол
+              </button>
+              <button id="print-protocol" class="btn btn--outlined" type="button">
+                <svg aria-hidden="true"><use href="#i-print" /></svg>Печать или PDF
+              </button>
+              <button id="download-content" class="btn btn--tonal" type="button" hidden>
+                <svg aria-hidden="true"><use href="#i-download" /></svg>Скачать вложенный документ
+              </button>
+            </div>
+          </div>
+
+          <template id="signer-template">
+            <section class="signer">
+              <div class="signer__details">
+                <h3 class="signer__heading">Владелец</h3>
+                <p class="signer__name" data-field="name"></p>
+                <p class="signer__line" data-field="title"></p>
+                <p class="signer__line" data-field="organization"></p>
+                <p class="signer__line signer__line--muted" data-field="ids"></p>
+
+                <h3 class="signer__heading signer__heading--spaced">Сертификат</h3>
+                <p class="signer__badge" data-field="qualified"></p>
+                <dl class="signer__facts">
+                  <div><dt>Выдан</dt><dd data-field="issuer"></dd></div>
+                  <div><dt>Действует</dt><dd data-field="validity"></dd></div>
+                  <div><dt>Алгоритм</dt><dd data-field="algorithm"></dd></div>
+                  <div><dt>Статус</dt><dd data-field="certificate-status"></dd></div>
+                  <div><dt>Отпечаток</dt><dd class="signer__mono" data-field="thumbprint"></dd></div>
+                </dl>
+              </div>
+
+              <div class="signer__verdict">
+                <span class="signer__verdict-icon" aria-hidden="true"><svg><use href="#i-check" /></svg></span>
+                <p class="signer__verdict-title" data-field="verdict-title"></p>
+                <p class="signer__verdict-text" data-field="verdict-text"></p>
+                <p class="signer__time">
+                  <span data-field="signing-time"></span>
+                  <span class="signer__time-note">Время указано подписантом и не проверено.</span>
+                </p>
+                <svg class="stamp" viewBox="0 0 160 160" aria-hidden="true">
+                  <circle cx="80" cy="80" r="74" />
+                  <circle cx="80" cy="80" r="52" />
+                  <text><textPath href="#stamp-arc" startOffset="0" textLength="392" lengthAdjust="spacing">ПРИЗМА КРИПТО · ТЕХНИЧЕСКАЯ ПРОВЕРКА ·</textPath></text>
+                  <path class="stamp__mark" d="M80 56 61 94h38z M80 56v38" />
+                  <text class="stamp__label" x="80" y="112">ПРОВЕРЕНО</text>
+                </svg>
+              </div>
+            </section>
+          </template>
         </section>
 
         <!-- Рабочее место -->
@@ -431,6 +555,7 @@
         </section>
       </main>
     </div>
+    <div id="protocol-print" class="report-print"></div>
     <script type="module" src="/main.ts"></script>
   </body>
 </html>

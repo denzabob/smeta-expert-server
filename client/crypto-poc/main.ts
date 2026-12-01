@@ -1,6 +1,9 @@
 import '@fontsource-variable/manrope/wght.css'
 import './style.css'
+import './report.css'
 import { enhanceDropzones } from './dropzone'
+import { renderProtocol, type ProtocolInput } from './protocol'
+import { buildReport, buildReportFile } from './report'
 import {
   CryptoError,
   CryptoProProvider,
@@ -31,12 +34,20 @@ const verifyDocument = element<HTMLInputElement>('verify-document')
 const verifyButton = element<HTMLButtonElement>('verify')
 const verifyReport = element('verify-result')
 const downloadContentButton = element<HTMLButtonElement>('download-content')
+const verifyForm = element('verify-form')
+const verifyProtocol = element('verify-protocol')
+const verifyAgainButton = element<HTMLButtonElement>('verify-again')
+const downloadProtocolButton = element<HTMLButtonElement>('download-protocol')
+const printProtocolButton = element<HTMLButtonElement>('print-protocol')
+const printReport = element('protocol-print')
 
 type Download = { file: Blob; name: string; requested: boolean }
 let busy = false
 let certificates: CertificateSummary[] = []
 let signatureDownload: Download | undefined
 let contentDownload: Download | undefined
+let protocolName = 'Протокол проверки.html'
+let lastProtocol: ProtocolInput | undefined
 
 detectButton.addEventListener(
   'click',
@@ -110,10 +121,47 @@ verifyButton.addEventListener('click', () => {
       result.status === 'verified' && result.content
         ? { file: result.content, name: 'извлечённый-документ.bin', requested: false }
         : undefined
-    setTone(verifyReport, verificationTone(result))
-    verifyReport.textContent = `«${signature.name}». ${describeVerification(result)}`
+    lastProtocol = {
+      result,
+      mode,
+      signature,
+      document: mode === 'detached' ? document : undefined,
+      checkedAt: new Date(),
+    }
+    renderProtocol(verifyProtocol, lastProtocol)
+    printReport.replaceChildren(buildReport(lastProtocol))
+    protocolName = `Протокол проверки — ${safeFileName(signature.name)}.html`
+    verifyReport.textContent = ''
+    showProtocol(true)
   })
 })
+
+verifyAgainButton.addEventListener('click', () => {
+  if (busy || !mayReplace(contentDownload)) return
+  contentDownload = undefined
+  lastProtocol = undefined
+  printReport.replaceChildren()
+  for (const input of [signatureFile, verifyDocument]) {
+    input.value = ''
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+  showProtocol(false)
+  signatureFile.focus()
+})
+
+downloadProtocolButton.addEventListener('click', () => {
+  if (!lastProtocol) return
+  download({ file: buildReportFile(lastProtocol), name: protocolName, requested: false })
+})
+printProtocolButton.addEventListener('click', () => window.print())
+
+function showProtocol(visible: boolean): void {
+  verifyForm.hidden = visible
+  verifyProtocol.hidden = !visible
+  window.scrollTo({ top: 0 })
+  if (visible) element('protocol-heading').focus({ preventScroll: true })
+  updateControls()
+}
 
 downloadSignatureButton.addEventListener('click', () => download(signatureDownload))
 downloadContentButton.addEventListener('click', () => download(contentDownload))
@@ -137,6 +185,7 @@ function updateControls(): void {
   detectButton.disabled = busy
   signFields.disabled = busy
   verifyFields.disabled = busy
+  verifyAgainButton.disabled = busy
   signButton.disabled = !sourceFile.files?.length || !selectedCertificate()
   verifyDocumentRow.hidden = !detached
   verifyButton.disabled =
@@ -185,10 +234,6 @@ function setTone(status: HTMLElement, tone: Tone): void {
   status.dataset.tone = tone
 }
 
-function verificationTone(result: VerifyResult): Tone {
-  if (result.status === 'verified') return 'success'
-  return result.status === 'invalid' ? 'error' : 'warning'
-}
 
 function describeVerification(result: VerifyResult): string {
   if (result.status === 'verified') {
