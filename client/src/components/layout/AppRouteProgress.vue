@@ -10,17 +10,26 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { notify } from '@/composables/useNotify'
 
 const SHOW_DELAY_MS = 150
+const ROUTE_ASSET_ERROR = /failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script failed|unable to preload CSS|loading chunk [\w.-]+ failed/i
 
 const router = useRouter()
 const visible = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
+let recoveryNotice: number | undefined
 
 function stop() {
   clearTimeout(timer)
   timer = undefined
   visible.value = false
+}
+
+function dismissRecoveryNotice() {
+  if (recoveryNotice === undefined) return
+  notify.dismiss(recoveryNotice)
+  recoveryNotice = undefined
 }
 
 const removeBefore = router.beforeEach((to, from) => {
@@ -33,11 +42,33 @@ const removeBefore = router.beforeEach((to, from) => {
   }
   return true
 })
-const removeAfter = router.afterEach(stop)
-const removeError = router.onError(stop)
+const removeAfter = router.afterEach((_to, _from, failure) => {
+  stop()
+  if (!failure) dismissRecoveryNotice()
+})
+const removeError = router.onError((error, to) => {
+  stop()
+  if (!(error instanceof Error) || !ROUTE_ASSET_ERROR.test(error.message)) return
+
+  const target = new URL(router.resolve(to.fullPath).href, window.location.href)
+  if (target.origin !== window.location.origin) return
+
+  dismissRecoveryNotice()
+  recoveryNotice = notify.error('Не удалось загрузить раздел. Обновите приложение и попробуйте снова.', {
+    timeout: 0,
+    action: {
+      label: 'Обновить',
+      run: () => {
+        if (target.href === window.location.href) window.location.reload()
+        else window.location.assign(target.href)
+      },
+    },
+  })
+})
 
 onBeforeUnmount(() => {
   stop()
+  dismissRecoveryNotice()
   removeBefore()
   removeAfter()
   removeError()
