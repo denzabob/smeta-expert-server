@@ -194,6 +194,7 @@ class SmetaCalculator
                         'position_details' => [],
                         'pricing_issues' => $pricingIssues,
                         'price_pin' => $pin?->toPricingArray(),
+                        'purchase_rule' => $pin?->purchase_rule,
                     ];
                 }
 
@@ -210,16 +211,20 @@ class SmetaCalculator
             }
 
             // Пересчитываем с отходами и стоимостью
-            $isAreaMode = (bool) $project->use_area_calc_mode;
+            $defaultPurchaseMode = $project->use_area_calc_mode
+                ? ProjectMaterialPrice::PURCHASE_BY_AREA : ProjectMaterialPrice::PURCHASE_BY_SHEET;
 
             foreach ($plateMap as &$entry) {
                 $entry['area_with_waste'] = $entry['area_details'] * $wasteCoeff;
+                $mode = $entry['purchase_rule']['mode'] ?? $defaultPurchaseMode;
 
-                if (!$isAreaMode) {
-                    // Режим по листам
+                if ($mode !== ProjectMaterialPrice::PURCHASE_BY_AREA) {
                     $entry['sheets_count'] = $entry['sheet_area'] > 0
                         ? ceil($entry['area_with_waste'] / $entry['sheet_area'])
                         : 0;
+                    if ($mode === ProjectMaterialPrice::PURCHASE_MIN_LOT && $entry['sheets_count'] > 0) {
+                        $entry['sheets_count'] = max($entry['sheets_count'], (int) $entry['purchase_rule']['min_sheets']);
+                    }
                     $entry['total_cost'] = $entry['sheets_count'] * $entry['price_per_sheet'];
                 } else {
                     // Режим по площади
@@ -245,6 +250,7 @@ class SmetaCalculator
                 position_details: $entry['position_details'],
                 pricing_issues: $entry['pricing_issues'],
                 price_pin: $entry['price_pin'],
+                purchase_rule: $entry['purchase_rule'],
             ), array_values($plateMap));
 
         } catch (\Exception $e) {
@@ -461,6 +467,8 @@ class SmetaCalculator
                         'length_linear' => 0,
                         'waste_coeff' => $wasteCoeff,
                         'length_with_waste' => 0,
+                        'min_order_qty' => $material->min_order_qty,
+                        'order_step' => $material->order_step,
                         'price_per_unit' => $appliedPrice,
                         'total_cost' => 0,
                         'updated_at' => $pin ? $pin->pinned_at?->toDateTimeString() : $material->updated_at,
@@ -491,7 +499,10 @@ class SmetaCalculator
             // Добавляем расчет длины с отходами и стоимостью
             foreach ($edgeMap as &$entry) {
                 $entry['length_with_waste'] = $entry['length_linear'] * $wasteCoeff;
-                $entry['total_cost'] = $entry['length_with_waste'] * $entry['price_per_unit'];
+                $entry['purchase'] = MaterialOrderQuantity::calculate(
+                    $entry['length_with_waste'], $entry['min_order_qty'], $entry['order_step'],
+                );
+                $entry['total_cost'] = ($entry['purchase']['quantity'] ?? $entry['length_with_waste']) * $entry['price_per_unit'];
             }
 
             // Преобразуем в EdgeAggregateDto
@@ -508,6 +519,7 @@ class SmetaCalculator
                 position_details: $entry['position_details'],
                 pricing_issues: $entry['pricing_issues'],
                 price_pin: $entry['price_pin'],
+                purchase: $entry['purchase'],
             ), array_values($edgeMap));
 
         } catch (\Exception $e) {
@@ -769,7 +781,7 @@ class SmetaCalculator
                 $costPerUnit = $effectivePrice !== null ? (float) $effectivePrice : 0.0;
                 $pricingUnit = $entry['pricing_unit'] ?? $entry['unit'] ?? null;
                 $resolvedPriceUnit = $effectiveSource['unit'] ?? null;
-                $unitMismatch = $this->hasUnitMismatch($pricingUnit, $resolvedPriceUnit);
+                $unitMismatch = OperationPrice::unitsMismatch($pricingUnit, $resolvedPriceUnit);
                 $isValid = $effectivePrice !== null && !$unitMismatch;
                 $totalCost = $isValid ? round($entry['quantity'] * $costPerUnit, 2) : null;
                 $pricing = null;
@@ -784,10 +796,10 @@ class SmetaCalculator
                 if ($policyPrice !== null) {
                     $pricing = $policyPrice['pricing'];
                     $resolvedPriceUnit = $policyPrice['unit'];
-                    $unitMismatch = $pricing['mode'] !== 'policy' && $unitMismatch;
+                    $unitMismatch = $policyPrice['unit_mismatch'];
                     $costPerUnit = (float) ($policyPrice['cost_per_unit'] ?? 0.0);
-                    $isValid = $policyPrice['is_valid'] && !$unitMismatch;
-                    $totalCost = $isValid ? $policyPrice['total'] : null;
+                    $isValid = $policyPrice['is_valid'];
+                    $totalCost = $policyPrice['total'];
                 }
 
                 $operationDto = new OperationAggregateDto(
@@ -934,23 +946,25 @@ class SmetaCalculator
     /**
      * Рассчитать агрегированные данные фиттингов
      * 
-     * Берём из project_fittings и рассчитываем total_cost = quantity * unit_price
+     * Сохраняем потребность в quantity, а стоимость считаем от количества к закупке.
      * 
      * @return array<FittingDto>
      */
-    public function calculateFittingsData(Project $project): array
+    public function calculateFittingsData(Project $project, ?Collection $fittings = null): array
     {
         try {
-            $fittings = $project->fittings()->get();
+            $fittings ??= $project->fittings()->with('material')->get();
 
             if ($fittings->isEmpty()) {
                 return [];
             }
 
             $fittingDtos = [];
+            $purchases = $this->fittingOrderQuantities($fittings);
 
             foreach ($fittings as $fitting) {
-                $totalCost = ($fitting->quantity ?? 0) * ($fitting->unit_price ?? 0);
+                $purchase = $purchases[$fitting->id] ?? null;
+                $totalCost = ($purchase['quantity'] ?? $fitting->quantity ?? 0) * ($fitting->unit_price ?? 0);
 
                 $fittingDto = new \App\Dto\FittingDto(
                     id: $fitting->id,
@@ -960,6 +974,7 @@ class SmetaCalculator
                     quantity: (float) ($fitting->quantity ?? 0),
                     unit_price: (float) ($fitting->unit_price ?? 0),
                     total_cost: $totalCost,
+                    purchase: $purchase,
                 );
 
                 $fittingDtos[] = $fittingDto;
@@ -973,6 +988,41 @@ class SmetaCalculator
             ]);
             return [];
         }
+    }
+
+    private function fittingOrderQuantities(Collection $fittings): array
+    {
+        $groups = $fittings->filter(fn ($row) => $row->quantity > 0
+            && $row->material?->type === Material::TYPE_HARDWARE
+            && !OperationPrice::unitsMismatch($row->unit, $row->material->unit)
+            && ($row->material->min_order_qty || $row->material->order_step))
+            ->groupBy(fn ($row) => implode(':', [
+                $row->material_id, OperationPrice::normalizeUnit($row->unit), (float) $row->unit_price,
+            ]));
+
+        $purchases = [];
+        foreach ($groups as $rows) {
+            $first = $rows->sortBy('id')->first();
+            $required = (float) $rows->sum('quantity');
+            $purchase = MaterialOrderQuantity::calculate($required, $first->material->min_order_qty, $first->material->order_step);
+            if ($purchase === null) {
+                continue;
+            }
+
+            // Charge the extra quantity to one row of the same material and rate.
+            foreach ($rows as $row) {
+                $purchases[$row->id] = [
+                    ...$purchase,
+                    'quantity' => (float) $row->quantity + ($row->id === $first->id ? max(0, $purchase['quantity'] - $required) : 0),
+                    ...($rows->count() > 1 ? [
+                        'group_required' => $required,
+                        'group_ordered' => $purchase['quantity'],
+                    ] : []),
+                ];
+            }
+        }
+
+        return $purchases;
     }
 
     /**
@@ -1042,14 +1092,5 @@ class SmetaCalculator
         );
     }
 
-    private function hasUnitMismatch(?string $pricingUnit, ?string $resolvedPriceUnit): bool
-    {
-        $expectedUnit = OperationPrice::normalizeUnit($pricingUnit);
-        $actualUnit = OperationPrice::normalizeUnit($resolvedPriceUnit);
-
-        return $expectedUnit !== null
-            && $actualUnit !== null
-            && $expectedUnit !== $actualUnit;
-    }
 }
 

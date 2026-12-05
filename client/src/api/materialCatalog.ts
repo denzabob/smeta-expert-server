@@ -1,5 +1,6 @@
 import api from './axios'
 import type { AxiosResponse } from 'axios'
+import type { MaterialOrderTerms } from '@/utils/materialOrderQuantity'
 
 // ===== Types =====
 
@@ -20,7 +21,7 @@ export interface LatestPrice {
   currency: string
 }
 
-export interface CatalogMaterial {
+export interface CatalogMaterial extends MaterialOrderTerms {
   id: number
   name: string
   article: string
@@ -123,6 +124,8 @@ export interface StoreMaterialPayload {
   type: MaterialType
   unit: MaterialUnit
   price_per_unit: number
+  min_order_qty?: number | null
+  order_step?: number | null
   source_url: string
   region_id?: number | null
   data_origin?: DataOrigin
@@ -232,6 +235,8 @@ export interface UpdateMaterialPayload {
   waste_factor?: number | null
   material_tag?: string | null
   region_id?: number | null
+  min_order_qty?: number | null
+  order_step?: number | null
 }
 
 // ===== API Functions =====

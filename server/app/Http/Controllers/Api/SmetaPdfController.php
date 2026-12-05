@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\RevisionPublication;
 use App\Service\ReportService;
 use App\Services\Billing\BillingCodes;
+use App\Services\ProjectMaterialPriceService;
 use App\Services\Reports\ReportSettingsResolver;
 use Barryvdh\DomPDF\Facade\Pdf;
 use chillerlan\QRCode\QRCode;
@@ -31,6 +32,19 @@ class SmetaPdfController extends Controller
     {
         // Authorize access
         $this->authorize('view', $project);
+
+        if (config('smeta.pricing.project_pins_enabled')) {
+            $refresh = app(ProjectMaterialPriceService::class)->revisionAfterRefresh($project);
+            if ($refresh['changed']) {
+                return response()->json([
+                    'error' => 'material_prices_changed_since_revision',
+                    'message' => 'Цены материалов изменились. Сформируйте новую ревизию для скачивания PDF.',
+                ], 409);
+            }
+            if ($refresh['revision']) {
+                return app(ProjectRevisionController::class)->pdf($project, $refresh['revision']->number);
+            }
+        }
 
         $this->checkBillingGateSafely(request()->user(), BillingCodes::CAP_PDF_EXPORTS_MONTHLY_LIMIT, [
             'action' => 'pdf.export',

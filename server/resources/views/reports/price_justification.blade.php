@@ -635,11 +635,71 @@
         </div>
       </div>
     @empty
-      <div class="empty">
-        Нет данных подтверждения цен в сохраненной версии отчета.
-      </div>
+      @if(empty($standalonePriceSamples))
+        <div class="empty">
+          Нет данных подтверждения цен в сохраненной версии отчета.
+        </div>
+      @endif
     @endforelse
+    @foreach($standalonePriceSamples ?? [] as $sample)
+      <div class="item">
+        <div class="item-head">
+          <div class="item-title">{{ $sample['name'] }}</div>
+        </div>
+        <div class="item-body">
+          @include('reports.partials.material_price_pin', ['pin' => $sample['pin']])
+        </div>
+      </div>
+    @endforeach
     </div>
+
+    @if(!empty($platePurchaseRows))
+      <div class="section-title">Обоснование закупки плит</div>
+      @foreach($platePurchaseRows as $plate)
+        <div class="item">
+          <div class="item-head"><div class="item-title">{{ $plate['name'] }}</div></div>
+          <div class="item-body">@include('reports.partials.plate_purchase_rule', ['plate' => $plate])</div>
+        </div>
+      @endforeach
+    @endif
+
+    @if(!empty($materialOrders))
+      <div class="section-title">Условия закупки кромки и фурнитуры</div>
+      @foreach($materialOrders as $order)
+        <div class="item">
+          <div class="item-head"><div class="item-title">{{ $order['name'] }}</div></div>
+          <div class="item-body">
+            @include('reports.partials.material_order_quantity', ['purchase' => $order['purchase'], 'required' => $order['required'], 'unit' => $order['unit']])
+            <div>Сумма: {{ $formatMoney($order['total_cost']) }}</div>
+          </div>
+        </div>
+      @endforeach
+    @endif
+
+    @if(!empty($materialPriceChecks))
+      <div class="section-title">Последняя проверка цен материалов</div>
+      <table class="missing-table">
+        <thead>
+          <tr><th>Материал</th><th>Применено в смете</th><th>Найдено при проверке</th></tr>
+        </thead>
+        <tbody>
+          @foreach($materialPriceChecks as $entry)
+            @php
+              $pin = $entry['pin'];
+              $check = $pin['last_price_check'];
+              $appliedUnit = $pin['target_unit'] ?? ($entry['role'] === 'plate' ? 'лист' : 'м');
+              $appliedDate = $pin['price_date'] ?? collect($pin['sample_json']['sources'] ?? [])->where('included', true)->max('price_date');
+              $checkDate = \Illuminate\Support\Carbon::parse($check['checked_at'])->format('d.m.Y');
+            @endphp
+            <tr>
+              <td>{{ $entry['name'] }}</td>
+              <td>{{ $formatMoney($pin['price_per_calc_unit'], $appliedUnit) }}@if($appliedDate) · {{ $appliedDate }}@endif</td>
+              <td>{{ $formatMoney($check['price'], $check['unit']) }} · проверено {{ $checkDate }}</td>
+            </tr>
+          @endforeach
+        </tbody>
+      </table>
+    @endif
 
     @include('reports.partials.operation_price_justification', [
       'operationRows' => $operationRows ?? [],

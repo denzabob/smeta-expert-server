@@ -25,6 +25,7 @@ class PlateAggregateDto
         /** @var list<string> */
         public array $pricing_issues = [],
         public ?array $price_pin = null,
+        public ?array $purchase_rule = null,
     ) {}
 
     public function toArray(): array
@@ -45,6 +46,7 @@ class PlateAggregateDto
             'position_details' => $this->position_details,
             'pricing_issues' => $this->pricing_issues,
             ...($this->price_pin === null ? [] : ['price_pin' => $this->price_pin]),
+            ...($this->purchase_rule === null ? [] : ['purchase_rule' => $this->purchase_rule]),
         ];
     }
 }

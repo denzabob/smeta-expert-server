@@ -156,7 +156,7 @@ final class ProjectOperationsReader
             $effectiveSource = $pricingSummary['effective_source'] ?? null;
             $pricingUnit = $entry['pricing_unit'] ?? $entry['unit'] ?? null;
             $resolvedPriceUnit = $effectiveSource['unit'] ?? null;
-            $unitMismatch = $this->hasUnitMismatch($pricingUnit, $resolvedPriceUnit);
+            $unitMismatch = OperationPrice::unitsMismatch($pricingUnit, $resolvedPriceUnit);
             $isValid = $effectivePrice !== null && !$unitMismatch;
             $price = $effectivePrice !== null ? (float) $effectivePrice : 0.0;
             $amount = $isValid ? round($entry['quantity'] * $price, 2) : null;
@@ -172,11 +172,11 @@ final class ProjectOperationsReader
             if ($policyPrice !== null) {
                 $pricing = $policyPrice['pricing'];
                 $resolvedPriceUnit = $policyPrice['unit'];
-                $unitMismatch = $pricing['mode'] !== 'policy' && $unitMismatch;
+                $unitMismatch = $policyPrice['unit_mismatch'];
                 $price = (float) ($policyPrice['cost_per_unit'] ?? 0.0);
                 $effectivePrice = $policyPrice['cost_per_unit'];
-                $isValid = $policyPrice['is_valid'] && !$unitMismatch;
-                $amount = $isValid ? $policyPrice['total'] : null;
+                $isValid = $policyPrice['is_valid'];
+                $amount = $policyPrice['total'];
             }
             $mode = ($entry['source'] ?? null) === 'auto' ? 'automatic' : 'manual';
 
@@ -289,13 +289,4 @@ final class ProjectOperationsReader
         }, $rows)));
     }
 
-    private function hasUnitMismatch(?string $pricingUnit, ?string $resolvedPriceUnit): bool
-    {
-        $expectedUnit = OperationPrice::normalizeUnit($pricingUnit);
-        $actualUnit = OperationPrice::normalizeUnit($resolvedPriceUnit);
-
-        return $expectedUnit !== null
-            && $actualUnit !== null
-            && $expectedUnit !== $actualUnit;
-    }
 }

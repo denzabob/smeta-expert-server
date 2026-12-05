@@ -37,6 +37,9 @@ class RunRevisionUpdateJob implements ShouldQueue
         if ($this->retryOnly) {
             $query->where('status', '!=', RevisionRunItem::STATUS_OK);
         }
+        $query->where(fn ($items) => $items->whereNull('reason_code')
+            ->orWhere('reason_code', '!=', RevisionRunItem::REASON_FRESH_PINNED_OBSERVATION)
+            ->orWhere('status', '!=', RevisionRunItem::STATUS_OK));
         // Preserve manual-only items (e.g. facades) — they must not be reset or auto-processed
         $query->where('status', '!=', RevisionRunItem::STATUS_NEEDS_MANUAL);
         // Internal-only items (e.g. operations) are pre-resolved at creation —

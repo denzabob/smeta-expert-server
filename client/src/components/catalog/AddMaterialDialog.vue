@@ -193,6 +193,10 @@
                 </v-col>
               </v-row>
 
+              <MaterialOrderFields v-if="form.type === 'edge' || form.type === 'hardware'"
+                v-model:min-order-qty="form.min_order_qty" v-model:order-step="form.order_step"
+                :unit="form.type === 'edge' ? 'м' : form.unit" :disabled="saving" />
+
               <!-- Dimensions: Plate/Facade -->
               <template v-if="form.type === 'plate' || form.type === 'facade'">
                 <div class="text-subtitle-2 font-weight-bold mb-2 mt-2">
@@ -390,6 +394,7 @@
 import { ref, reactive, computed, watch } from 'vue'
 import { useMaterialCatalogStore } from '@/stores/materialCatalog'
 import type { MaterialType, MaterialUnit, StoreMaterialPayload, CatalogMaterial } from '@/api/materialCatalog'
+import MaterialOrderFields from './MaterialOrderFields.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -444,6 +449,8 @@ const form = reactive<StoreMaterialPayload & { observation_region_id?: number | 
   observation_region_id: props.defaultRegionId ?? null,
   observation_source_type: 'manual',
   parse_session_id: null,
+  min_order_qty: null,
+  order_step: null,
   thickness: null,
   waste_factor: null,
   length_mm: null,
@@ -688,7 +695,12 @@ async function save() {
   if (!isFormValid.value) return
   saving.value = true
   try {
-    const material = await store.createMaterial(form as StoreMaterialPayload)
+    const payload = { ...form }
+    if (payload.type !== 'edge' && payload.type !== 'hardware') {
+      delete payload.min_order_qty
+      delete payload.order_step
+    }
+    const material = await store.createMaterial(payload)
     emit('created', material)
     close()
   } catch {
@@ -716,6 +728,7 @@ function close() {
     price_per_unit: 0, source_url: '', data_origin: 'manual',
     visibility: 'private', observation_region_id: props.defaultRegionId ?? null,
     observation_source_type: 'manual', parse_session_id: null,
+    min_order_qty: null, order_step: null,
     thickness: null, waste_factor: null, length_mm: null, width_mm: null,
     material_tag: null,
   })

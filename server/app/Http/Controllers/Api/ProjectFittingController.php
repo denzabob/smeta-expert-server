@@ -6,16 +6,27 @@ use App\Http\Controllers\Controller;
 use App\Models\Material;
 use App\Models\Project;
 use App\Models\ProjectFitting;
+use App\Services\Smeta\SmetaCalculator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 
 class ProjectFittingController extends Controller
 {
-    public function index(Project $project)
+    public function index(Project $project, SmetaCalculator $calculator)
     {
         $this->authorize('view', $project);
-        return $project->fittings()->with('material')->get();
+        $fittings = $project->fittings()->with('material')->get();
+        $calculated = collect($calculator->calculateFittingsData($project, $fittings))->keyBy('id');
+
+        return $fittings->map(function (ProjectFitting $fitting) use ($calculated) {
+            $row = $calculated->get($fitting->id);
+
+            return [
+                ...$fitting->toArray(),
+                ...($row?->purchase === null ? [] : ['purchase' => $row->purchase, 'total_cost' => $row->total_cost]),
+            ];
+        });
     }
 
     public function store(Request $request, Project $project)

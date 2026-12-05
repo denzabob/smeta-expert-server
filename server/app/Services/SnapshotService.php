@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Project;
+use App\Models\ProjectMaterialPrice;
+use App\Models\ProjectMaterialPriceChange;
 use App\Models\ProjectRevision;
 use App\Service\ReportService;
 use Illuminate\Support\Facades\DB;
@@ -42,8 +44,14 @@ class SnapshotService
      */
     public function buildSnapshotData(Project $project, array $extraSnapshot = []): array
     {
+        $lastChangeId = config('smeta.pricing.project_pins_enabled')
+            ? ProjectMaterialPriceChange::latestIdForProject($project->id)
+            : 0;
         $reportDto = $this->reportService->buildReport($project);
         $snapshot = $reportDto->toArray();
+        if ($lastChangeId > 0) {
+            $snapshot['last_material_price_change_id'] = $lastChangeId;
+        }
 
         // Keep the canonical hash of warning-free estimates compatible with older revisions.
         if ($snapshot['totals']['pricing_issues_count'] === 0) {
@@ -63,6 +71,16 @@ class SnapshotService
     {
         if (!empty($extraSnapshot)) {
             $snapshot = array_replace_recursive($snapshot, $extraSnapshot);
+        }
+
+        // Keep the PDF layout of revisions saved before standalone sample rendering.
+        foreach (['plates', 'edges'] as $section) {
+            foreach ($snapshot[$section] ?? [] as $row) {
+                if (($row['price_pin']['source_kind'] ?? null) === ProjectMaterialPrice::SOURCE_AGGREGATION) {
+                    $snapshot['show_standalone_material_price_samples'] = true;
+                    break 2;
+                }
+            }
         }
 
         $canonicalJson = $this->canonicalizeJson($snapshot);

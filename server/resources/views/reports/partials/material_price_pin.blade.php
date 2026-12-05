@@ -16,6 +16,7 @@
     default => 'Один источник',
   };
   $sample = is_array($pin['sample_json'] ?? null) ? $pin['sample_json'] : [];
+  $indexation = $pin['indexation'] ?? null;
   $sampleRows = is_array($sample['sources'] ?? null) ? $sample['sources'] : [];
   $sampleReasonLabels = [
     'after_valuation_date' => 'основание позже даты оценки',
@@ -28,7 +29,14 @@
   ];
 @endphp
 <div class="material-price-basis">
-  @if(($pin['normalization_version'] ?? null) === 'material_unit_v1')
+  @if($method === 'indexed' && is_array($indexation))
+    Исходная цена {{ $sourcePrice }} {{ $pin['currency'] ?? 'RUB' }}/{{ $sourceUnit }} от {{ $indexation['basis_date'] }}.
+    <br>Основание в единице расчёта {{ $indexation['basis_price_per_calc_unit'] }} ₽/{{ $appliedUnit }}.
+    <br>Индексация на {{ $indexation['valuation_date'] }} по ряду
+    <a href="{{ $indexation['series']['url'] }}">{{ $indexation['series']['title'] }}</a>.
+    <br>Период ({{ $indexation['period']['start'] }}; {{ $indexation['period']['end'] }}], коэффициент {{ $indexation['coefficient'] }}.
+    <br>Применено {{ $appliedPrice }} {{ $pin['currency'] ?? 'RUB' }}/{{ $appliedUnit }}
+  @elseif(($pin['normalization_version'] ?? null) === 'material_unit_v1')
     @if($method !== 'single')
       Итоговая цена {{ $appliedPrice }} {{ $pin['currency'] ?? 'RUB' }}/{{ $appliedUnit }}
       @if($sampleRows === [])<br><strong>Метод: {{ $methodLabel }}</strong>@endif

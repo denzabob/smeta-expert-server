@@ -17,6 +17,7 @@ class Material extends Model
     public const TYPE_EDGE = 'edge';
     public const TYPE_FACADE = 'facade';
     public const TYPE_HARDWARE = 'hardware';
+    public const ORDER_QUANTITY_RULE = 'nullable|numeric|decimal:0,4|between:0.0001,1000000000';
 
     // Visibility levels
     public const VISIBILITY_PRIVATE = 'private';
@@ -157,6 +158,8 @@ class Material extends Model
         'waste_factor',
         'unit',
         'price_per_unit',
+        'min_order_qty',
+        'order_step',
         'source_url',
         'last_price_screenshot_path',
         'storage_disk',
@@ -196,6 +199,8 @@ class Material extends Model
     protected $casts = [
         'is_active' => 'boolean',
         'price_per_unit' => 'decimal:2',
+        'min_order_qty' => 'decimal:4',
+        'order_step' => 'decimal:4',
         'version' => 'integer',
         'thickness' => 'decimal:2',
         'waste_factor' => 'decimal:2',

@@ -5,10 +5,12 @@ namespace Tests\Unit\Services;
 use App\Models\Material;
 use App\Models\Operation;
 use App\Models\OperationPriceObservation;
+use App\Models\OperationPriceSource;
 use App\Models\Project;
 use App\Models\ProjectOperationPrice;
 use App\Models\ProjectPosition;
 use App\Models\User;
+use App\Services\OperationPolicyPriceResolver;
 use App\Services\Smeta\SmetaCalculator;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
@@ -95,6 +97,59 @@ class ProjectOperationPriceTest extends TestCase
             ->assertOk();
 
         $this->assertSame(77.0, $this->row($project, $operation)->cost_per_unit);
+    }
+
+    public function test_estimate_and_operation_list_validate_the_unit_of_the_applied_pin(): void
+    {
+        [$user, $operation, $project] = $this->projectWithCutting();
+        $pinUrl = "/api/projects/{$project->id}/operation-prices/{$operation->id}";
+        $listUrl = "/api/projects/{$project->id}/operations";
+        $this->actingAs($user, 'sanctum');
+
+        $this->putJson($pinUrl, ['price' => 120, 'unit' => 'шт', 'note' => 'Проверка единицы'])->assertOk();
+        $row = $this->row($project, $operation);
+        $this->assertTrue($row->unit_mismatch);
+        $this->assertFalse($row->is_valid);
+        $this->assertNull($row->total_cost);
+        $listRow = collect($this->getJson($listUrl)->assertOk()->json())->firstWhere('operation_id', $operation->id);
+        $this->assertTrue($listRow['unit_mismatch']);
+        $this->assertFalse($listRow['is_valid']);
+        $this->assertNull($listRow['total_cost']);
+
+        OperationPriceSource::create([
+            'operation_id' => $operation->id, 'type' => 'manual', 'value' => 100,
+            'unit' => 'шт', 'is_active' => true,
+        ]);
+        $this->putJson($pinUrl, ['price' => 120, 'unit' => 'м2', 'note' => 'Проверка единицы'])->assertOk();
+        $row = $this->row($project, $operation);
+        $this->assertFalse($row->unit_mismatch);
+        $this->assertTrue($row->is_valid);
+        $this->assertSame(120.0, $row->total_cost);
+        $this->assertNull($row->pricing['parts'][0]['drift']);
+        $listRow = collect($this->getJson($listUrl)->assertOk()->json())->firstWhere('operation_id', $operation->id);
+        $this->assertFalse($listRow['unit_mismatch']);
+        $this->assertTrue($listRow['is_valid']);
+        $this->assertEquals(120, $listRow['total_cost']);
+    }
+
+    public function test_mixed_row_is_invalid_when_one_applied_rate_has_a_different_unit(): void
+    {
+        [$user, $operation, $project] = $this->projectWithCutting();
+        $materialId = $project->positions()->value('material_id');
+        $this->actingAs($user, 'sanctum')
+            ->putJson("/api/projects/{$project->id}/operation-prices/{$operation->id}", [
+                'material_id' => $materialId, 'price' => 120, 'unit' => 'шт', 'note' => 'Проверка единицы',
+            ])->assertOk();
+
+        $result = app(OperationPolicyPriceResolver::class)->priceEntry($project, [
+            'operation_id' => $operation->id, 'pricing_unit' => 'м²', 'quantity' => 2,
+            'material_quantities' => [$materialId => 1],
+        ], 100, 'м²');
+
+        $this->assertSame('mixed', $result['pricing']['mode']);
+        $this->assertTrue($result['unit_mismatch']);
+        $this->assertFalse($result['is_valid']);
+        $this->assertNull($result['total']);
     }
 
     public function test_exclusion_removes_automatic_rows_and_can_be_reverted(): void

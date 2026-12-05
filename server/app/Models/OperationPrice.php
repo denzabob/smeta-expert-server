@@ -204,6 +204,14 @@ class OperationPrice extends Model
         return $map[$compact] ?? $raw;
     }
 
+    public static function unitsMismatch(?string $expected, ?string $actual): bool
+    {
+        $expected = self::normalizeUnit($expected);
+        $actual = self::normalizeUnit($actual);
+
+        return $expected !== null && $actual !== null && $expected !== $actual;
+    }
+
     /**
      * Calculate and set internal price.
      */

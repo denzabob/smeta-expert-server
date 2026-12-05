@@ -672,6 +672,10 @@
           :loading="pinningCurrentPrices" @click="pinCurrentProjectMaterialPrices">
           Закрепить цены проекта
         </v-btn>
+        <v-btn v-if="materialPricesEnabled"
+          size="small" variant="outlined" prepend-icon="mdi-update" @click="materialPriceRefreshOpen = true">
+          Проверить актуальность цен
+        </v-btn>
       </div>
       <v-alert v-if="materialPricesError" type="warning" variant="tonal" density="compact" class="mb-3">
         Не удалось загрузить закреплённые цены. Обновите проект, чтобы сверить суммы.
@@ -679,6 +683,13 @@
       <ProjectMaterialPriceDialog :project-id="projectApiId" :target="materialPriceTarget"
         :current="materialPriceTarget ? getProjectMaterialPrice(materialPriceTarget.role, materialPriceTarget.materialId) : null"
         @close="materialPriceTarget = null" @changed="onProjectMaterialPriceChanged" />
+      <ProjectMaterialPriceRefreshDialog v-if="materialPricesEnabled" :key="projectApiId"
+        v-model="materialPriceRefreshOpen" :project-id="projectApiId" :readonly="isProjectReadOnly"
+        @changed="onProjectMaterialPricesRefreshed" />
+      <PlatePurchaseRuleDialog :project-id="projectApiId" :target="platePurchaseTarget"
+        :current="platePurchaseTarget ? getProjectMaterialPrice('plate', platePurchaseTarget.materialId)?.purchase_rule ?? null : null"
+        :project-area-mode="!!project.use_area_calc_mode"
+        @close="platePurchaseTarget = null" @changed="onPlatePurchaseRuleChanged" />
       <section class="dense-module-shell">
         <div class="dense-module-hero">
           <div class="dense-module-hero__content">
@@ -707,7 +718,7 @@
                 Коэффициент отключен
               </v-chip>
               <v-chip size="small" variant="outlined" color="info">
-                {{ project.use_area_calc_mode ? 'Расчёт по площади' : 'Расчёт по листам' }}
+                По умолчанию: {{ project.use_area_calc_mode ? 'по площади' : 'по листам' }}
               </v-chip>
             </div>
           </div>
@@ -719,11 +730,17 @@
             <v-chip v-if="item.price_pin" size="x-small" variant="tonal" color="primary" class="mt-1">
               {{ materialPriceSourceLabels[item.price_pin.source_kind] }} · {{ formatMaterialPriceDate(item.price_pin.price_date) }}
             </v-chip>
+            <div v-if="item.price_pin?.purchase_rule" class="text-caption mt-1">
+              Закупка: {{ platePurchaseModeLabels[item.purchase_mode] }}
+              <template v-if="item.price_pin.purchase_rule.mode === 'min_lot'"> · мин. {{ item.price_pin.purchase_rule.min_sheets }} лист.</template>
+            </div>
             <div v-for="issue in item.pricing_issues" :key="issue" class="text-caption text-warning">
               {{ materialPricingIssueLabels[issue] }}
             </div>
             <v-btn v-if="materialPricesEnabled && !isProjectReadOnly" size="x-small" variant="text" color="primary"
               @click="materialPriceTarget = { role: 'plate', materialId: item.id, name: item.name, unit: item.unit }">Сменить основание</v-btn>
+            <v-btn v-if="item.price_pin && !isProjectReadOnly" size="x-small" variant="text" color="primary"
+              @click="platePurchaseTarget = { role: 'plate', materialId: item.id, name: item.name }">Режим закупки</v-btn>
           </template>
           <template v-slot:header.price_per_m2="{ column }">
             <v-tooltip text="Цена рассчитана из цены листа">
@@ -745,34 +762,29 @@
             {{ item.area_with_waste.toFixed(2) }}
           </template>
           <template v-slot:item.sheet_area="{ item }">
-            <v-tooltip v-if="!project.use_area_calc_mode && item.sheet_area > 0" :text="`${(item.sheet_area * 1_000_000).toFixed(0)} мм²`">
+            <v-tooltip v-if="item.purchase_mode !== 'by_area' && item.sheet_area > 0" :text="`${(item.sheet_area * 1_000_000).toFixed(0)} мм²`">
               <template v-slot:activator="{ props }">
                 <span v-bind="props">{{ item.sheet_area.toFixed(4) }}</span>
               </template>
             </v-tooltip>
-            <span v-else-if="!project.use_area_calc_mode">—</span>
+            <span v-else>—</span>
           </template>
           <template v-slot:item.sheets_count="{ item }">
-            <span v-if="!project.use_area_calc_mode">{{ item.sheets_count }}</span>
+            <span v-if="item.purchase_mode !== 'by_area'">{{ item.sheets_count }}<template v-if="mixedPlatePurchaseModes"> лист.</template></span>
             <span v-else>{{ item.area_with_waste.toFixed(2) }} м²</span>
           </template>
           <template v-slot:item.price_per_sheet="{ item }">
-            <span v-if="!project.use_area_calc_mode">
+            <span v-if="item.purchase_mode !== 'by_area'">
               {{ (Number(item.price_per_sheet) || 0).toFixed(2) }} ₽
             </span>
           </template>
           <template v-slot:item.price_per_m2="{ item }">
-            <span v-if="project.use_area_calc_mode">
+            <span v-if="item.purchase_mode === 'by_area'">
               {{ (Number(item.price_per_m2) || 0).toFixed(2) }} ₽/м²
             </span>
           </template>
           <template v-slot:item.total_price="{ item }">
-            <span v-if="!project.use_area_calc_mode">
-              {{ (item.sheets_count * (Number(item.price_per_sheet) || 0)).toFixed(2) }} ₽
-            </span>
-            <span v-else>
-              {{ (item.area_with_waste * (Number(item.price_per_m2) || 0)).toFixed(2) }} ₽
-            </span>
+            {{ item.total_cost.toFixed(2) }} ₽
           </template>
           
           <!-- Раскрытие с деталями расчёта -->
@@ -791,10 +803,14 @@
                         <div>Площадь деталей: <strong>{{ item.area_details.toFixed(2) }} м²</strong></div>
                         <div>Коэф. отходов: <strong>{{ (Number(item.waste_coeff) || 1.0).toFixed(2) }}</strong></div>
                         <div>Площадь с отходами: <strong>{{ item.area_with_waste.toFixed(2) }} м²</strong></div>
+                        <div v-if="item.price_pin?.purchase_rule">Обоснование закупки: {{ item.price_pin.purchase_rule.reason }}</div>
                         
-                        <template v-if="!project.use_area_calc_mode">
+                        <template v-if="item.purchase_mode !== 'by_area'">
                           <div>Площадь листа: <strong>{{ item.sheet_area.toFixed(4) }} м²</strong></div>
-                          <div class="mt-2">Листов: <strong>ceil({{ item.area_with_waste.toFixed(2) }} / {{ item.sheet_area.toFixed(4) }}) = {{ item.sheets_count }}</strong></div>
+                          <div v-if="item.price_pin?.purchase_rule?.mode === 'min_lot'">
+                            Минимальная партия: {{ item.price_pin.purchase_rule.min_sheets }} лист.
+                          </div>
+                          <div class="mt-2">Листов к закупке: <strong>{{ item.sheets_count }}</strong></div>
                           <div class="mt-2">Цена за м²: <strong>{{ item.price_per_m2.toFixed(2) }} ₽/м²</strong></div>
                           <div class="mt-2">Итого: <strong>{{ item.sheets_count }} × {{ (Number(item.price_per_sheet) || 0).toFixed(2) }} = {{ (item.sheets_count * (Number(item.price_per_sheet) || 0)).toFixed(2) }} ₽</strong></div>
                         </template>
@@ -885,12 +901,13 @@
           </template>
           <template v-slot:item.length_with_waste="{ item }">
             {{ item.length_with_waste.toFixed(2) }}
+            <div v-if="item.purchase" class="text-caption">К закупке: {{ formatOrderQuantity(item.purchase.quantity) }} м</div>
           </template>
           <template v-slot:item.price_per_unit="{ item }">
             {{ (Number(item.price_per_unit) || 0).toFixed(2) }} ₽
           </template>
           <template v-slot:item.total_price="{ item }">
-            {{ (item.length_with_waste * (Number(item.price_per_unit) || 0)).toFixed(2) }} ₽
+            {{ item.total_cost.toFixed(2) }} ₽
           </template>
 
           <!-- Раскрытие с деталями расчёта кромки -->
@@ -940,6 +957,11 @@
                       <div class="text-body-2">
                         <div>Коэффициент отходов: <strong>{{ (Number(item.waste_coeff) || 1.0).toFixed(2) }}</strong></div>
                         <div class="mt-2">Расчёт: <strong>{{ item.length_linear.toFixed(2) }} × {{ (Number(item.waste_coeff) || 1.0).toFixed(2) }} = {{ item.length_with_waste.toFixed(2) }} м</strong></div>
+                        <template v-if="item.purchase">
+                          <div v-if="item.purchase.min_order_qty">Минимальная партия: {{ formatOrderQuantity(item.purchase.min_order_qty) }} м</div>
+                          <div v-if="item.purchase.order_step">Шаг заказа: {{ formatOrderQuantity(item.purchase.order_step) }} м</div>
+                          <div>К закупке: <strong>{{ formatOrderQuantity(item.purchase.quantity) }} м</strong></div>
+                        </template>
                         <div class="text-caption">
                           <strong>Примечание:</strong> Коэффициент применяется к материалу и операции кромкооблицовки. Стоимость операции "Кромкооблицовка" будет рассчитана с использованием этого же коэффициента.
                         </div>
@@ -1354,7 +1376,7 @@
       <div class="module-summary">
         <v-chip size="small" variant="tonal" color="primary">Позиций: {{ fittings.length }}</v-chip>
         <v-chip size="small" variant="tonal" color="success" prepend-icon="mdi-currency-rub">
-          Итого: {{ fittings.reduce((sum, f) => sum + (f.quantity * f.unit_price), 0).toFixed(2) }} ₽
+          Итого: {{ fittingTotalCost.toFixed(2) }} ₽
         </v-chip>
       </div>
       <section class="dense-module-shell">
@@ -1377,6 +1399,16 @@
           <v-skeleton-loader v-if="loadingStates.fittings" type="table" />
           <div v-else class="dense-module-table-wrap">
             <v-data-table :items="fittings" :headers="fittingHeaders" class="dense-module-table">
+              <template v-slot:item.quantity="{ item }">
+                {{ formatOrderQuantity(item.quantity) }} {{ item.unit }}
+                <div v-if="item.purchase" class="text-caption">
+                  К закупке: {{ formatOrderQuantity(item.purchase.quantity) }} {{ item.unit }}
+                </div>
+                <div v-if="item.purchase?.group_ordered !== undefined" class="text-caption">
+                  Общая партия: {{ formatOrderQuantity(item.purchase.group_ordered) }} {{ item.unit }}
+                </div>
+              </template>
+              <template v-slot:item.total_cost="{ item }">{{ fittingCost(item).toFixed(2) }} ₽</template>
               <template v-slot:item.actions="{ item }">
                 <div class="module-row-actions">
                   <v-btn
@@ -2870,9 +2902,13 @@
         </template>
       </v-autocomplete>
 
+      <p v-if="selectedManualOperation?.description" id="manual-operation-description" class="text-body-2 text-medium-emphasis mb-3">
+        {{ selectedManualOperation.description }}
+      </p>
       <v-text-field
         v-model.number="operationForm.quantity"
-        label="Количество"
+        :label="selectedManualOperation?.unit ? `Количество, ${selectedManualOperation.unit}` : 'Количество'"
+        :aria-describedby="selectedManualOperation?.description ? 'manual-operation-description' : undefined"
         type="number"
         min="0.01"
         step="0.01"
@@ -3561,15 +3597,18 @@ import {
 import { ref, onMounted, onBeforeUnmount, computed, watch, reactive, nextTick } from 'vue'
 import { autocompleteWordFilter } from '@/utils/textSearch'
 import { getMaterialPricingIssues, materialPricingIssueLabels, type MaterialPricingIssue, type MaterialPricingIssueRow } from '@/utils/materialPricingIssues'
+import { calculateMaterialOrder, type MaterialOrderTerms, type MaterialPurchase } from '@/utils/materialOrderQuantity'
 import EdgeSidePicker from './projectEditor/EdgeSidePicker.vue'
 import ProjectMaterialPriceDialog from './projectEditor/ProjectMaterialPriceDialog.vue'
+import ProjectMaterialPriceRefreshDialog from './projectEditor/ProjectMaterialPriceRefreshDialog.vue'
+import PlatePurchaseRuleDialog from './projectEditor/PlatePurchaseRuleDialog.vue'
 import AppNumberField from '@/components/layout/AppNumberField.vue'
 import { useDisplay } from 'vuetify'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/api/axios'
 import {
-  formatMaterialPriceDate, materialPriceSourceLabels, projectMaterialPricesApi,
-  type ProjectMaterialPrice, type ProjectMaterialPriceTarget, type ProjectMaterialRole,
+  formatMaterialPriceDate, materialPriceSourceLabels, platePurchaseModeLabels, projectMaterialPricesApi,
+  type PlatePurchaseMode, type ProjectMaterialPrice, type ProjectMaterialPriceTarget, type ProjectMaterialRole,
 } from '@/api/projectMaterialPrices'
 import { finishedProductSpecificationsApi, type FinishedProductSpecification } from '@/api/finishedProductSpecifications'
 import laborWorksApi, { type LaborWork } from '@/api/laborWorks'
@@ -3785,6 +3824,8 @@ interface Fitting {
   unit: string
   quantity: number
   unit_price: number
+  total_cost?: number
+  purchase?: MaterialPurchase | null
   source_url?: string | null
   note?: string | null
 }
@@ -3794,7 +3835,7 @@ interface DetailType {
   edge_processing: string
   components?: Array<{ type?: string; id?: number | null; operation_id?: number | null; quantity?: number | string | null }> | string | null
 }
-interface Material {
+interface Material extends MaterialOrderTerms {
   id: number
   name: string
   type: 'plate' | 'edge' | 'facade' | 'hardware'
@@ -3820,6 +3861,9 @@ const materialPricesEnabled = ref(false)
 const materialPricesError = ref(false)
 const pinningCurrentPrices = ref(false)
 const projectMaterialPrices = ref<ProjectMaterialPrice[]>([])
+const platePurchaseTarget = ref<ProjectMaterialPriceTarget | null>(null)
+const materialPriceRefreshOpen = ref(false)
+const materialPricesChangedSinceRevision = ref(false)
 const materialPriceTarget = ref<ProjectMaterialPriceTarget | null>(null)
 let materialPricesRequestId = 0
 const projectMaterialPriceKey = (role: ProjectMaterialRole, id: number) => `${role}:${id}`
@@ -3838,7 +3882,10 @@ const getAppliedMaterialPrice = (material: Material) => {
 const getAppliedMaterialPriceIssues = (material: Material, pin: ProjectMaterialPrice | null) => {
   const issues = getMaterialPricingIssues({ ...material, price_per_unit: pin?.price_per_calc_unit ?? material.price_per_unit })
   if (materialPricesEnabled.value && !materialPricesError.value && !pin) issues.push('price_not_pinned')
-  return issues
+  const pinIssues = (pin?.pricing_issues ?? []).filter((issue): issue is MaterialPricingIssue =>
+    Object.prototype.hasOwnProperty.call(materialPricingIssueLabels, issue),
+  )
+  return [...new Set([...issues, ...pinIssues])]
 }
 
 const refreshProjectMaterialPrices = async () => {
@@ -3848,11 +3895,20 @@ const refreshProjectMaterialPrices = async () => {
     if (requestId !== materialPricesRequestId) return
     materialPricesEnabled.value = response.enabled
     projectMaterialPrices.value = response.data
+    materialPricesChangedSinceRevision.value = response.changed_since_revision ?? false
     materialPricesError.value = false
   } catch (error) {
     if (requestId === materialPricesRequestId) materialPricesError.value = true
     console.warn('Не удалось загрузить цены проекта', error)
   }
+}
+
+function onProjectMaterialPricesRefreshed(data: ProjectMaterialPrice[], changedSinceRevision: boolean, message: string) {
+  materialPricesRequestId++
+  projectMaterialPrices.value = data
+  materialPricesChangedSinceRevision.value = changedSinceRevision
+  materialPricesError.value = false
+  showNotification(message, 'success')
 }
 
 const pinCurrentProjectMaterialPrices = async () => {
@@ -3872,12 +3928,19 @@ const pinCurrentProjectMaterialPrices = async () => {
   }
 }
 
-const onProjectMaterialPriceChanged = (target: ProjectMaterialPriceTarget, price: ProjectMaterialPrice | null) => {
+const updateMaterialPriceRow = (target: ProjectMaterialPriceTarget, price: ProjectMaterialPrice | null) => {
   materialPricesRequestId++
   const rows = projectMaterialPrices.value.filter(row => row.role !== target.role || row.material_id !== target.materialId)
   projectMaterialPrices.value = price ? [...rows, price] : rows
+}
+const onProjectMaterialPriceChanged = (target: ProjectMaterialPriceTarget, price: ProjectMaterialPrice | null) => {
+  updateMaterialPriceRow(target, price)
   materialPriceTarget.value = null
   showNotification(price ? 'Цена материала закреплена' : 'Закрепление снято', 'success')
+}
+const onPlatePurchaseRuleChanged = (target: ProjectMaterialPriceTarget, price: ProjectMaterialPrice) => {
+  updateMaterialPriceRow(target, price)
+  showNotification('Режим закупки сохранён', 'success')
 }
 const laborCalculationPanelRef = ref<{ reload?: () => Promise<void> | void } | null>(null)
 
@@ -5014,8 +5077,9 @@ function onFacadeSpecificationChange(specificationId: number | null) {
 
 const fittingHeaders = [
   { title: 'Название', key: 'name' },
-  { title: 'Кол-во', key: 'quantity' },
+  { title: 'Потребность', key: 'quantity' },
   { title: 'Цена', key: 'unit_price' },
+  { title: 'Сумма', key: 'total_cost', sortable: false },
   { title: 'Действия', key: 'actions', sortable: false }
 ]
 
@@ -5042,8 +5106,16 @@ const plateHeadersBase = [
   { title: 'Сумма', key: 'total_price' }
 ]
 
+const mixedPlatePurchaseModes = computed(() =>
+  plateData.value.some(row => row.purchase_mode === 'by_area')
+  && plateData.value.some(row => row.purchase_mode !== 'by_area'),
+)
 const plateHeaders = computed(() => {
-  const isAreaMode = project.value?.use_area_calc_mode === true
+  if (mixedPlatePurchaseModes.value) {
+    return plateHeadersBase.map(h => h.key === 'sheets_count' ? { ...h, title: 'К закупке' } : h)
+  }
+  const isAreaMode = plateData.value[0]?.purchase_mode === 'by_area'
+    || (!plateData.value.length && project.value?.use_area_calc_mode === true)
   if (isAreaMode) {
     // В режиме площади: скрываем "Размер листа", "Цена за лист"
     // переименовываем "Листов" → "Площадь к оплате (м²)"
@@ -5261,7 +5333,9 @@ const currentEstimateReportNumber = computed(() =>
 const currentPriceEvidenceReportNumber = computed(() =>
   priceEvidenceReportResult.value?.number || null
 )
-const estimateReportStale = computed(() => latestRevision.value?.status === 'stale')
+const estimateReportStale = computed(() =>
+  latestRevision.value?.status === 'stale' || materialPricesChangedSinceRevision.value,
+)
 const priceEvidencePdfUrl = computed(() =>
   priceEvidenceReportResult.value?.pdf_url
     || revisionRunPdfLinks.value?.price_justification
@@ -5913,6 +5987,8 @@ const normalizeMaterialOption = (raw: any): Material | null => {
     source_url: raw.source_url || null,
     origin: (raw.origin || (raw.user_id ? 'user' : 'parser')) as Material['origin'],
     price_per_unit: raw.price_per_unit != null ? Number(raw.price_per_unit) : undefined,
+    min_order_qty: raw.min_order_qty ?? null,
+    order_step: raw.order_step ?? null,
     length_mm: raw.length_mm != null ? Number(raw.length_mm) : undefined,
     width_mm: raw.width_mm != null ? Number(raw.width_mm) : undefined,
     thickness_mm: raw.thickness_mm != null ? Number(raw.thickness_mm) : undefined,
@@ -8080,6 +8156,7 @@ const fetchLatestRevision = async () => {
     const res = await api.get(`/api/projects/${projectId}/revisions/latest`)
     if (res.data.success && res.data.revision) {
       latestRevision.value = res.data.revision
+      if (materialPricesChangedSinceRevision.value) void refreshProjectMaterialPrices()
     }
   } catch (error: any) {
     console.error('❌ Failed to fetch latest revision:', error)
@@ -9005,15 +9082,33 @@ function operationPricingLines(pricing: OperationPricing): string[] {
   return lines
 }
 
-const allOperations = ref<any[]>([]) // справочник
+interface ManualOperationOption {
+  id: number
+  name: string
+  category: string
+  unit?: string | null
+  description?: string | null
+}
+
+const allOperations = ref<ManualOperationOption[]>([])
 const operationDialog = ref(false)
 const editingOperation = ref(false)
-const operationForm = ref({
+const operationForm = ref<{
+  id: number
+  operation_id: ManualOperationOption | number | null
+  quantity: number
+  note: string
+}>({
   id: 0,
-  project_id: projectId,
   operation_id: null,
   quantity: 1,
   note: ''
+})
+const selectedManualOperation = computed(() => {
+  const selected = operationForm.value.operation_id
+  return typeof selected === 'number'
+    ? allOperations.value.find((operation) => operation.id === selected)
+    : selected
 })
 
 const operationHeaders = [
@@ -9399,6 +9494,8 @@ interface PlateEstimateRow {
   sheets_count: number
   price_per_sheet: number
   price_per_m2: number
+  total_cost: number
+  purchase_mode: PlatePurchaseMode
   updated_at?: string
   source_url?: string | null
   pricing_issues: MaterialPricingIssue[]
@@ -9414,10 +9511,11 @@ const plateData = computed(() => {
     
     const wasteCoeff = getWasteCoefficientForPlate()
     const plateMap = new Map<number, PlateEstimateRow>()
+    const defaultPurchaseMode = project.value?.use_area_calc_mode === true ? 'by_area' : 'by_sheet'
     
     // Сначала собираем все площади по материалам
     positions.value.forEach(pos => {
-      if (!pos.material_id) return
+      if (!pos.material_id || pos.kind === 'facade') return
       const material = materials.value.find(m => m.id === pos.material_id)
       if (!material) {
         console.warn('Material not found:', pos.material_id)
@@ -9437,7 +9535,8 @@ const plateData = computed(() => {
         const sheetAreaM2 = material.length_mm && material.width_mm 
           ? (material.length_mm * material.width_mm) / 1_000_000
           : 0
-        const priceIsPerMaterialUnit = pin?.normalization_version === 'material_unit_v1' && material.unit === 'м²'
+        const priceIsPerMaterialUnit = pin?.normalization_version === 'material_unit_v1'
+          && ['м²', 'м2'].includes(pin.target_unit?.toLowerCase() ?? '')
         const pricePerM2 = priceIsPerMaterialUnit
           ? appliedPrice
           : (appliedPrice && sheetAreaM2 > 0 ? appliedPrice / sheetAreaM2 : 0)
@@ -9453,6 +9552,8 @@ const plateData = computed(() => {
           sheets_count: 0,
           price_per_sheet: priceIsPerMaterialUnit ? appliedPrice * sheetAreaM2 : appliedPrice,
           price_per_m2: pricePerM2,
+          total_cost: 0,
+          purchase_mode: pin?.purchase_rule?.mode ?? defaultPurchaseMode,
           updated_at: pin ? pin.pinned_at : material.updated_at,
           source_url: pin ? pin.source_url : material.source_url,
           pricing_issues: getAppliedMaterialPriceIssues(material, pin),
@@ -9465,20 +9566,22 @@ const plateData = computed(() => {
     })
     
     // Теперь пересчитываем с отходами
-    const isAreaMode = project.value?.use_area_calc_mode === true
     plateMap.forEach(entry => {
       entry.area_with_waste = entry.area_details * wasteCoeff
       
-      if (!isAreaMode) {
-        // Расчёт по листам (по умолчанию)
+      if (entry.purchase_mode !== 'by_area') {
         entry.sheets_count = entry.sheet_area > 0 ? Math.ceil(entry.area_with_waste / entry.sheet_area) : 0
+        const rule = entry.price_pin?.purchase_rule
+        if (rule?.mode === 'min_lot' && entry.sheets_count > 0) {
+          entry.sheets_count = Math.max(entry.sheets_count, rule.min_sheets)
+        }
+        entry.total_cost = entry.sheets_count * entry.price_per_sheet
       } else {
-        // Расчёт по площади (просто выводим площадь с отходами как есть)
-        entry.sheets_count = 0 // не используется в режиме площади
+        entry.total_cost = entry.area_with_waste * entry.price_per_m2
       }
     })
     
-    console.log('plateData result:', Array.from(plateMap.values()), 'area mode:', isAreaMode)
+    console.log('plateData result:', Array.from(plateMap.values()))
     return Array.from(plateMap.values())
   } catch (error) {
     console.error('Ошибка вычисления плитных материалов:', error)
@@ -9495,6 +9598,9 @@ interface EdgeEstimateRow {
   waste_coeff: number
   length_with_waste: number
   price_per_unit: number
+  total_cost: number
+  order_terms: MaterialOrderTerms
+  purchase: MaterialPurchase | null
   updated_at?: string
   pricing_issues: MaterialPricingIssue[]
   price_pin: ProjectMaterialPrice | null
@@ -9508,7 +9614,7 @@ const edgeData = computed(() => {
     const edgeMap = new Map<number, EdgeEstimateRow>()
     
     positions.value.forEach(pos => {
-      if (!pos.edge_material_id || !pos.edge_scheme || pos.edge_scheme === 'none') return
+      if (pos.kind === 'facade' || !pos.edge_material_id || !pos.edge_scheme || pos.edge_scheme === 'none') return
       
       const material = materials.value.find(m => m.id === pos.edge_material_id)
       if (!material || material.type !== 'edge') return
@@ -9525,6 +9631,9 @@ const edgeData = computed(() => {
           waste_coeff: wasteCoeff,
           length_with_waste: 0,
           price_per_unit: getAppliedMaterialPrice(material),
+          total_cost: 0,
+          order_terms: material,
+          purchase: null,
           updated_at: pin ? pin.pinned_at : material.updated_at,
           pricing_issues: getAppliedMaterialPriceIssues(material, pin),
           price_pin: pin,
@@ -9538,6 +9647,8 @@ const edgeData = computed(() => {
     // Добавляем расчет длины с отходами
     edgeMap.forEach(entry => {
       entry.length_with_waste = entry.length_linear * wasteCoeff
+      entry.purchase = calculateMaterialOrder(entry.length_with_waste, entry.order_terms)
+      entry.total_cost = (entry.purchase?.quantity ?? entry.length_with_waste) * entry.price_per_unit
     })
     
     return Array.from(edgeMap.values())
@@ -9560,21 +9671,13 @@ watch([materialPricingIssues, () => activeRevisionRun.value?.id], () => {
   revisionFinalizationPricingIssues.value = null
 })
 
-const plateTotalCost = computed(() => {
-  if (!plateData.value || plateData.value.length === 0) return 0
-  const isAreaMode = project.value?.use_area_calc_mode === true
-  return plateData.value.reduce((sum, p) => {
-    const cost = isAreaMode 
-      ? (p.area_with_waste * (Number(p.price_per_m2) || 0))
-      : (p.sheets_count * (Number(p.price_per_sheet) || 0))
-    return sum + cost
-  }, 0)
-})
+const plateTotalCost = computed(() => plateData.value.reduce((sum, row) => sum + row.total_cost, 0))
 
-const edgeTotalCost = computed(() => {
-  if (!edgeData.value || edgeData.value.length === 0) return 0
-  return edgeData.value.reduce((sum, e) => sum + (e.length_with_waste * (Number(e.price_per_unit) || 0)), 0)
-})
+const edgeTotalCost = computed(() => edgeData.value.reduce((sum, row) => sum + row.total_cost, 0))
+const orderQuantityFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 4 })
+const formatOrderQuantity = (quantity: number) => orderQuantityFormat.format(quantity)
+const fittingCost = (row: Fitting) => row.total_cost ?? row.quantity * row.unit_price
+const fittingTotalCost = computed(() => fittings.value.reduce((sum, row) => sum + fittingCost(row), 0))
 
 const materialsTotalCost = computed(() => {
   return (plateTotalCost.value || 0) + (edgeTotalCost.value || 0)
@@ -9634,7 +9737,7 @@ const projectTotalSum = computed(() => {
   const matCost = materialsTotalCost.value || 0
   const opsCost = operationsTotal.value || 0
   const facCost = facadesTotalCost.value || 0
-  const fitCost = fittings.value.reduce((s, f) => s + (f.quantity * f.unit_price), 0)
+  const fitCost = fittingTotalCost.value
   const labCost = typeof laborWorksTotal.value === 'number' ? laborWorksTotal.value : 0
   const expCost = Array.isArray(expenses.value) ? expenses.value.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0) : 0
   return matCost + opsCost + facCost + fitCost + labCost + expCost
@@ -9773,7 +9876,7 @@ const openOperationDialog = () => {
   if (guardReadOnlyAction()) return
 
   editingOperation.value = false
-  operationForm.value = { id: 0, project_id: projectId, operation_id: null, quantity: 1, note: '' }
+  operationForm.value = { id: 0, operation_id: null, quantity: 1, note: '' }
   operationDialog.value = true
 }
 
@@ -9784,13 +9887,12 @@ const saveOperation = async () => {
   operationSaving.value = true
 
   try {
-    const payload: any = {
+    const operation = operationForm.value.operation_id
+    const payload = {
+      operation_id: typeof operation === 'number' ? operation : operation?.id ?? null,
       quantity: Number(operationForm.value.quantity) || 0,
       note: operationForm.value.note || null,
     }
-    // operation_id may be an object (return-object) or an id
-    const opField = operationForm.value.operation_id
-    payload.operation_id = opField && typeof opField === 'object' ? (opField as any).id : opField
 
     if (editingOperation.value) {
       // For editing we expect operationForm.value.id to be project_manual_operation id

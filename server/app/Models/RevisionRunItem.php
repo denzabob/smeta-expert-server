@@ -19,6 +19,7 @@ class RevisionRunItem extends Model
     public const STATUS_NO_TEMPLATE = 'NO_TEMPLATE';
     public const STATUS_NEEDS_MANUAL = 'NEEDS_MANUAL';
     public const STATUS_OK_NO_PRICE = 'OK_NO_PRICE';
+    public const REASON_FRESH_PINNED_OBSERVATION = 'fresh_pinned_observation';
 
     public const STATE_PENDING = 'pending';
     public const STATE_RUNNING = 'running';

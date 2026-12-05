@@ -159,6 +159,8 @@ class MaterialCatalogController extends Controller
                 'type' => $material->type,
                 'unit' => $material->unit,
                 'price_per_unit' => $material->price_per_unit,
+                'min_order_qty' => $material->min_order_qty,
+                'order_step' => $material->order_step,
                 'source_url' => $material->source_url,
                 'visibility' => $material->visibility,
                 'trust_score' => $material->trust_score,
@@ -292,6 +294,7 @@ class MaterialCatalogController extends Controller
         // Build material data
         $materialData = collect($validated)->only([
             'name', 'article', 'type', 'unit', 'price_per_unit', 'source_url',
+            'min_order_qty', 'order_step',
             'thickness', 'waste_factor', 'length_mm', 'width_mm', 'thickness_mm',
             'material_tag', 'region_id', 'visibility', 'metadata', 'operation_ids',
             'facade_class', 'facade_base_type', 'facade_thickness_mm', 'facade_covering',
@@ -327,6 +330,12 @@ class MaterialCatalogController extends Controller
             $user->id,
             $validated['parse_session_id'] ?? null
         );
+        if ($material->user_id === $user->id) {
+            $material->fill(array_intersect_key($materialData, array_flip(['min_order_qty', 'order_step'])));
+            if ($material->isDirty()) {
+                $material->save();
+            }
+        }
 
         // Auto-add to user library
         UserMaterialLibrary::firstOrCreate([
@@ -374,6 +383,8 @@ class MaterialCatalogController extends Controller
                 'type' => $material->type,
                 'unit' => $material->unit,
                 'price_per_unit' => $material->price_per_unit,
+                'min_order_qty' => $material->min_order_qty,
+                'order_step' => $material->order_step,
                 'source_url' => $material->source_url,
                 'visibility' => $material->visibility,
                 'trust_score' => $material->trust_score,
@@ -691,6 +702,8 @@ class MaterialCatalogController extends Controller
             'article' => 'nullable|string|max:255',
             'type' => 'sometimes|required|string|in:plate,edge,facade,hardware',
             'unit' => 'sometimes|required|string|max:20',
+            'min_order_qty' => Material::ORDER_QUANTITY_RULE,
+            'order_step' => Material::ORDER_QUANTITY_RULE,
             'source_url' => 'nullable|url|max:2048',
             'visibility' => 'nullable|string|in:private,public,curated',
             'thickness_mm' => 'nullable|numeric|min:0|max:999',
@@ -707,6 +720,16 @@ class MaterialCatalogController extends Controller
         }
 
         $effectiveType = $validated['type'] ?? $material->type;
+        if (!in_array($effectiveType, [Material::TYPE_EDGE, Material::TYPE_HARDWARE], true)) {
+            foreach (['min_order_qty', 'order_step'] as $field) {
+                if (isset($validated[$field])) {
+                    throw ValidationException::withMessages([$field => 'Условия закупки задаются для кромки и фурнитуры.']);
+                }
+                if ($material->{$field} !== null) {
+                    $validated[$field] = null;
+                }
+            }
+        }
         if ($effectiveType === Material::TYPE_EDGE) {
             $normalized = $this->edgeMaterialNormalizer->normalize(array_merge(
                 $material->only(['name', 'article', 'type', 'length_mm', 'width_mm', 'thickness', 'thickness_mm']),

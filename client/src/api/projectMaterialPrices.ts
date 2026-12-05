@@ -1,6 +1,15 @@
 import api from './axios'
 
 export type ProjectMaterialRole = 'plate' | 'edge'
+export type PlatePurchaseMode = 'by_sheet' | 'by_area' | 'min_lot'
+export type PlatePurchaseRule =
+  | { mode: 'by_sheet' | 'by_area'; reason: string }
+  | { mode: 'min_lot'; reason: string; min_sheets: number }
+export const platePurchaseModeLabels: Record<PlatePurchaseMode, string> = {
+  by_sheet: 'Целые листы',
+  by_area: 'По площади',
+  min_lot: 'Минимальная партия',
+}
 export type MaterialPriceAggregation = 'single' | 'median' | 'min' | 'mean'
 export type AggregatablePriceSourceKind = 'catalog_reference' | 'observation' | 'price_list_row'
 export type MaterialPriceSourceKind = AggregatablePriceSourceKind | 'manual' | 'pinned' | 'aggregation'
@@ -47,6 +56,7 @@ export interface MaterialPriceSource {
   source_id: number | null
   source_label: string
   source_url: string | null
+  basis_url?: string | null
   region_name: string | null
   region_id?: number | null
   price_date: string | null
@@ -57,7 +67,16 @@ export interface MaterialPriceSource {
   conversion_formula?: string | null
   normalization_version?: string | null
   pricing_issues?: string[]
-  method?: MaterialPriceAggregation
+  method?: MaterialPriceAggregation | 'indexed'
+  indexable?: boolean
+  indexation?: {
+    series: { family: string; slug: string; title: string; url: string }
+    valuation_date: string
+    basis_date: string
+    basis_price_per_calc_unit: string
+    period: { start: string; end: string }
+    coefficient: string
+  }
   sample_json?: MaterialPriceSample | null
   currency: string
   selection_source?: string
@@ -75,12 +94,14 @@ export interface MaterialPriceResolution {
   selected: MaterialPriceSource | null
   pricing_issues: string[]
   valuation_date: string
+  index_catalog_url?: string
   price_policy: {
     sources: string[]
     max_observation_age_days: number
     region_strict: boolean
     aggregation: MaterialPriceAggregation
     min_sources: number
+    indexation_enabled?: boolean
   }
 }
 
@@ -89,6 +110,7 @@ export interface ProjectMaterialPrice extends Omit<MaterialPriceSource, 'source_
   role: ProjectMaterialRole
   pinned_at: string
   note?: string | null
+  purchase_rule?: PlatePurchaseRule
 }
 
 export interface ProjectMaterialPriceTarget {
@@ -101,11 +123,35 @@ export interface ProjectMaterialPriceTarget {
 export interface ProjectMaterialPricesResponse {
   enabled: boolean
   data: ProjectMaterialPrice[]
+  changed_since_revision?: boolean
+}
+
+export interface ProjectMaterialPriceRefreshRow {
+  pin_id: number
+  material_id: number
+  role: ProjectMaterialRole
+  name: string
+  current: ProjectMaterialPrice
+  proposed: ProjectMaterialPrice | null
+  delta_percent: number | null
+  status: 'changed' | 'unchanged' | 'unavailable'
+  token: string | null
+}
+
+export interface ProjectMaterialPriceChange {
+  id: number
+  material_name: string
+  role: ProjectMaterialRole
+  changed_by: number | null
+  actor: { id: number; name: string } | null
+  changed_at: string
+  before: ProjectMaterialPrice
+  after: ProjectMaterialPrice
 }
 
 export type PinMaterialPriceRequest =
-  | { source_kind: 'catalog_reference'; note?: string }
-  | { source_kind: 'observation' | 'price_list_row'; source_id: number; note?: string }
+  | { source_kind: 'catalog_reference'; note?: string; index_series_url?: string }
+  | { source_kind: 'observation' | 'price_list_row'; source_id: number; note?: string; index_series_url?: string }
   | { source_kind: 'aggregation'; excluded_candidates?: ExcludedMaterialPriceCandidate[]; note?: string }
   | { source_kind: 'manual'; price: number; source_unit?: string; conversion_factor?: number; note?: string }
 
@@ -135,8 +181,32 @@ export const projectMaterialPricesApi = {
     const { data } = await api.post<ProjectMaterialPricesResponse>(`${projectPricesPath(projectId)}/pin-current`)
     return data
   },
+  async previewRefresh(projectId: string | number) {
+    const { data } = await api.get<{ data: ProjectMaterialPriceRefreshRow[] }>(`${projectPricesPath(projectId)}/refresh`)
+    return data.data
+  },
+  async refresh(projectId: string | number, action: 'apply' | 'save_check', rows: { pin_id: number; token: string }[]) {
+    const { data } = await api.post<{
+      processed: number
+      data: ProjectMaterialPrice[]
+      changed_since_revision: boolean
+    }>(`${projectPricesPath(projectId)}/refresh`, { action, rows })
+    return data
+  },
+  async changes(projectId: string | number, page: number) {
+    const { data } = await api.get<{ data: ProjectMaterialPriceChange[]; last_page: number }>(
+      `${projectPricesPath(projectId)}/changes`, { params: { page } },
+    )
+    return data
+  },
   async sources(projectId: string | number, target: ProjectMaterialPriceTarget) {
     const { data } = await api.get<{ data: MaterialPriceSource[] }>(`${materialPricePath(projectId, target)}/sources`)
+    return data.data
+  },
+  async setPlatePurchaseRule(projectId: string | number, materialId: number, rule: PlatePurchaseRule | null) {
+    const { data } = await api.put<{ data: ProjectMaterialPrice }>(
+      `${projectPricesPath(projectId)}/plate/${materialId}/purchase-rule`, rule ?? { mode: null },
+    )
     return data.data
   },
   async candidates(projectId: string | number, target: ProjectMaterialPriceTarget) {

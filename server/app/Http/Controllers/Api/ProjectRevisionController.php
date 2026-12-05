@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Concerns\RecordsUsageEvents;
 use App\Http\Controllers\Controller;
 use App\Models\Project;
+use App\Models\ProjectMaterialPrice;
 use App\Models\ProjectRevision;
 use App\Models\RevisionPublication;
 use App\Models\RevisionRun;
@@ -537,10 +538,43 @@ class ProjectRevisionController extends Controller
             : [];
 
         $pricePins = [];
+        $standalonePriceSamples = [];
+        $materialPriceChecks = [];
+        $platePurchaseRows = array_filter($snapshot['plates'] ?? [], fn ($row) => is_array($row) && !empty($row['purchase_rule']));
+        $materialOrders = [];
+        foreach (['edges', 'fittings'] as $section) {
+            foreach ($snapshot[$section] ?? [] as $row) {
+                if (!empty($row['purchase'])) {
+                    $materialOrders[] = [
+                        'name' => $row['name'],
+                        'required' => $section === 'edges' ? $row['length_with_waste'] : $row['quantity'],
+                        'unit' => $section === 'edges' ? 'м' : $row['unit'],
+                        'purchase' => $row['purchase'],
+                        'total_cost' => $row['total_cost'],
+                    ];
+                }
+            }
+        }
         foreach (['plate' => 'plates', 'edge' => 'edges'] as $role => $section) {
             foreach ($snapshot[$section] ?? [] as $row) {
                 if (isset($row['id'], $row['price_pin'])) {
                     $pricePins[$role][$row['id']] = $row['price_pin'];
+                    if (!empty($row['price_pin']['last_price_check'])) {
+                        $materialPriceChecks[] = [
+                            'name' => $row['name'] ?? ('Материал #' . $row['id']),
+                            'role' => $role,
+                            'pin' => $row['price_pin'],
+                        ];
+                    }
+                    if (!empty($row['price_pin']['indexation'])
+                        || (!empty($snapshot['show_standalone_material_price_samples'])
+                        && ($row['price_pin']['source_kind'] ?? null) === ProjectMaterialPrice::SOURCE_AGGREGATION
+                        && !empty($row['price_pin']['sample_json']['sources']))) {
+                        $standalonePriceSamples[$role . ':' . $row['id']] = [
+                            'name' => $row['name'] ?? ('Материал #' . $row['id']),
+                            'pin' => $row['price_pin'],
+                        ];
+                    }
                 }
             }
         }
@@ -588,6 +622,12 @@ class ProjectRevisionController extends Controller
             ];
         })->values()->all();
 
+        foreach ($rows as $row) {
+            if (isset($row['price_pin'])) {
+                unset($standalonePriceSamples[$row['cost_driver_type'] . ':' . $row['material_id']]);
+            }
+        }
+
         $evidenceSummary = is_array($snapshot['evidence_summary'] ?? null)
             ? $snapshot['evidence_summary']
             : null;
@@ -599,11 +639,15 @@ class ProjectRevisionController extends Controller
         // Operation price justification (price base / pins / exclusions) from the same snapshot.
         $operationJustification = app(\App\Services\OperationPriceJustificationPresenter::class)->present($snapshot, (int) $project->user_id);
 
-        return $this->pdfImageMaterializer->withPriceJustificationImages($rows, fn (array $rows) => $this->pdfImageMaterializer->withOperationEvidenceImages($operationJustification['operations'], function (array $operationRows) use ($rows, $project, $revision, $evidenceSummary, $reportSettings, $action, $operationJustification) {
+        return $this->pdfImageMaterializer->withPriceJustificationImages($rows, fn (array $rows) => $this->pdfImageMaterializer->withOperationEvidenceImages($operationJustification['operations'], function (array $operationRows) use ($rows, $project, $revision, $evidenceSummary, $reportSettings, $action, $operationJustification, $standalonePriceSamples, $materialPriceChecks, $platePurchaseRows, $materialOrders) {
             $pdf = Pdf::loadView('reports.price_justification', [
                 'project' => $project,
                 'revision' => $revision,
                 'rows' => $rows,
+                'standalonePriceSamples' => $standalonePriceSamples,
+                'materialPriceChecks' => $materialPriceChecks,
+                'platePurchaseRows' => $platePurchaseRows,
+                'materialOrders' => $materialOrders,
                 'evidenceSummary' => $evidenceSummary,
                 'reportSettings' => $reportSettings,
                 'operationRows' => $operationRows,

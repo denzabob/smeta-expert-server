@@ -6,6 +6,7 @@ use App\Exceptions\UnitConversionMissingException;
 use App\Http\Controllers\Controller;
 use App\Models\Project;
 use App\Models\ProjectMaterialPrice;
+use App\Models\ProjectMaterialPriceChange;
 use App\Services\ProjectMaterialPriceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,11 +20,49 @@ class ProjectMaterialPriceController extends Controller
     public function index(Project $project): JsonResponse
     {
         $this->authorize('view', $project);
+        $enabled = (bool) config('smeta.pricing.project_pins_enabled');
 
         return response()->json([
-            'enabled' => (bool) config('smeta.pricing.project_pins_enabled'),
+            'enabled' => $enabled,
             'data' => $this->prices->listForProject($project)->map->toPricingArray(),
+            ...($enabled ? ['changed_since_revision' => $this->prices->hasChangesSinceRevision($project)] : []),
         ]);
+    }
+
+    public function previewRefresh(Request $request, Project $project): JsonResponse
+    {
+        $this->authorize('view', $project);
+        $this->requireEnabled();
+
+        return response()->json(['data' => $this->prices->previewRefresh($project, $request->user())]);
+    }
+
+    public function applyRefresh(Request $request, Project $project): JsonResponse
+    {
+        $this->authorize('update', $project);
+        $this->requireEnabled();
+        $input = $request->validate([
+            'action' => ['required', Rule::in(['apply', 'save_check'])],
+            'rows' => ['required', 'array', 'min:1'],
+            'rows.*' => ['required', 'array:pin_id,token'],
+            'rows.*.pin_id' => ['required', 'integer', 'min:1', 'distinct'],
+            'rows.*.token' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/'],
+        ]);
+        $result = $this->prices->refreshChanges($project, $request->user(), $input['rows'], $input['action'] === 'apply');
+
+        return response()->json([
+            ...$result,
+            'changed_since_revision' => $this->prices->hasChangesSinceRevision($project),
+        ]);
+    }
+
+    public function changes(Project $project): JsonResponse
+    {
+        $this->authorize('view', $project);
+        $this->requireEnabled();
+
+        return response()->json(ProjectMaterialPriceChange::query()->with('actor:id,name')->where('project_id', $project->id)
+            ->latest('id')->paginate(25));
     }
 
     public function pinCurrent(Request $request, Project $project): JsonResponse
@@ -43,6 +82,27 @@ class ProjectMaterialPriceController extends Controller
         $this->requireEnabled();
 
         return response()->json(['data' => $this->prices->candidates($project, $request->user(), $role, $materialId)]);
+    }
+
+    public function updatePlatePurchaseRule(Request $request, Project $project, int $materialId): JsonResponse
+    {
+        $this->authorize('update', $project);
+        $this->requireEnabled();
+        $input = $request->validate([
+            'mode' => ['present', 'nullable', Rule::in([
+                ProjectMaterialPrice::PURCHASE_BY_SHEET,
+                ProjectMaterialPrice::PURCHASE_BY_AREA,
+                ProjectMaterialPrice::PURCHASE_MIN_LOT,
+            ])],
+            'reason' => ['nullable', 'required_if:mode,by_sheet,by_area,min_lot', 'string', 'max:1000'],
+            'min_sheets' => ['required_if:mode,min_lot', 'prohibited_unless:mode,min_lot', 'nullable', 'integer', 'min:1', 'max:1000000'],
+        ], [
+            'reason.required_if' => 'Укажите обоснование режима закупки.',
+            'min_sheets.required_if' => 'Укажите минимальное число листов.',
+        ]);
+
+        return response()->json(['data' => $this->prices
+            ->setPlatePurchaseRule($project, $request->user(), $materialId, $input)->toPricingArray()]);
     }
 
     public function candidates(Request $request, Project $project, string $role, int $materialId): JsonResponse
@@ -68,6 +128,7 @@ class ProjectMaterialPriceController extends Controller
             'source_unit' => ['nullable', 'string', 'max:50'],
             'conversion_factor' => ['nullable', 'numeric', 'decimal:0,6', 'between:0.000001,999999999999.999999'],
             'note' => ['nullable', 'required_with:conversion_factor', 'string', 'max:1000'],
+            'index_series_url' => ['nullable', 'url:http,https', 'max:500', 'prohibited_if:source_kind,manual,aggregation'],
             'excluded_candidates' => ['sometimes', 'array', 'max:100'],
             'excluded_candidates.*' => ['required', 'array:source_kind,source_id,note'],
             'excluded_candidates.*.source_kind' => ['required', Rule::in([

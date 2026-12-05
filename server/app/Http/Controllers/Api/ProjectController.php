@@ -366,7 +366,7 @@ class ProjectController extends Controller
     private function materialPricePolicyValidationRules(): array
     {
         return [
-            'price_policy' => 'nullable|array:sources,max_observation_age_days,region_strict,aggregation,min_sources',
+            'price_policy' => 'nullable|array:sources,max_observation_age_days,region_strict,aggregation,min_sources,indexation_enabled',
             'price_policy.sources' => 'required_with:price_policy|array|min:1|max:5',
             'price_policy.sources.*' => ['required', 'string', 'distinct', Rule::in([
                 'pinned', 'project_price_lists', 'own_observations', 'shared_observations', 'catalog_reference',
@@ -375,6 +375,7 @@ class ProjectController extends Controller
             'price_policy.region_strict' => 'sometimes|required|boolean',
             'price_policy.aggregation' => ['sometimes', 'required', Rule::in(['single', 'median', 'min', 'mean'])],
             'price_policy.min_sources' => ['sometimes', 'required', 'integer', 'min:1'],
+            'price_policy.indexation_enabled' => ['sometimes', 'required', 'boolean'],
         ];
     }
 

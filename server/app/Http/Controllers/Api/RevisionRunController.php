@@ -14,6 +14,7 @@ use App\Models\FinishedProductPriceSource;
 use App\Models\GenericEvidenceAsset;
 use App\Models\MaterialPriceHistory;
 use App\Models\Project;
+use App\Models\ProjectMaterialPrice;
 use App\Models\ProjectPosition;
 use App\Models\ProjectRevision;
 use App\Models\RevisionRun;
@@ -67,6 +68,7 @@ class RevisionRunController extends Controller
         }
 
         $reportItems = $this->collectReportItems($project, $report);
+        $freshnessDays = $this->resolveFreshnessDays($project);
 
         $run = RevisionRun::create([
             'project_id' => $project->id,
@@ -77,6 +79,10 @@ class RevisionRunController extends Controller
 
         foreach ($reportItems as $reportItem) {
             $sourceUrl = $this->urlNormalizer->normalize($reportItem['source_url'] ?? null);
+            $fresh = $this->freshPinnedMaterialCoverage(
+                $reportItem['price_pin'] ?? [], (int) ($reportItem['material_id'] ?? 0),
+                $freshnessDays, (int) $project->user_id,
+            );
 
             $initialStatus = $reportItem['initial_status'] ?? RevisionRunItem::STATUS_PENDING;
             $initialMessage = $reportItem['initial_message']
@@ -87,9 +93,11 @@ class RevisionRunController extends Controller
                 'project_position_id' => $reportItem['project_position_id'] ?? null,
                 'project_fitting_id' => $reportItem['project_fitting_id'] ?? null,
                 'material_id' => $reportItem['material_id'] ?? null,
-                'source_url' => $sourceUrl,
-                'status' => $initialStatus,
-                'message' => $initialMessage,
+                'source_url' => $fresh['source_url'] ?? $sourceUrl,
+                'status' => $fresh ? RevisionRunItem::STATUS_OK : $initialStatus,
+                'message' => $fresh ? 'Подтверждено свежим наблюдением закреплённой цены' : $initialMessage,
+                'reason_code' => $fresh ? RevisionRunItem::REASON_FRESH_PINNED_OBSERVATION : null,
+                'price_history_id' => $fresh['price_history_id'] ?? null,
                 'cost_driver_type' => $reportItem['cost_driver_type'] ?? null,
                 'evidence_subject_type' => $reportItem['evidence_subject_type'] ?? null,
                 'evidence_subject_id' => $reportItem['evidence_subject_id'] ?? null,
@@ -117,6 +125,7 @@ class RevisionRunController extends Controller
             }
         }
 
+        $run->update(['ok_items' => $run->items()->where('status', RevisionRunItem::STATUS_OK)->count()]);
         RunRevisionUpdateJob::dispatch($run->id, false);
 
         return response()->json([
@@ -154,9 +163,10 @@ class RevisionRunController extends Controller
         }
 
         $freshnessDays = $this->resolveFreshnessDays($project);
-        $run->items->each(function ($item) use ($freshnessDays, $project) {
+        $pins = $this->materialPinsForCoverage($project);
+        $run->items->each(function ($item) use ($freshnessDays, $project, $pins) {
             $artifact = $item->evidenceArtifacts->first();
-            $coverage = $this->resolveEvidenceCoverage($item, $freshnessDays, (int) $project->user_id);
+            $coverage = $this->resolveEvidenceCoverage($item, $freshnessDays, (int) $project->user_id, $pins);
             if ($item->price_history_id && !$item->priceHistory) {
                 $item->price_history_id = null;
             }
@@ -289,6 +299,7 @@ class RevisionRunController extends Controller
                 'message' => 'Закрыто вручную',
                 'source_url' => $normalized,
                 'price_history_id' => $history->id,
+                ...($item->reason_code === RevisionRunItem::REASON_FRESH_PINNED_OBSERVATION ? ['reason_code' => null] : []),
             ]);
 
             $this->refreshRunCounters($item->run);
@@ -485,7 +496,9 @@ class RevisionRunController extends Controller
                 'currency' => $h?->currency,
                 'true_score' => $h?->true_score,
                 'source_type' => $h?->source_type,
-                'capture_source' => $artifact?->capture_source,
+                'capture_source' => $item->reason_code === RevisionRunItem::REASON_FRESH_PINNED_OBSERVATION
+                    ? ($artifact?->capture_source ?? CaptureSource::MANUAL)
+                    : $artifact?->capture_source,
                 'cost_driver_type' => $item->cost_driver_type,
                 'source_domain' => $artifact?->source_domain,
             ];
@@ -788,16 +801,21 @@ class RevisionRunController extends Controller
             'items.evidenceArtifacts.assets',
         ]);
         $freshnessDays = $this->resolveFreshnessDays($run->project);
+        $pins = $this->materialPinsForCoverage($run->project);
         $changed = false;
 
         foreach ($run->items as $item) {
-            $coverage = $this->resolveEvidenceCoverage($item, $freshnessDays, (int) $run->project->user_id);
-            if ($coverage['confirmed'] && $item->status !== RevisionRunItem::STATUS_OK) {
+            $coverage = $this->resolveEvidenceCoverage($item, $freshnessDays, (int) $run->project->user_id, $pins);
+            $reused = !empty($coverage['reused_pinned_observation']);
+            if ($coverage['confirmed'] && ($item->status !== RevisionRunItem::STATUS_OK
+                || ($reused && ($item->price_history_id !== $coverage['price_history_id']
+                    || $item->reason_code !== RevisionRunItem::REASON_FRESH_PINNED_OBSERVATION)))) {
                 $item->update([
                     'status' => RevisionRunItem::STATUS_OK,
-                    'message' => 'Подтверждено существующими доказательствами цены',
+                    'message' => $reused ? 'Подтверждено свежим наблюдением закреплённой цены' : 'Подтверждено существующими доказательствами цены',
                     'source_url' => $coverage['source_url'] ?: $item->source_url,
                     'price_history_id' => $coverage['price_history_id'] ?: $item->price_history_id,
+                    ...($reused ? ['reason_code' => RevisionRunItem::REASON_FRESH_PINNED_OBSERVATION] : []),
                 ]);
                 $changed = true;
                 continue;
@@ -807,6 +825,7 @@ class RevisionRunController extends Controller
                 $item->update([
                     'status' => RevisionRunItem::STATUS_NEEDS_MANUAL,
                     'message' => 'Требуется обновить подтверждение цены',
+                    ...($item->reason_code === RevisionRunItem::REASON_FRESH_PINNED_OBSERVATION ? ['reason_code' => null] : []),
                 ]);
                 $changed = true;
             }
@@ -819,7 +838,17 @@ class RevisionRunController extends Controller
         return $changed;
     }
 
-    private function resolveEvidenceCoverage(RevisionRunItem $item, int $freshnessDays, int $userId): array
+    private function materialPinsForCoverage(Project $project): array
+    {
+        if (!config('smeta.pricing.project_pins_enabled')) {
+            return [];
+        }
+
+        return ProjectMaterialPrice::query()->where('project_id', $project->id)->get()
+            ->mapWithKeys(fn (ProjectMaterialPrice $pin) => [$pin->role . ':' . $pin->material_id => $pin->toPricingArray()])->all();
+    }
+
+    private function resolveEvidenceCoverage(RevisionRunItem $item, int $freshnessDays, int $userId, array $pins): array
     {
         if (in_array($item->cost_driver_type, CostDriverType::internalOnlyTypes(), true)) {
             $artifact = $item->evidenceArtifacts->first();
@@ -841,7 +870,63 @@ class RevisionRunController extends Controller
             return $this->resolveFacadeCoverage($item, $freshnessDays);
         }
 
+        $wasReused = $item->reason_code === RevisionRunItem::REASON_FRESH_PINNED_OBSERVATION;
+        if ($item->status === RevisionRunItem::STATUS_OK && !$wasReused) {
+            return $this->resolveMaterialCoverage($item, $freshnessDays, $userId);
+        }
+
+        $pin = $pins[$item->cost_driver_type . ':' . $item->material_id] ?? [];
+
+        $fresh = $this->freshPinnedMaterialCoverage($pin, (int) $item->material_id, $freshnessDays, $userId);
+        if ($fresh) {
+            return $fresh;
+        }
+        if ($wasReused) {
+            return $this->coverageResult(false, ['outdated_price'], $item->source_url, (int) $item->material_id);
+        }
+
         return $this->resolveMaterialCoverage($item, $freshnessDays, $userId);
+    }
+
+    private function freshPinnedMaterialCoverage(array $pin, int $materialId, int $freshnessDays, int $userId): ?array
+    {
+        if (($pin['source_kind'] ?? null) === ProjectMaterialPrice::SOURCE_OBSERVATION) {
+            $sources = [[
+                'source_kind' => ProjectMaterialPrice::SOURCE_OBSERVATION,
+                'source_id' => $pin['material_price_history_id'],
+                'source_price' => $pin['source_price'],
+                'source_url' => $pin['source_url'],
+            ]];
+        } elseif (($pin['source_kind'] ?? null) === ProjectMaterialPrice::SOURCE_AGGREGATION) {
+            $sources = array_filter($pin['sample_json']['sources'] ?? [], fn (array $source) => !empty($source['included']));
+        } else {
+            return null;
+        }
+
+        $histories = MaterialPriceHistory::visibleTo($userId)->where('material_id', $materialId)
+            ->whereIn('id', array_column($sources, 'source_id'))->get()->keyBy('id');
+        $coverage = null;
+        foreach ($sources as $source) {
+            $history = $histories->get($source['source_id']);
+            $date = $history?->observed_at ?? $history?->valid_from;
+            if ($source['source_kind'] !== ProjectMaterialPrice::SOURCE_OBSERVATION || !$date
+                || $date->isFuture() || $date->lt(now()->subDays($freshnessDays))
+                || abs((float) ($history->source_price ?? $history->price_per_unit) - (float) $source['source_price']) >= 0.00005) {
+                return null;
+            }
+
+            $proof = $this->resolveMaterialProof($history, $userId);
+            $url = $this->urlNormalizer->normalize($source['source_url'] ?? $history->source_url);
+            if (!$url && !$proof['has_screenshot'] && !$proof['has_document']) {
+                return null;
+            }
+            if (!$coverage || $date->toIso8601String() > $coverage['evidence_date']) {
+                $coverage = $this->coverageResult(true, [], $url, $materialId, $history->id, $date->toIso8601String(),
+                    $proof['has_screenshot'], $proof['has_document']) + ['reused_pinned_observation' => true];
+            }
+        }
+
+        return $coverage;
     }
 
     private function resolveMaterialCoverage(RevisionRunItem $item, int $freshnessDays, int $userId): array
@@ -1140,6 +1225,7 @@ class RevisionRunController extends Controller
                 'project_position_id' => $position->id,
                 'material_id' => $materialId,
                 'source_url' => $plate['source_url'] ?? $position->material?->source_url,
+                'price_pin' => $plate['price_pin'] ?? null,
                 'cost_driver_type' => CostDriverType::PLATE,
                 'evidence_subject_type' => 'project_position',
                 'evidence_subject_id' => $position->id,
@@ -1162,6 +1248,7 @@ class RevisionRunController extends Controller
                 'project_fitting_id' => null,
                 'material_id' => $materialId,
                 'source_url' => $edge['source_url'] ?? $position->edgeMaterial?->source_url,
+                'price_pin' => $edge['price_pin'] ?? null,
                 'cost_driver_type' => CostDriverType::EDGE,
                 'evidence_subject_type' => 'project_position',
                 'evidence_subject_id' => $position->id,

@@ -372,6 +372,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::prefix('projects/{project}/material-prices')->controller(\App\Http\Controllers\Api\ProjectMaterialPriceController::class)->group(function () {
         Route::get('/', 'index');
         Route::post('pin-current', 'pinCurrent');
+        Route::get('refresh', 'previewRefresh');
+        Route::post('refresh', 'applyRefresh');
+        Route::get('changes', 'changes');
+        Route::put('plate/{materialId}/purchase-rule', 'updatePlatePurchaseRule')->whereNumber('materialId');
         Route::get('{role}/{materialId}/candidates', 'candidates')->whereIn('role', ['plate', 'edge'])->whereNumber('materialId');
         Route::get('{role}/{materialId}/sources', 'sources')->whereIn('role', ['plate', 'edge'])->whereNumber('materialId');
         Route::put('{role}/{materialId}', 'update')->whereIn('role', ['plate', 'edge'])->whereNumber('materialId');

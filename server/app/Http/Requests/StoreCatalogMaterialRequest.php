@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Material;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreCatalogMaterialRequest extends FormRequest
@@ -19,6 +20,8 @@ class StoreCatalogMaterialRequest extends FormRequest
             'type' => 'required|in:plate,edge,facade,hardware',
             'unit' => 'required|in:м²,м.п.,шт',
             'price_per_unit' => 'required|numeric|min:0',
+            'min_order_qty' => 'prohibited_unless:type,edge,hardware|' . Material::ORDER_QUANTITY_RULE,
+            'order_step' => 'prohibited_unless:type,edge,hardware|' . Material::ORDER_QUANTITY_RULE,
             'source_url' => 'required|url|max:500',
             'thickness' => 'nullable|numeric|min:0',
             'waste_factor' => 'nullable|numeric|min:1|max:2',

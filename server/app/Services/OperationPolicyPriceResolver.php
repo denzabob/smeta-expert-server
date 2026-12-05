@@ -141,7 +141,7 @@ class OperationPolicyPriceResolver
      * base uses the previous pricing ($legacyPrice) and is marked as such.
      *
      * @param array<string, mixed> $entry  operation_id, tariff_operation_id, quantity, pricing_unit|unit, material_quantities
-     * @return array{cost_per_unit: float|null, total: float|null, unit: string|null, is_valid: bool, pricing: array}|null
+     * @return array{cost_per_unit: float|null, total: float|null, unit: string|null, unit_mismatch: bool, is_valid: bool, pricing: array}|null
      *         null when the policy is disabled for the project
      */
     public function priceEntry(Project $project, array $entry, ?float $legacyPrice, ?string $legacyUnit): ?array
@@ -189,6 +189,9 @@ class OperationPolicyPriceResolver
                 $pinnedParts++;
                 $pinPrice = (float) $pin->price;
                 $currentPrice = $resolved['price'] ?? $legacyPrice;
+                if (OperationPrice::unitsMismatch($pin->unit, $resolved['unit'] ?? $legacyUnit)) {
+                    $currentPrice = null;
+                }
                 $drift = $currentPrice !== null && $pinPrice > 0 ? ($currentPrice - $pinPrice) / $pinPrice : null;
                 $partIssues = $drift !== null && abs($drift) > self::PIN_DRIFT_THRESHOLD ? ['pinned_differs'] : [];
                 $issues = array_merge($issues, $partIssues);
@@ -273,11 +276,21 @@ class OperationPolicyPriceResolver
             'pinned' => $details[0]['unit'] ?? OperationPrice::normalizeUnit($pricingUnit),
             default => OperationPrice::normalizeUnit($pricingUnit),
         };
+        // A mixed row can contain incompatible rates even when its display unit is correct.
+        $unitMismatch = false;
+        foreach ($details as $part) {
+            if ($part['price'] !== null && OperationPrice::unitsMismatch($pricingUnit, $part['unit'])) {
+                $unitMismatch = true;
+                break;
+            }
+        }
+        $valid = $valid && !$unitMismatch;
 
         return [
-            'cost_per_unit' => $costPerUnit,
+            'cost_per_unit' => $unitMismatch && $mode === 'mixed' ? null : $costPerUnit,
             'total' => $valid ? round($total, 2) : null,
             'unit' => $unit,
+            'unit_mismatch' => $unitMismatch,
             'is_valid' => $valid,
             'pricing' => [
                 'mode' => $mode,

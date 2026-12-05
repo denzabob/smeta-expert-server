@@ -26,7 +26,9 @@ class MaterialPriceResolver
 
         $legacyPinned = $candidate['source_kind'] === 'pinned'
             && ($candidate['normalization_version'] ?? null) !== 'material_unit_v1';
-        $conversion = $legacyPinned
+        $indexedPin = $candidate['source_kind'] === 'pinned'
+            && ($candidate['method'] ?? null) === ProjectMaterialPrice::METHOD_INDEXED;
+        $conversion = ($legacyPinned || $indexedPin)
             ? [
                 'ok' => true,
                 'source_price' => (float) ($candidate['source_price'] ?? $candidate['price_per_calc_unit'] ?? 0),
@@ -168,7 +170,8 @@ class MaterialPriceResolver
         $selected['selected_by_policy'] = true;
 
         if ($method === 'single') {
-            $selected['method'] = 'single';
+            $selected['method'] = ($selected['method'] ?? null) === ProjectMaterialPrice::METHOD_INDEXED
+                ? ProjectMaterialPrice::METHOD_INDEXED : 'single';
             $selected['pricing_issues'] = array_values(array_unique([
                 ...($selected['pricing_issues'] ?? []), ...$issues,
             ]));

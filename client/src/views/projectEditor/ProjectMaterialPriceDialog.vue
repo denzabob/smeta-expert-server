@@ -31,6 +31,8 @@ const exclusionReasons = ref<Record<string, string>>({})
 const manualPrice = ref('')
 const manualSourceUnit = ref('м²')
 const manualConversionFactor = ref('')
+const indexSeriesUrl = ref('')
+const indexedSourceKey = ref<string | null>(null)
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
@@ -39,7 +41,11 @@ const currentUnit = computed(() => props.current?.target_unit || (props.current?
 const manualUnitOptions = computed(() => [...new Set([
   unit.value, 'м²', 'лист', 'м.п.', 'м', 'п.м.', 'рулон', 'шт', 'упак.',
 ])])
-const selectedSource = computed(() => sources.value.find(source => sourceKey(source) === selected.value))
+const selectedSource = computed(() => sources.value.find(source =>
+  sourceKey(source) === (selected.value === 'indexation' ? indexedSourceKey.value : selected.value),
+))
+const indexableSources = computed(() => sources.value.filter(source => source.indexable))
+const needsIndexSeries = computed(() => selected.value === 'indexation' || selectedSource.value?.eligible === false)
 const aggregationMode = computed(() => (resolution.value?.price_policy.aggregation ?? 'single') !== 'single')
 const aggregationMethod = computed(() => resolution.value?.price_policy.aggregation ?? 'single')
 const aggregationLabel = computed(() => ({ median: 'Медиана', min: 'Минимум', mean: 'Среднее', single: 'Один источник' })[aggregationMethod.value])
@@ -71,8 +77,9 @@ const validSelection = computed(() => {
     return Number(manualPrice.value) > 0
       && (!manualConversionFactor.value || (Number(manualConversionFactor.value) > 0 && !!note.value.trim()))
   }
-  if (aggregationMode.value) return selected.value === 'aggregation' && aggregateIncludedSources.value.length > 0 && !exclusionsNeedReason.value
-  return !!selectedSource.value && selectedSource.value.selectable !== false && selectedSource.value.eligible !== false
+  if (selected.value === 'aggregation') return aggregateIncludedSources.value.length > 0 && !exclusionsNeedReason.value
+  if (needsIndexSeries.value) return !!selectedSource.value?.indexable && !!indexSeriesUrl.value.trim()
+  return !!selectedSource.value && selectedSource.value.selectable !== false
 })
 
 const sourceKey = (source: MaterialPriceSource) => `${source.source_kind}:${source.source_id ?? ''}`
@@ -115,6 +122,8 @@ watch(() => props.target, async (target, _, onCleanup) => {
     .map(source => [`${source.source_kind}:${source.source_id ?? ''}`, source.exclusion_reason ?? '']))
   manualSourceUnit.value = target?.unit || (target?.role === 'plate' ? 'м²' : 'м.п.')
   manualConversionFactor.value = ''
+  indexSeriesUrl.value = ''
+  indexedSourceKey.value = null
   note.value = ''
   error.value = ''
   loading.value = !!target
@@ -142,6 +151,7 @@ async function save() {
 
   const comment = note.value.trim() || undefined
   const source = selectedSource.value
+  const indexSeries = source?.indexable ? indexSeriesUrl.value.trim() || undefined : undefined
   let payload: PinMaterialPriceRequest
   if (selected.value === 'manual') {
     payload = {
@@ -154,9 +164,9 @@ async function save() {
   } else if (aggregationMode.value && selected.value === 'aggregation') {
     payload = { source_kind: 'aggregation', excluded_candidates: excludedCandidates.value }
   } else if (source?.source_kind === 'catalog_reference') {
-    payload = { source_kind: 'catalog_reference', note: comment }
+    payload = { source_kind: 'catalog_reference', note: comment, index_series_url: indexSeries }
   } else if ((source?.source_kind === 'observation' || source?.source_kind === 'price_list_row') && source.source_id != null) {
-    payload = { source_kind: source.source_kind, source_id: source.source_id, note: comment }
+    payload = { source_kind: source.source_kind, source_id: source.source_id, note: comment, index_series_url: indexSeries }
   } else {
     return
   }
@@ -167,7 +177,8 @@ async function save() {
     const price = await projectMaterialPricesApi.pin(props.projectId, target, payload)
     emit('changed', target, price)
   } catch (cause) {
-    error.value = getError(cause, 'Не удалось закрепить цену.')
+    error.value = (isAxiosError(cause) ? cause.response?.data?.errors?.index_series_url?.[0] : undefined)
+      ?? getError(cause, 'Не удалось закрепить цену.')
   } finally {
     saving.value = false
   }
@@ -196,6 +207,10 @@ async function unpin() {
       <v-card-text>
         <p v-if="current" class="mb-4">
           Закреплено {{ formatPrice(current.price_per_calc_unit) }} ₽/{{ currentUnit }} · {{ current.source_label }}
+          <template v-if="current.indexation">
+            <br>Индексация по ряду «{{ current.indexation.series.title }}»,
+            {{ current.indexation.period.start }} — {{ current.indexation.period.end }}, коэффициент {{ current.indexation.coefficient }}.
+          </template>
         </p>
         <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mb-4">{{ error }}</v-alert>
         <v-skeleton-loader v-if="loading" type="list-item-two-line" />
@@ -213,6 +228,7 @@ async function unpin() {
         </v-alert>
         <v-radio-group v-if="!loading && aggregationMode" v-model="selected" label="Способ закрепления" hide-details :disabled="saving">
           <v-radio value="aggregation" :label="`Использовать метод «${aggregationLabel}»`" />
+          <v-radio v-if="indexableSources.length" value="indexation" label="Индексировать одно основание" />
           <v-radio value="manual" label="Ввести цену вручную" />
         </v-radio-group>
         <div v-if="aggregationMode && selected === 'aggregation'" class="d-flex flex-column ga-3 mt-3">
@@ -250,7 +266,7 @@ async function unpin() {
           </p>
         </div>
         <v-radio-group v-else-if="!loading && !aggregationMode" v-model="selected" label="Основание цены" hide-details :disabled="saving">
-          <v-radio v-for="source in sources" :key="sourceKey(source)" :value="sourceKey(source)" :disabled="source.selectable === false || source.eligible === false">
+          <v-radio v-for="source in sources" :key="sourceKey(source)" :value="sourceKey(source)" :disabled="source.selectable === false || (source.eligible === false && !source.indexable)">
             <template #label>
               <div class="py-2">
                 <div>{{ source.source_label || materialPriceSourceLabels[source.source_kind] }} · {{ formatPrice(source.price_per_calc_unit) }} ₽/{{ source.target_unit || unit }}</div>
@@ -263,6 +279,17 @@ async function unpin() {
           </v-radio>
           <v-radio value="manual" label="Ввести цену вручную" />
         </v-radio-group>
+        <v-select v-if="selected === 'indexation'" v-model="indexedSourceKey" :items="indexableSources"
+          :item-value="sourceKey" :item-title="source => `${source.source_label} · ${formatMaterialPriceDate(source.price_date)} · ${formatPrice(source.price_per_calc_unit)} ₽/${source.target_unit || unit}`"
+          label="Основание для индексации" density="compact" class="mt-3" :disabled="saving" />
+        <div v-if="selectedSource?.indexable" class="mt-3">
+          <v-text-field v-model="indexSeriesUrl" :label="needsIndexSeries ? 'Ссылка на ряд «Призма Индексы»' : 'Ссылка на ряд для индексации (необязательно)'"
+            type="url" :maxlength="500" density="compact" hide-details :disabled="saving" />
+          <p class="text-caption text-medium-emphasis mt-1">
+            Выберите ряд для этого материала и скопируйте ссылку с его страницы.
+            <a v-if="resolution?.index_catalog_url" :href="resolution.index_catalog_url" target="_blank" rel="noopener noreferrer">Открыть каталог индексов</a>
+          </p>
+        </div>
         <template v-if="selected === 'manual'">
           <v-row dense class="mt-2">
             <v-col cols="12" sm="6">

@@ -839,7 +839,7 @@
 
     <!-- === 2. ПОЗИЦИИ === -->
     @php
-      function translateEdgeScheme($code) {
+      $translateEdgeScheme = static function ($code) {
         $schemes = [
           'O' => 'Вкруг',
           '=' => 'Параллельно длине',
@@ -853,7 +853,7 @@
         return $schemes[$code]
           ?? \App\Services\EdgeProcessingService::ADDITIONAL_SCHEMES[$code][2]
           ?? ($code && $code !== '—' ? $code : '');
-      }
+      };
     @endphp
 
     @if(!empty($report['positions']))
@@ -885,7 +885,7 @@
                 ?? $pos['material_name']
                 ?? '(требуется указать материал)';
 
-              $edgeScheme = translateEdgeScheme($pos['edge_scheme'] ?? 'none');
+              $edgeScheme = $translateEdgeScheme($pos['edge_scheme'] ?? 'none');
             @endphp
             <tr>
               <td style="max-width: 200px;">
@@ -933,12 +933,15 @@
                 @if(isset($plate['price_pin']))
                   @include('reports.partials.material_price_pin', ['pin' => $plate['price_pin']])
                 @endif
+                @if(!empty($plate['purchase_rule']))
+                  @include('reports.partials.plate_purchase_rule', ['plate' => $plate])
+                @endif
               </td>
               <td class="text-right mono">{{ number_format($plate['area_details'] ?? 0, 2) }}</td>
               <td class="text-right mono">{{ $waste }}%</td>
               <td class="text-right mono">{{ number_format($plate['area_with_waste'] ?? 0, 2) }}</td>
-              <td class="text-right bold mono">{{ $plate['sheets_count'] ?? 0 }}</td>
-              <td class="text-right mono nowrap">{{ number_format($plate['price_per_sheet'] ?? 0, 2, ',', ' ') }}</td>
+              <td class="text-right bold mono">{{ ($plate['purchase_rule']['mode'] ?? null) === 'by_area' ? '—' : ($plate['sheets_count'] ?? 0) }}</td>
+              <td class="text-right mono nowrap">{{ ($plate['purchase_rule']['mode'] ?? null) === 'by_area' ? '—' : number_format($plate['price_per_sheet'] ?? 0, 2, ',', ' ') }}</td>
               <td class="text-right bold mono nowrap">{{ number_format($plate['total_cost'] ?? 0, 2, ',', ' ') }}</td>
             </tr>
           @endforeach
@@ -987,6 +990,9 @@
                 @endforeach
                 @if(isset($edge['price_pin']))
                   @include('reports.partials.material_price_pin', ['pin' => $edge['price_pin']])
+                @endif
+                @if(!empty($edge['purchase']))
+                  @include('reports.partials.material_order_quantity', ['purchase' => $edge['purchase'], 'required' => $edge['length_with_waste'], 'unit' => 'м'])
                 @endif
               </td>
               <td class="text-right mono">{{ number_format($edge['length_linear'] ?? 0, 2) }}</td>
@@ -1581,7 +1587,12 @@
               $fittingUnit = str_replace('не добавлено', 'шт.', $fitting['unit'] ?? 'шт.');
             @endphp
             <tr>
-              <td style="max-width: 180px;">{{ $fittingName }}</td>
+              <td style="max-width: 180px;">
+                {{ $fittingName }}
+                @if(!empty($fitting['purchase']))
+                  @include('reports.partials.material_order_quantity', ['purchase' => $fitting['purchase'], 'required' => $fitting['quantity'], 'unit' => $fittingUnit])
+                @endif
+              </td>
               <td class="mono small">{{ $fittingArticle }}</td>
               <td class="text-right mono">{{ number_format($fitting['quantity'] ?? 0, 1) }}</td>
               <td class="text-center">{{ $fittingUnit }}</td>

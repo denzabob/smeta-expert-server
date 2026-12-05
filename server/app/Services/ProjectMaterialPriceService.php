@@ -8,7 +8,9 @@ use App\Models\MaterialPrice;
 use App\Models\MaterialPriceHistory;
 use App\Models\Project;
 use App\Models\ProjectMaterialPrice;
+use App\Models\ProjectMaterialPriceChange;
 use App\Models\ProjectPosition;
+use App\Models\ProjectRevision;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -18,7 +20,11 @@ use Illuminate\Validation\ValidationException;
 
 class ProjectMaterialPriceService
 {
-    public function __construct(private readonly MaterialPriceResolver $resolver) {}
+    public function __construct(
+        private readonly MaterialPriceResolver $resolver,
+        private readonly PriceUnitConversionService $conversion,
+        private readonly MaterialPriceIndexation $indexation,
+    ) {}
 
     public function listForProject(Project $project): Collection
     {
@@ -27,6 +33,194 @@ class ProjectMaterialPriceService
         }
 
         return $this->pins($project)->orderBy('role')->orderBy('material_id')->get();
+    }
+
+    public function previewRefresh(Project $project, User $actor): array
+    {
+        return array_map(
+            fn (array $proposal) => $proposal['preview'],
+            $this->refreshProposals($project, $actor),
+        );
+    }
+
+    public function hasChangesSinceRevision(Project $project): bool
+    {
+        return $this->revisionAfterRefresh($project)['changed'];
+    }
+
+    /** @return array{revision: ?ProjectRevision, changed: bool} */
+    public function revisionAfterRefresh(Project $project): array
+    {
+        $changeId = ProjectMaterialPriceChange::latestIdForProject($project->id);
+        if ($changeId === 0) {
+            return ['revision' => null, 'changed' => false];
+        }
+
+        $revision = $project->revisions()->whereIn('status', ['locked', 'published'])->latest('number')->first();
+        $snapshot = $revision ? json_decode($revision->snapshot_json, true) : [];
+
+        return [
+            'revision' => $revision,
+            'changed' => $revision !== null && $changeId > (int) ($snapshot['last_material_price_change_id'] ?? 0),
+        ];
+    }
+
+    public function refreshChanges(Project $project, User $actor, array $selections, bool $apply): array
+    {
+        return DB::transaction(function () use ($project, $actor, $selections, $apply) {
+            $project = $this->lockProject($project);
+            $proposals = array_column(
+                $this->refreshProposals($project, $actor, array_column($selections, 'pin_id')),
+                null,
+                'pin_id',
+            );
+            $validated = [];
+            foreach ($selections as $selection) {
+                $proposal = $proposals[$selection['pin_id']] ?? null;
+                abort_if(
+                    !$proposal || !$proposal['preview']['token']
+                    || !hash_equals($proposal['preview']['token'], $selection['token'])
+                    || ($apply && $proposal['preview']['status'] !== 'changed'),
+                    409,
+                    'Цены или основания изменились. Повторите проверку актуальности.',
+                );
+                $validated[] = $proposal;
+            }
+
+            $now = now();
+            foreach ($validated as $proposal) {
+                $pin = $proposal['pin'];
+                if (!$apply) {
+                    $candidate = $proposal['preview']['proposed'];
+                    $check = [
+                        'checked_at' => $now->toIso8601String(),
+                        'price' => $candidate['price_per_calc_unit'],
+                        'unit' => $candidate['target_unit'],
+                        'price_date' => $candidate['price_date'],
+                        'currency' => $candidate['currency'],
+                    ];
+                    // Legacy MariaDB schemas can auto-update the first TIMESTAMP column.
+                    $this->pins($project)->whereKey($pin->id)->update([
+                        'last_price_check' => json_encode($check, JSON_THROW_ON_ERROR),
+                        'pinned_at' => $pin->getRawOriginal('pinned_at'),
+                    ]);
+                    continue;
+                }
+
+                $before = $pin->toPricingArray();
+                $pin->fill($proposal['attributes']);
+                $pin->last_price_check = null;
+                $pin->pinned_at = $now;
+                $pin->save();
+                ProjectMaterialPriceChange::create([
+                    'project_id' => $project->id,
+                    'material_id' => $pin->material_id,
+                    'material_name' => $proposal['preview']['name'],
+                    'role' => $pin->role,
+                    'changed_by' => $actor->id,
+                    'before' => $before,
+                    'after' => $pin->toPricingArray(),
+                    'changed_at' => $now,
+                ]);
+            }
+
+            return ['processed' => count($validated), 'data' => $this->listForProject($project)->map->toPricingArray()];
+        });
+    }
+
+    private function refreshProposals(Project $project, User $actor, ?array $pinIds = null): array
+    {
+        $pins = $this->pins($project)->when($pinIds !== null, fn ($query) => $query->whereIn('id', $pinIds))
+            ->orderBy('role')->orderBy('material_id')->get();
+        $materials = Material::query()->with('region')->whereIn('id', $pins->pluck('material_id'))->get()->keyBy('id');
+        $used = [
+            ProjectMaterialPrice::ROLE_PLATE => $this->positionsUsingRole($project, ProjectMaterialPrice::ROLE_PLATE)
+                ->distinct()->pluck('material_id')->flip(),
+            ProjectMaterialPrice::ROLE_EDGE => $this->positionsUsingRole($project, ProjectMaterialPrice::ROLE_EDGE)
+                ->distinct()->pluck('edge_material_id')->flip(),
+        ];
+        $proposals = [];
+
+        foreach ($pins as $pin) {
+            $material = $materials->get($pin->material_id);
+            if (!$material || $material->type !== $pin->role || !isset($used[$pin->role][$pin->material_id])
+                || Gate::forUser($actor)->denies('viewCatalog', $material)) {
+                continue;
+            }
+
+            $exclusions = [];
+            foreach ($pin->sample_json['sources'] ?? [] as $source) {
+                if (($source['exclusion_type'] ?? null) === 'manual') {
+                    $exclusions[] = [
+                        'source_kind' => $source['source_kind'],
+                        'source_id' => $source['source_id'],
+                        'note' => $source['exclusion_reason'],
+                    ];
+                }
+            }
+            $resolved = $this->resolver->resolve(
+                $project, $material, $actor->id, $this->candidateRows($project, $actor, $material, $pin->role), $exclusions,
+            );
+            $current = $pin->toPricingArray();
+            $comparisonCurrent = $this->comparableBasis($current);
+            $current['target_unit'] ??= $pin->role === ProjectMaterialPrice::ROLE_PLATE ? 'лист' : 'м';
+            $proposed = null;
+            $attributes = null;
+            $token = null;
+            $delta = null;
+            $status = 'unavailable';
+            if ($resolved && $this->isPositivePrice($resolved->price)) {
+                $attributes = $this->attributes($this->storageSource($resolved->candidate), $actor->id);
+                $proposed = (new ProjectMaterialPrice([
+                    ...$this->identity($project, $pin->role, $pin->material_id), ...$attributes,
+                ]))->toPricingArray();
+                $comparisonProposed = $this->comparableBasis($proposed);
+                $status = $comparisonCurrent === $comparisonProposed ? 'unchanged' : 'changed';
+                $token = hash_hmac('sha256', json_encode([
+                    $project->id, $actor->id, $pin->id, $pin->getRawOriginal('pinned_at'),
+                    $pin->pinned_by, $pin->note,
+                    $comparisonCurrent, $comparisonProposed,
+                ], JSON_THROW_ON_ERROR), (string) config('app.key'));
+                $normalized = $this->conversion->convert($material, $pin->price_per_calc_unit, $current['target_unit']);
+                if ($normalized['ok'] && $normalized['price_per_calc_unit'] > 0) {
+                    $delta = round(100 * ($resolved->price / $normalized['price_per_calc_unit'] - 1), 2);
+                }
+                $proposed['price_date'] = $this->refreshPriceDate($proposed);
+            }
+            $current['price_date'] = $this->refreshPriceDate($current);
+
+            $proposals[] = [
+                'pin_id' => $pin->id,
+                'pin' => $pin,
+                'attributes' => $attributes,
+                'preview' => [
+                    'pin_id' => $pin->id,
+                    'material_id' => $pin->material_id,
+                    'role' => $pin->role,
+                    'name' => $material->name,
+                    'status' => $status,
+                    'current' => $current,
+                    'proposed' => $proposed,
+                    'delta_percent' => $delta,
+                    'token' => $token,
+                ],
+            ];
+        }
+
+        return $proposals;
+    }
+
+    private function comparableBasis(array $price): array
+    {
+        unset($price['pinned_by'], $price['pinned_at'], $price['note'], $price['last_price_check'], $price['purchase_rule']);
+
+        return $price;
+    }
+
+    private function refreshPriceDate(array $price): ?string
+    {
+        return $price['price_date'] ?? collect($price['sample_json']['sources'] ?? [])
+            ->where('included', true)->max('price_date');
     }
 
     public function candidates(Project $project, User $actor, string $role, int $materialId): array
@@ -106,11 +300,13 @@ class ProjectMaterialPriceService
         }
 
         return [
-            'data' => $evaluated,
+            'data' => array_map(fn (array $candidate) => MaterialPriceIndexation::allows($project, $candidate)
+                ? [...$candidate, 'indexable' => true] : $candidate, $evaluated),
             'selected' => $resolved?->toArray(),
             'pricing_issues' => array_values(array_unique($pricingIssues)),
             'valuation_date' => $project->valuation_date?->toDateString() ?? today()->toDateString(),
             'price_policy' => $policy,
+            ...(!empty($policy['indexation_enabled']) ? ['index_catalog_url' => config('price_indices.public_url')] : []),
         ];
     }
 
@@ -154,6 +350,7 @@ class ProjectMaterialPriceService
                     'conversion_formula' => $details['conversion_formula'] ?? null,
                     'normalization_version' => $details['normalization_version'] ?? null,
                     'method' => $pin->method,
+                    ...(!empty($details['indexation']) ? ['indexation' => $details['indexation']] : []),
                     'sample_json' => $pin->sample_json,
                     'pricing_issues' => $pin->sample_json['pricing_issues'] ?? [],
                     'currency' => $pin->currency,
@@ -224,7 +421,9 @@ class ProjectMaterialPriceService
             if (in_array('unit_conversion_missing', $candidate['rejection_reasons'], true)) {
                 throw new UnitConversionMissingException('Не хватает параметров пересчёта единицы цены. Укажите коэффициент и комментарий к нему.');
             }
-            if ($input['source_kind'] !== ProjectMaterialPrice::SOURCE_MANUAL && !$candidate['eligible']) {
+            if (isset($input['index_series_url'])) {
+                $candidate = $this->indexation->apply($project, $candidate, $input['index_series_url']);
+            } elseif ($input['source_kind'] !== ProjectMaterialPrice::SOURCE_MANUAL && !$candidate['eligible']) {
                 throw ValidationException::withMessages([
                     'source_id' => $this->rejectionMessage($candidate['rejection_reasons'][0]),
                 ]);
@@ -246,6 +445,7 @@ class ProjectMaterialPriceService
             unset($attributes['pinned_at']);
             $pin->fill($attributes);
             if (!$pin->exists || $pin->isDirty()) {
+                $pin->last_price_check = null;
                 $pin->pinned_at = now();
                 $pin->save();
             }
@@ -278,6 +478,37 @@ class ProjectMaterialPriceService
         DB::transaction(function () use ($project, $role, $materialId) {
             $this->lockProject($project);
             $this->pins($project)->where('role', $role)->where('material_id', $materialId)->delete();
+        });
+    }
+
+    public function setPlatePurchaseRule(Project $project, User $actor, int $materialId, array $input): ProjectMaterialPrice
+    {
+        return DB::transaction(function () use ($project, $actor, $materialId, $input) {
+            $this->lockProject($project);
+            $material = $this->requireProjectMaterial($project, $actor, ProjectMaterialPrice::ROLE_PLATE, $materialId);
+            $query = $this->pins($project)->where('role', ProjectMaterialPrice::ROLE_PLATE)->where('material_id', $materialId);
+            $pin = $query->first();
+            if (!$pin) {
+                throw ValidationException::withMessages(['mode' => 'Сначала закрепите цену материала.']);
+            }
+            if (in_array($input['mode'], [ProjectMaterialPrice::PURCHASE_BY_SHEET, ProjectMaterialPrice::PURCHASE_MIN_LOT], true)
+                && ((float) $material->length_mm <= 0 || (float) $material->width_mm <= 0)) {
+                throw ValidationException::withMessages(['mode' => 'Укажите длину и ширину листа для этого режима закупки.']);
+            }
+
+            $rule = $input['mode'] === null ? null : [
+                'mode' => $input['mode'],
+                'reason' => trim($input['reason']),
+                ...($input['mode'] === ProjectMaterialPrice::PURCHASE_MIN_LOT ? ['min_sheets' => (int) $input['min_sheets']] : []),
+            ];
+            if ($rule !== $pin->purchase_rule) {
+                $query->update([
+                    'purchase_rule' => $rule === null ? null : json_encode($rule, JSON_THROW_ON_ERROR),
+                    'pinned_at' => $pin->getRawOriginal('pinned_at'),
+                ]);
+            }
+
+            return $pin->refresh();
         });
     }
 
@@ -561,9 +792,9 @@ class ProjectMaterialPriceService
         return ProjectMaterialPrice::query()->where('project_id', $project->id);
     }
 
-    private function lockProject(Project $project): void
+    private function lockProject(Project $project): Project
     {
-        Project::query()->whereKey($project->id)->lockForUpdate()->firstOrFail();
+        return Project::query()->whereKey($project->id)->lockForUpdate()->firstOrFail();
     }
 
     private function isPositivePrice(mixed $price): bool

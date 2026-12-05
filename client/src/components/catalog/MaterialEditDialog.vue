@@ -52,6 +52,10 @@
             </v-col>
           </v-row>
 
+          <MaterialOrderFields v-if="form.type === 'edge' || form.type === 'hardware'"
+            v-model:min-order-qty="form.min_order_qty" v-model:order-step="form.order_step"
+            :unit="form.type === 'edge' ? 'м' : form.unit" :disabled="saving" />
+
           <!-- Dimensions row (hidden for hardware) -->
           <template v-if="form.type !== 'hardware'">
             <div class="text-subtitle-2 font-weight-bold mb-2 mt-2">
@@ -195,6 +199,7 @@
 import { ref, watch, computed } from 'vue'
 import { updateCatalogMaterial } from '@/api/materialCatalog'
 import type { MaterialDetail, UpdateMaterialPayload, MaterialUnit } from '@/api/materialCatalog'
+import MaterialOrderFields from './MaterialOrderFields.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -289,6 +294,8 @@ watch(() => [props.modelValue, props.material] as const, ([open, mat]) => {
       length_mm: mat.length_mm ?? null,
       width_mm: mat.width_mm ?? null,
       waste_factor: mat.waste_factor ?? null,
+      min_order_qty: mat.min_order_qty != null ? Number(mat.min_order_qty) : null,
+      order_step: mat.order_step != null ? Number(mat.order_step) : null,
       material_tag: mat.material_tag ?? null,
       region_id: mat.region_id ?? null,
     }
@@ -308,6 +315,10 @@ async function save() {
   try {
     // Build payload — only send changed fields
     const payload: UpdateMaterialPayload = { ...form.value }
+    if (payload.type !== 'edge' && payload.type !== 'hardware') {
+      delete payload.min_order_qty
+      delete payload.order_step
+    }
 
     // Clean empty strings to null
     if (payload.article === '') payload.article = null

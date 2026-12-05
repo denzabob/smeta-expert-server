@@ -22,6 +22,7 @@ class EdgeAggregateDto
         /** @var list<string> */
         public array $pricing_issues = [],
         public ?array $price_pin = null,
+        public ?array $purchase = null,
     ) {}
 
     public function toArray(): array
@@ -39,6 +40,7 @@ class EdgeAggregateDto
             'position_details' => $this->position_details,
             'pricing_issues' => $this->pricing_issues,
             ...($this->price_pin === null ? [] : ['price_pin' => $this->price_pin]),
+            ...($this->purchase === null ? [] : ['purchase' => $this->purchase]),
         ];
     }
 }

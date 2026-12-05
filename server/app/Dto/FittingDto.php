@@ -12,6 +12,7 @@ class FittingDto
         public float $quantity = 0,
         public float $unit_price = 0,
         public float $total_cost = 0,
+        public ?array $purchase = null,
     ) {}
 
     public function toArray(): array
@@ -24,6 +25,7 @@ class FittingDto
             'quantity' => $this->quantity,
             'unit_price' => round($this->unit_price, 2),
             'total_cost' => round($this->total_cost, 2),
+            ...($this->purchase === null ? [] : ['purchase' => $this->purchase]),
         ];
     }
 }

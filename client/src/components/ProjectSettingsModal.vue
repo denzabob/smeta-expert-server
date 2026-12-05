@@ -560,6 +560,13 @@
                     <p class="text-caption text-medium-emphasis mb-0">
                       Один источник выбирается по порядку списка. Медиана, минимум и среднее агрегируют все подходящие основания из перечня политики.
                     </p>
+                    <v-switch
+                      v-model="projectData.price_policy.indexation_enabled"
+                      label="Разрешить индексацию цен материалов на дату оценки"
+                      density="compact"
+                      color="primary"
+                      hide-details
+                    />
                   </v-card-text>
                 </v-card>
 
@@ -743,6 +750,7 @@ interface Project {
     region_strict: boolean
     aggregation: 'single' | 'median' | 'min' | 'mean'
     min_sources: number
+    indexation_enabled?: boolean
   }
   operation_price_policy: OperationPricePolicy
   [key: string]: any

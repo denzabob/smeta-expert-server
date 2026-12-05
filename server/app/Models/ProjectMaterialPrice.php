@@ -13,12 +13,16 @@ class ProjectMaterialPrice extends Model
     public const SOURCE_PRICE_LIST = 'price_list_row';
     public const SOURCE_MANUAL = 'manual';
     public const SOURCE_AGGREGATION = 'aggregation';
+    public const METHOD_INDEXED = 'indexed';
+    public const PURCHASE_BY_SHEET = 'by_sheet';
+    public const PURCHASE_BY_AREA = 'by_area';
+    public const PURCHASE_MIN_LOT = 'min_lot';
 
     protected $fillable = [
         'project_id', 'material_id', 'role', 'source_kind', 'material_price_history_id',
         'material_price_id', 'evidence_record_id', 'source_price', 'source_unit',
         'conversion_factor', 'price_per_calc_unit', 'currency', 'region_id', 'price_date',
-        'method', 'sample_json', 'source_details', 'pinned_by', 'pinned_at', 'note',
+        'method', 'sample_json', 'source_details', 'pinned_by', 'pinned_at', 'note', 'last_price_check',
     ];
 
     protected $casts = [
@@ -29,6 +33,8 @@ class ProjectMaterialPrice extends Model
         'pinned_at' => 'datetime',
         'sample_json' => 'array',
         'source_details' => 'array',
+        'last_price_check' => 'array',
+        'purchase_rule' => 'array',
     ];
 
     public function getSourceUrlAttribute(): ?string
@@ -61,6 +67,9 @@ class ProjectMaterialPrice extends Model
             'conversion_formula' => $details['conversion_formula'] ?? null,
             'normalization_version' => $details['normalization_version'] ?? null,
             'pricing_issues' => is_array($sample['pricing_issues'] ?? null) ? $sample['pricing_issues'] : [],
+            ...($this->last_price_check ? ['last_price_check' => $this->last_price_check] : []),
+            ...($this->purchase_rule ? ['purchase_rule' => $this->purchase_rule] : []),
+            ...(!empty($details['indexation']) ? ['indexation' => $details['indexation']] : []),
             ...(!empty($details['observation_visibility']) ? ['observation_visibility' => $details['observation_visibility']] : []),
         ];
     }
